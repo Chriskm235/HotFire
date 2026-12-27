@@ -39,21 +39,35 @@ export function nominalPerformance() {
 
 export type Anomaly = 'hard-start' | 'fuel-starvation';
 
-interface Phase {
+export type PhaseId = 'prefire' | 'burn' | 'coast' | 'pulse' | 'purge';
+/** 'auto' runs the full sequence on a loop; a phase id holds the stand in that phase. */
+export type TestMode = 'auto' | PhaseId;
+
+export interface Phase {
+  id: PhaseId;
+  /** Status-pill text. */
   name: string;
+  /** Drop-down text. */
+  label: string;
+  /** Start and end within the auto sequence, seconds. */
+  start: number;
   until: number;
-  valve: (t: number) => 0 | 1;
+  /** Main valve command, given seconds since the phase began. */
+  valve: (tPhase: number) => 0 | 1;
 }
 
-/** One 14-second test sequence, repeated forever. */
-const SEQUENCE: Phase[] = [
-  { name: 'PRE-FIRE · tanks pressurised', until: 1.5, valve: () => 0 },
-  { name: 'STEADY-STATE BURN', until: 4.5, valve: () => 1 },
-  { name: 'COAST', until: 6.5, valve: () => 0 },
-  { name: 'PULSE MODE · 50 ms on / 100 ms off', until: 9.5, valve: (t) => (((t - 6.5) % 0.15) < 0.05 ? 1 : 0) },
-  { name: 'PURGE · cool-down', until: 14, valve: () => 0 },
+/** One 14-second test sequence. In auto mode it repeats forever. */
+export const PHASES: Phase[] = [
+  { id: 'prefire', name: 'PRE-FIRE · tanks pressurised', label: 'Pre-fire', start: 0, until: 1.5, valve: () => 0 },
+  { id: 'burn', name: 'STEADY-STATE BURN', label: 'Steady-state burn', start: 1.5, until: 4.5, valve: () => 1 },
+  { id: 'coast', name: 'COAST', label: 'Coast', start: 4.5, until: 6.5, valve: () => 0 },
+  { id: 'pulse', name: 'PULSE MODE · 50 ms on / 100 ms off', label: 'Pulse mode', start: 6.5, until: 9.5, valve: (tp) => ((tp % 0.15) < 0.05 ? 1 : 0) },
+  { id: 'purge', name: 'PURGE · cool-down', label: 'Purge', start: 9.5, until: 14, valve: () => 0 },
 ];
 export const SEQUENCE_PERIOD_S = 14;
+
+/** An injected anomaly lasts for one firing (a burn, or a whole pulse train), and at most this long. */
+const MAX_ANOMALY_S = 3;
 
 /** Second-order resonator (RBJ band-pass biquad), used to colour vibration noise. */
 class BandPass {
@@ -99,9 +113,15 @@ export class HotFireSimulator {
   private hardStartT0 = -1;
   private readonly vib: BandPass[][];
 
-  // anomaly flags (apply to the next firing)
+
+  // anomalies: armed until the engine is firing, then active for one firing
   private pending = new Set<Anomaly>();
   private active = new Set<Anomaly>();
+  private activeSince = 0;
+
+  // test mode
+  private mode: TestMode = 'auto';
+  private modeT0 = 0;
 
   constructor(readonly sampleRate: number, seed = 42) {
     this.dt = 1 / sampleRate;
@@ -113,7 +133,7 @@ export class HotFireSimulator {
     ]);
   }
 
-  /** Arm an anomaly; it fires on the next valve-open. */
+  /** Arm an anomaly. It starts at the next valve-open, or immediately if the engine is already firing. */
   inject(a: Anomaly): void {
     this.pending.add(a);
   }
@@ -122,14 +142,41 @@ export class HotFireSimulator {
     return [...this.pending, ...this.active];
   }
 
+  /** Run the full sequence ('auto'), or hold the stand in one phase from now on. */
+  setMode(mode: TestMode): void {
+    this.mode = mode;
+    this.modeT0 = this.t;
+  }
+
+  get testMode(): TestMode {
+    return this.mode;
+  }
+
+  /** The phase at time t, seconds since it began, and whether it is being held. */
+  status(t = this.t): { phase: Phase; tPhase: number; held: boolean } {
+    if (this.mode === 'auto') {
+      const tm = t % SEQUENCE_PERIOD_S;
+      const phase = PHASES.find((p) => tm < p.until)!;
+      return { phase, tPhase: tm - phase.start, held: false };
+    }
+    return { phase: PHASES.find((p) => p.id === this.mode)!, tPhase: t - this.modeT0, held: true };
+  }
+
   phase(t = this.t): string {
-    const tm = t % SEQUENCE_PERIOD_S;
-    return SEQUENCE.find((p) => tm < p.until)!.name;
+    const s = this.status(t);
+    return s.held ? `${s.phase.name} · held` : s.phase.name;
   }
 
   private valveCmd(t: number): 0 | 1 {
-    const tm = t % SEQUENCE_PERIOD_S;
-    return SEQUENCE.find((p) => tm < p.until)!.valve(tm);
+    const s = this.status(t);
+    return s.phase.valve(s.tPhase);
+  }
+
+  private activate(t: number): void {
+    this.active = new Set(this.pending);
+    this.pending.clear();
+    this.activeSince = t;
+    if (this.active.has('hard-start')) this.hardStartT0 = t + 0.006;
   }
 
   /**
@@ -149,19 +196,16 @@ export class HotFireSimulator {
       const t = this.t;
       const cmd = this.valveCmd(t);
 
-      // valve edges: arm anomalies on open, water hammer on close
-      if (cmd === 1 && this.lastCmd === 0) {
-        if (this.pending.size) {
-          this.active = new Set(this.pending);
-          this.pending.clear();
-        }
-        if (this.active.has('hard-start')) this.hardStartT0 = t + 0.006;
-      }
+      // anomalies start at a valve-open, or straight away if the engine is already firing
+      if (cmd === 1 && this.pending.size) this.activate(t);
+      else if (cmd === 1 && this.lastCmd === 0 && this.active.has('hard-start')) this.hardStartT0 = t + 0.006; // every pulse of the train
+      if (this.active.size && t - this.activeSince > MAX_ANOMALY_S) this.active.clear();
+
+      // valve close: water hammer; the anomaly ends unless this is just the gap between pulses
       if (cmd === 0 && this.lastCmd === 1) {
         this.hammerAmp = 18;
         this.hammerT0 = t;
-        // anomalies last for one firing (one burn, or one pulse train)
-        if (this.phase(t + 0.2).startsWith('PURGE') || this.phase(t).startsWith('COAST')) this.active.clear();
+        if (this.valveCmd(t + 0.12) === 0) this.active.clear();
       }
       this.lastCmd = cmd;
 

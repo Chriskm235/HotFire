@@ -4,44 +4,6 @@ import { ceilDiv, type GpuContext, type RingBuffer } from '../context';
 /** Bytes per `Stats` struct in stats.wgsl. */
 export const STATS_BYTES = 32;
 const CHUNK = 4096;
-const NONE = 0xffffffff;
-
-export interface WindowStats {
-  n: number;
-  mean: number;
-  /** Population variance, M2 / n. */
-  variance: number;
-  std: number;
-  min: number;
-  max: number;
-  /** Samples outside the channel's redlines. */
-  exceedances: number;
-  /** Window index of the first exceedance, or null. */
-  firstExceedance: number | null;
-}
-
-/** Decode `channels` consecutive Stats structs from a readback. */
-export function decodeStats(data: ArrayBuffer, channels: number, byteOffset = 0): WindowStats[] {
-  const u = new Uint32Array(data, byteOffset, channels * 8);
-  const f = new Float32Array(data, byteOffset, channels * 8);
-  const out: WindowStats[] = [];
-  for (let ch = 0; ch < channels; ch++) {
-    const o = ch * 8;
-    const n = u[o];
-    const variance = n > 0 ? Math.max(0, f[o + 5] / n) : 0;
-    out.push({
-      n,
-      exceedances: u[o + 1],
-      firstExceedance: u[o + 2] === NONE ? null : u[o + 2],
-      mean: f[o + 3] + f[o + 4], // shift K + mean of (x − K), summed in float64
-      variance,
-      std: Math.sqrt(variance),
-      min: f[o + 6],
-      max: f[o + 7],
-    });
-  }
-  return out;
-}
 
 /**
  * Window statistics for every channel: a fromSamples pass, then mergePartials

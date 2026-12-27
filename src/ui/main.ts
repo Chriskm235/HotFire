@@ -1,8 +1,8 @@
 import { CHANNELS, CH, NUM_CH, type Group } from '../config/channels';
 import { GpuContext } from '../gpu/context';
 import { TelemetryEngine, type Readout } from '../gpu/engine';
-import { ChartRenderer, yRange, type ChartSpec } from '../gpu/charts';
-import { HotFireSimulator, SEQUENCE_PERIOD_S } from '../sim/hotfire';
+import { ChartRenderer, type ChartSpec } from '../gpu/charts';
+import { HotFireSimulator, PHASES, SEQUENCE_PERIOD_S, type TestMode } from '../sim/hotfire';
 
 const SAMPLE_RATE = 20_000; // per channel
 const CAPACITY = 1 << 19; // ring: 524,288 samples per channel ≈ 26 s
@@ -91,7 +91,7 @@ async function start() {
       const canvas = root.querySelector('canvas')!;
       const [redHi, redLo] = Array.from(root.querySelectorAll<HTMLElement>('.redline-label'));
       const card: Card = {
-        spec: { canvas, channel: ch, color: hexToRgb(color), minHalfSpan: c.minHalfSpan, limits: c.limits },
+        spec: { canvas, channel: ch, color: hexToRgb(color) },
         root,
         now: root.querySelector('.chart-now')!,
         axisHi: root.querySelector('.axis-y span:first-child')!,
@@ -144,6 +144,16 @@ async function start() {
   };
   const armUpdaters = [armBtn('btn-hardstart', 'hard-start'), armBtn('btn-starve', 'fuel-starvation')];
 
+  // Test mode: the full sequence on a loop, or hold the stand in one phase.
+  const modeSelect = $<HTMLSelectElement>('mode-select');
+  modeSelect.innerHTML =
+    '<option value="auto">Full sequence (loop)</option>' +
+    PHASES.map((p) => `<option value="${p.id}">Hold: ${p.label}</option>`).join('');
+  modeSelect.addEventListener('change', () => {
+    sim.setMode(modeSelect.value as TestMode);
+    modeSelect.classList.toggle('held', modeSelect.value !== 'auto');
+  });
+
   // ── hover tooltip (reads back one decimated column from the GPU) ─────────
   let hover: { card: Card; x: number; y: number; frac: number } | null = null;
   const tooltip = $('tooltip');
@@ -190,9 +200,9 @@ async function start() {
       if (n > 0) engine.ingest(enc, sim.generate(n), n);
     }
     const buckets = Math.max(...cards.map((c) => c.spec.canvas.width));
-    if (hover) engine.probe = { channel: hover.card.spec.channel, bucket: Math.floor(hover.frac * engine.buckets) };
+    if (hover) engine.probe = { channel: hover.card.spec.channel, position: hover.frac };
     engine.analyze(enc, Math.round(windowSeconds * SAMPLE_RATE), NOW_SAMPLES, buckets);
-    for (const c of cards) renderer.drawStrip(enc, c.spec, engine.envelope, engine.windowStats, engine.buckets);
+    for (const c of cards) renderer.drawStrip(enc, c.spec, engine.envelope, engine.windowFinal, engine.buckets);
     renderer.drawSpectrum(enc, specCanvas, engine.fft.amp, FFT_SIZE / 2 + 1, [-80, 20], hexToRgb(GROUP_COLORS.vibration));
     ctx.submit(enc);
     engine.afterSubmit().catch((e) => console.error(e));
@@ -211,11 +221,13 @@ async function start() {
   const rows = Array.from(tbody.querySelectorAll('tr'));
 
   function updateDom(r: Readout) {
-    const windowS = r.windowCount / SAMPLE_RATE;
+    const windowS = r.window[CH.PC].windowSeconds;
+    const windowN = r.window[CH.PC].n;
     const phase = sim.phase();
     $('phase-name').textContent = paused ? `PAUSED · ${phase}` : phase;
     $('phase').classList.toggle('firing', r.now[CH.VALVE].mean > 0.5);
-    $('phase-time').textContent = `T+${(sim.t % SEQUENCE_PERIOD_S).toFixed(2)} s`;
+    const st = sim.status();
+    $('phase-time').textContent = st.held ? `held ${st.tPhase.toFixed(1)} s` : `T+${(sim.t % SEQUENCE_PERIOD_S).toFixed(2)} s`;
     armUpdaters.forEach((u) => u());
 
     const kpi = (id: string, ch: number, d: number) => ($(id).textContent = nf(r.now[ch].mean, d));
@@ -227,7 +239,7 @@ async function start() {
     $('kpi-vib').textContent = r.now[CH.VALVE].mean > 0.5 || r.peak.amplitude > 0.05 ? nf(r.peak.hz, 0) : '—';
 
     $('tp-ingest').textContent = paused ? '0' : (SAMPLE_RATE * 16).toLocaleString('en-US');
-    $('tp-reduced').textContent = (r.windowCount * NUM_CH).toLocaleString('en-US');
+    $('tp-reduced').textContent = `${NUM_CH} ch × ${windowN.toLocaleString('en-US')}`;
     $('tp-fps').textContent = fps.toFixed(0);
     $('spec-peak').textContent = `peak ${nf(r.peak.hz, 0)} Hz · ${nf(r.peak.amplitude, 2)} g`;
 
@@ -238,23 +250,22 @@ async function start() {
       const w = r.window[ch];
       const nowV = r.now[ch];
       card.now.innerHTML = `${nf(nowV.mean, c.decimals)}<small>${c.unit}</small>`;
-      const [lo, hi] = yRange(w, c.minHalfSpan);
-      card.axisHi.textContent = nf(hi, c.decimals);
-      card.axisLo.textContent = nf(lo, c.decimals);
+      card.axisHi.textContent = nf(w.axisHi, c.decimals);
+      card.axisLo.textContent = nf(w.axisLo, c.decimals);
       card.root.querySelector('.t0')!.textContent = `−${windowS.toFixed(1)} s`;
       card.foot.innerHTML =
         `μ ${nf(w.mean, c.decimals)} · σ ${nf(w.std, c.decimals + 1)}` + (w.exceedances ? ` · <span class="badge">⚠ ${w.exceedances.toLocaleString('en-US')} over redline</span>` : '');
       card.root.classList.toggle('alarm', w.exceedances > 0);
-      for (const [el, v, label] of [[card.redHi, c.limits.hi, 'HI'], [card.redLo, c.limits.lo, 'LO']] as const) {
-        const show = Number.isFinite(v) && v > lo && v < hi;
-        el.hidden = !show;
-        if (show) {
-          el.style.top = `${(1 - (v - lo) / (hi - lo)) * 100}%`;
+      // Redline label height comes from the GPU (0 = bottom, 1 = top); CSS places it.
+      for (const [el, frac, v, label] of [[card.redHi, w.limitHiFrac, c.limits.hi, 'HI'], [card.redLo, w.limitLoFrac, c.limits.lo, 'LO']] as const) {
+        el.hidden = frac === null;
+        if (frac !== null) {
+          el.style.setProperty('--frac', String(frac));
           el.textContent = `REDLINE ${label} ${v}`;
         }
       }
-      if (w.exceedances > 0 && w.firstExceedance !== null) {
-        const ago = (r.windowCount - w.firstExceedance) / SAMPLE_RATE;
+      if (w.exceedances > 0 && w.firstExceedanceAgo !== null) {
+        const ago = w.firstExceedanceAgo;
         const lim = Number.isFinite(c.limits.hi) && w.max > c.limits.hi ? `> ${c.limits.hi}` : `< ${c.limits.lo}`;
         alarms.push(`<li class="alarm"><span class="icon" aria-hidden="true">⚠</span><span><b>${c.tag}</b> ${lim} ${c.unit} <span class="detail">· ${w.exceedances.toLocaleString('en-US')} samples · first ${ago.toFixed(2)} s ago · peak ${nf(Number.isFinite(c.limits.hi) && w.max > c.limits.hi ? w.max : w.min, c.decimals)}</span></span></li>`);
       }
@@ -274,9 +285,9 @@ async function start() {
   function updateTooltip(r: Readout) {
     if (!hover || !r.probe || r.probe.channel !== hover.card.spec.channel) return;
     const c = CHANNELS[r.probe.channel];
-    const ago = (1 - (r.probe.bucket + 0.5) / engine.buckets) * (r.windowCount / SAMPLE_RATE);
     const p = r.probe;
-    const value = p.min > p.max ? 'no data' : Math.abs(p.max - p.min) < 10 ** -c.decimals ? `${nf(p.min, c.decimals)} ${c.unit}` : `${nf(p.min, c.decimals)} … ${nf(p.max, c.decimals)} ${c.unit}`;
+    const ago = p.secondsAgo;
+    const value = !p.valid ? 'no data' : Math.abs(p.max - p.min) < 10 ** -c.decimals ? `${nf(p.min, c.decimals)} ${c.unit}` : `${nf(p.min, c.decimals)} … ${nf(p.max, c.decimals)} ${c.unit}`;
     tooltip.innerHTML = `<div class="t-head">${c.tag} · −${ago.toFixed(3)} s</div>${value}`;
     tooltip.hidden = false;
     tooltip.style.left = `${hover.x + 14}px`;

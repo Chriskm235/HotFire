@@ -5,7 +5,8 @@
 import { createRing, GpuContext, type RingBuffer } from '../gpu/context';
 import { CalibrateKernel } from '../gpu/kernels/calibrate';
 import { DerivedKernel } from '../gpu/kernels/derived';
-import { decodeStats, STATS_BYTES, StatsKernel, type WindowStats } from '../gpu/kernels/stats';
+import { STATS_BYTES, StatsKernel } from '../gpu/kernels/stats';
+import { decodeFinal, decodeProbe, FINAL_BYTES, FinalizeKernel, PROBE_BYTES, type ProbeResult, type WindowStats } from '../gpu/kernels/finalize';
 import { DecimateKernel } from '../gpu/kernels/decimate';
 import { FftKernel } from '../gpu/kernels/fft';
 import { CH, NUM_CH, type Calibration } from '../config/channels';
@@ -25,7 +26,8 @@ export class GpuTestKit {
   private readonly derivedK: DerivedKernel;
   private readonly statsK: StatsKernel;
   private readonly decimateK: DecimateKernel;
-  private readonly fftKernels = new Map<number, FftKernel>();
+  private readonly finalizeK: FinalizeKernel;
+  private readonly fftKernels = new Map<string, FftKernel>();
 
   constructor(readonly device: GPUDevice, readonly description: string) {
     this.ctx = new GpuContext(device);
@@ -33,6 +35,7 @@ export class GpuTestKit {
     this.derivedK = new DerivedKernel(this.ctx);
     this.statsK = new StatsKernel(this.ctx);
     this.decimateK = new DecimateKernel(this.ctx);
+    this.finalizeK = new FinalizeKernel(this.ctx);
   }
 
   /** Put each channel's samples into a fresh ring buffer at slots start, start+1, … (mod capacity). */
@@ -96,10 +99,10 @@ export class GpuTestKit {
     return rows.map((_, i) => ({ of: out[CH.OF][slot(i)], isp: out[CH.ISP][slot(i)], cstar: out[CH.CSTAR][slot(i)] }));
   }
 
-  /** Run stats.wgsl on several channels at once. */
+  /** Run stats.wgsl, then finalize.wgsl, on several channels at once. */
   async statsMulti(
     channels: ArrayLike<number>[],
-    opts: RingLayout & { limits?: Array<[number, number]>; count?: number } = {},
+    opts: RingLayout & { limits?: Array<[number, number]>; count?: number; minHalfSpan?: number[]; sampleRate?: number } = {},
   ): Promise<WindowStats[]> {
     const { ring, start } = this.makeRing(channels, opts);
     const lim = new Float32Array(channels.length * 2);
@@ -109,16 +112,19 @@ export class GpuTestKit {
       lim[ch * 2 + 1] = Math.min(hi, 3e38);
     });
     const limits = this.ctx.upload('limits', lim);
-    const out = this.ctx.storage('stats-out', channels.length * STATS_BYTES);
+    const stats = this.ctx.storage('stats-out', channels.length * STATS_BYTES);
+    const out = this.ctx.storage('final-out', channels.length * FINAL_BYTES);
+    const minHalfSpan = this.ctx.upload('min-half-span', Float32Array.from(channels.map((_, ch) => opts.minHalfSpan?.[ch] ?? 0)));
     const enc = this.device.createCommandEncoder();
-    this.statsK.encode(enc, { ring, limits, start, count: opts.count ?? channels[0].length, channels: channels.length, out });
+    this.statsK.encode(enc, { ring, limits, start, count: opts.count ?? channels[0].length, channels: channels.length, out: stats });
+    this.finalizeK.encode(enc, { stats, limits, minHalfSpan, channels: channels.length, sampleRate: opts.sampleRate ?? 1, out });
     this.ctx.submit(enc);
-    return decodeStats(await this.ctx.read(out, channels.length * STATS_BYTES), channels.length);
+    return decodeFinal(await this.ctx.read(out, channels.length * FINAL_BYTES), channels.length);
   }
 
   /** Run stats.wgsl on one channel. */
-  async stats(samples: ArrayLike<number>, opts: RingLayout & { lo?: number; hi?: number } = {}): Promise<WindowStats> {
-    const [s] = await this.statsMulti([samples], { ...opts, limits: [[opts.lo ?? -Infinity, opts.hi ?? Infinity]] });
+  async stats(samples: ArrayLike<number>, opts: RingLayout & { lo?: number; hi?: number; minHalfSpan?: number; sampleRate?: number } = {}): Promise<WindowStats> {
+    const [s] = await this.statsMulti([samples], { ...opts, limits: [[opts.lo ?? -Infinity, opts.hi ?? Infinity]], minHalfSpan: [opts.minHalfSpan ?? 0] });
     return s;
   }
 
@@ -137,20 +143,89 @@ export class GpuTestKit {
   async spectrum(
     samples: ArrayLike<number>,
     window: 'hann' | 'rect',
-    opts: RingLayout = {},
-  ): Promise<{ amp: Float32Array; peak: { bin: number; amplitude: number } }> {
+    opts: RingLayout & { sampleRate?: number } = {},
+  ): Promise<{ amp: Float32Array; peak: { bin: number; amplitude: number; hz: number } }> {
     const N = samples.length;
-    let k = this.fftKernels.get(N);
+    const fs = opts.sampleRate ?? 20_000;
+    const key = `${N}@${fs}`;
+    let k = this.fftKernels.get(key);
     if (!k) {
-      k = new FftKernel(this.ctx, N);
-      this.fftKernels.set(N, k);
+      k = new FftKernel(this.ctx, N, fs);
+      this.fftKernels.set(key, k);
     }
     const { ring, start } = this.makeRing([samples], opts);
     const enc = this.device.createCommandEncoder();
     k.encode(enc, { ring, channel: 0, start, window });
     this.ctx.submit(enc);
     const amp = new Float32Array(await this.ctx.read(k.amp, (N / 2 + 1) * 4));
-    const pk = await this.ctx.read(k.peak, 8);
-    return { amp, peak: { bin: new Uint32Array(pk)[0], amplitude: new Float32Array(pk)[1] } };
+    const pk = await this.ctx.read(k.peak, 16);
+    return { amp, peak: { bin: new Uint32Array(pk)[0], amplitude: new Float32Array(pk)[1], hz: new Float32Array(pk)[2] } };
   }
+
+  /**
+   * Run finalize.wgsl directly on hand-written reduction states (the Stats struct
+   * that stats.wgsl produces), so each formula can be checked in isolation.
+   */
+  async finalize(
+    states: RawStats[],
+    opts: { limits?: Array<[number, number]>; minHalfSpan?: number[]; sampleRate?: number } = {},
+  ): Promise<WindowStats[]> {
+    const stats = this.uploadStats(states);
+    const n = states.length;
+    const limits = this.ctx.upload('limits', Float32Array.from(states.flatMap((_, ch) => {
+      const [lo, hi] = opts.limits?.[ch] ?? [-Infinity, Infinity];
+      return [Math.max(lo, -3e38), Math.min(hi, 3e38)];
+    })));
+    const minHalfSpan = this.ctx.upload('min-half-span', Float32Array.from(states.map((_, ch) => opts.minHalfSpan?.[ch] ?? 0)));
+    const out = this.ctx.storage('final-out', n * FINAL_BYTES);
+    const enc = this.device.createCommandEncoder();
+    this.finalizeK.encode(enc, { stats, limits, minHalfSpan, channels: n, sampleRate: opts.sampleRate ?? 1, out });
+    this.ctx.submit(enc);
+    return decodeFinal(await this.ctx.read(out, n * FINAL_BYTES), n);
+  }
+
+  /** Run the finalize.wgsl hover probe on a hand-written envelope (one channel). */
+  async probe(envelope: Array<[number, number]>, windowSamples: number, position: number, sampleRate: number): Promise<ProbeResult> {
+    const stats = this.uploadStats([{ n: windowSamples }]);
+    const env = this.ctx.upload('envelope', Float32Array.from(envelope.flat()));
+    const out = this.ctx.storage('probe', PROBE_BYTES);
+    const enc = this.device.createCommandEncoder();
+    this.finalizeK.encodeProbe(enc, { stats, envelope: env, channel: 0, position, buckets: envelope.length, sampleRate, out });
+    this.ctx.submit(enc);
+    return decodeProbe(await this.ctx.read(out, PROBE_BYTES));
+  }
+
+  private uploadStats(states: RawStats[]): GPUBuffer {
+    const buf = new ArrayBuffer(states.length * STATS_BYTES);
+    const u = new Uint32Array(buf);
+    const f = new Float32Array(buf);
+    states.forEach((s, i) => {
+      const o = i * 8;
+      u[o] = s.n;
+      u[o + 1] = s.exceed ?? 0;
+      u[o + 2] = s.firstExceed ?? 0xffffffff;
+      f[o + 3] = s.shift ?? 0;
+      f[o + 4] = s.mean ?? 0;
+      f[o + 5] = s.m2 ?? 0;
+      f[o + 6] = s.min ?? 0;
+      f[o + 7] = s.max ?? 0;
+    });
+    return this.ctx.upload('stats', u);
+  }
+}
+
+/** The reduction state stats.wgsl hands to finalize.wgsl (see the Stats struct). */
+export interface RawStats {
+  n: number;
+  exceed?: number;
+  /** Window index of the first exceedance; omit for none. */
+  firstExceed?: number;
+  /** K: the window's first sample. */
+  shift?: number;
+  /** Mean of (x − K). */
+  mean?: number;
+  /** Sum of squared deviations from the mean. */
+  m2?: number;
+  min?: number;
+  max?: number;
 }

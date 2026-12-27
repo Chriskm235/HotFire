@@ -1,8 +1,8 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-27T22:48:42.270Z
-- Result: **34 / 34 tests passed** (126 individual checks)
+- Date: 2026-12-27T23:49:49.587Z
+- Result: **46 / 46 tests passed** (169 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
 
@@ -128,7 +128,7 @@ _Closed-form answers anyone can check by hand._
 | mean | 500.5 | 500.5 | ± 1.0000e-4 % | PASS |
 | min | 1 | 1 | exact | PASS |
 | max | 1,000 | 1,000 | exact | PASS |
-| variance | 83333.25 | 83333.248 | ± 0.001 % | PASS |
+| variance | 83333.25 | 83333.25 | ± 0.001 % | PASS |
 
 ### ✅ Textbook example {2, 4, 4, 4, 5, 5, 7, 9}: mean 5, population standard deviation exactly 2
 
@@ -145,8 +145,8 @@ _GPUs work in float32. The naive formula E[x²] − E[x]² cancels catastrophica
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| mean | 1000000 | 1000000 | ± 1.0000e-5 % | PASS |
-| variance | 1.0072605 | 1.0072605 | ± 0.001 % | PASS |
+| mean | 1000000 | 1,000,000 | ± 1.0000e-5 % | PASS |
+| variance | 1.0072605 | 1.0072606 | ± 0.001 % | PASS |
 | naive float32 formula is badly wrong here (> 50 % error) | true | naive = 255852544 | — | PASS |
 
 > True variance 1.00726. GPU (shifted Welford/Chan) 1.00726. Naive float32 E[x²]−E[x]² gives 255852544.
@@ -350,7 +350,7 @@ _An independent check of the whole Stockham FFT (indexing, twiddles, stage order
 |---|---|---|---|---|
 | amplitude, bins 0…512 (513 values) | CPU float64 reference | worst error 3.0978e-8 at [247] | ± 1.0000e-5 | PASS |
 
-### ✅ Peak finder: tones of 2 g at bin 100 and 5 g at bin 431, plus a 10 g DC offset, give a peak at bin 431 of 5 g
+### ✅ Peak finder: tones of 2 g at bin 100 and 5 g at bin 431, plus a 10 g DC offset, give a peak at bin 431 (2104.5 Hz) of 5 g
 
 _The dashboard’s "dominant vibration frequency". DC is excluded because a sensor offset is not a vibration._
 
@@ -358,8 +358,7 @@ _The dashboard’s "dominant vibration frequency". DC is excluded because a sens
 |---|---|---|---|---|
 | peak bin | 431 | 431 | exact | PASS |
 | peak amplitude (g) | 5 | 4.9999995 | ± 0.001 | PASS |
-
-> Bin 431 = 2104.5 Hz at 20 kHz sampling.
+| peak frequency (Hz) = 431 · 20,000 / 4096 | 2104.4922 | 2104.4922 | ± 0.001 | PASS |
 
 ### ✅ The FFT reads its input correctly from a window that wraps around the end of the ring
 
@@ -369,7 +368,117 @@ _In production the FFT input is the newest 4096 samples of the ring, which usual
 |---|---|---|---|---|
 | bin 512 | 1.25 | 1.25 | ± 1.0000e-4 | PASS |
 
-## 6 · End to end: simulator → GPU pipeline
+## 6 · Finishing math for display (per channel)
+
+Subject: `src/gpu/shaders/finalize.wgsl`
+
+### ✅ mean = K + mean(x − K), variance = M2 / n, σ = √variance. For {2,4,4,4,5,5,7,9}: K = 2, mean(x−K) = 3, M2 = 32 gives mean 5, variance 4, σ 2
+
+_The last step of the statistics, done on the GPU. The inputs are exactly what stats.wgsl produces for this textbook data set._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| mean | 5 | 5 | exact | PASS |
+| variance | 4 | 4 | exact | PASS |
+| standard deviation | 2 | 2 | exact | PASS |
+| min (passed through) | 2 | 2 | exact | PASS |
+| max (passed through) | 9 | 9 | exact | PASS |
+
+### ✅ Large offset: K = 1,000,000 plus mean(x − K) = 0.25 gives exactly 1,000,000.25
+
+_Adding the shift back is the one place the mean meets a large number. 1,000,000.25 is exactly representable in float32, so there is no rounding here._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| mean | 1000000.3 | 1000000.3 | exact | PASS |
+| variance | 1 | 1 | exact | PASS |
+
+> In general the result is rounded once to float32: a relative error of at most 2⁻²⁴ ≈ 6·10⁻⁸, about 0.03 at 10⁶. That is far below any sensor’s resolution.
+
+### ✅ Empty window (n = 0): mean, variance and σ are 0, not 0 / 0 = NaN. The axis defaults to [−1, 1]
+
+_At start-up every channel is empty. A NaN here would break the readouts and the chart scaling._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| mean | 0 | 0 | exact | PASS |
+| variance | 0 | 0 | exact | PASS |
+| standard deviation | 0 | 0 | exact | PASS |
+| axis bottom | -1 | -1 | exact | PASS |
+| axis top | 1 | 1 | exact | PASS |
+| time since first exceedance | none | none | exact | PASS |
+
+### ✅ Chart autoscale: data from 100 to 140 is centred on 120 with 10 % headroom, giving an axis of 98 to 142
+
+_c = (min + max) / 2 = 120, h = 1.1 · max((max − min) / 2, minHalfSpan) = 1.1 · 20 = 22. The strip-chart shader draws with these same numbers, so the trace and the axis labels cannot disagree._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| axis bottom | 98 | 98 | ± 1.0000e-4 | PASS |
+| axis top | 142 | 142 | ± 1.0000e-4 | PASS |
+
+### ✅ Flat signal: min = max = 125 with a minimum half-span of 2 gives an axis of 122.8 to 127.2, not a zero-height axis
+
+_Without a floor on the span, a quiet channel would divide by zero, or blow pure ADC noise up to full chart height._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| axis bottom | 122.8 | 122.8 | ± 1.0000e-4 | PASS |
+| axis top | 127.2 | 127.2 | ± 1.0000e-4 | PASS |
+
+### ✅ Redline height: on an axis of 95 to 205, a 160 psia redline sits (160 − 95) / 110 = 0.5909 of the way up. Off-scale or unset limits are not drawn
+
+_The dashed redline in the chart and its text label are both placed from this value._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| axis bottom | 95 | 95 | ± 1.0000e-4 | PASS |
+| axis top | 205 | 205 | ± 1.0000e-4 | PASS |
+| HI redline 160, height fraction | 0.59090909 | 0.59090906 | ± 1.0000e-6 | PASS |
+| LO redline unset: not drawn | none | none | exact | PASS |
+| LO redline 50 below the axis: not drawn | none | none | exact | PASS |
+| HI redline 300 above the axis: not drawn | none | none | exact | PASS |
+
+### ✅ Timing: 200,000 samples at 20 kHz is a 10 s window. A first exceedance at index 150,000 happened (200,000 − 150,000) / 20,000 = 2.5 s ago
+
+_The redline monitor reports when a limit was first crossed, relative to the newest sample._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| window length (s) | 10 | 10 | exact | PASS |
+| exceedances (passed through) | 7 | 7 | exact | PASS |
+| first exceedance index (passed through) | 150,000 | 150,000 | exact | PASS |
+| first exceedance, seconds ago | 2.5 | 2.5 | exact | PASS |
+
+### ✅ 70 channels in one dispatch (more than one 64-thread workgroup): channel k reports mean k
+
+_The second workgroup must cover channels 64 to 69. An indexing slip there would show one channel’s numbers on another channel’s chart._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| mean of each channel (70 values) | CPU float64 reference | worst error 0 at [0] | ± 0 | PASS |
+
+### ✅ Hover tooltip: in a 10 s window shown as 1,000 columns, the mouse at the left edge reads column 0, centred 9.995 s ago; at the right edge, column 999, 0.005 s ago
+
+_The tooltip gives the time and value range under the cursor. Column b is centred (1 − (b + ½) / 1000) · 10 s before the newest sample._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| left edge: min (column 0) | 0 | 0 | exact | PASS |
+| left edge: max (column 0) | 0.5 | 0.5 | exact | PASS |
+| left edge: seconds ago | 9.995 | 9.9950008 | ± 1.0000e-5 | PASS |
+| right edge: min (column 999) | 999 | 999 | exact | PASS |
+| right edge: seconds ago | 0.005 | 0.0049996381 | ± 1.0000e-5 | PASS |
+
+### ✅ Hover over an empty column (no data yet) reports "no data" rather than a value
+
+_An empty column is stored as min > max. The tooltip must not show the sentinel numbers._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| valid | false | false | exact | PASS |
+
+## 7 · End to end: simulator → GPU pipeline
 
 Subject: `src/gpu/engine.ts`
 
@@ -382,8 +491,8 @@ _The full pipeline on realistic data: raw ADC counts in, then calibration, deriv
 | window size (samples) | 20,000 | 20,000 | exact | PASS |
 | mean thrust (N) | 444.02237 | 444.06967 | ± 1 % | PASS |
 | mean O/F | 1.6491228 | 1.6492851 | ± 1 % | PASS |
-| mean Isp (s) | 299.85219 | 299.90902 | ± 1 % | PASS |
-| mean c* (m/s) | 1598.1226 | 1598.4433 | ± 1 % | PASS |
+| mean Isp (s) | 299.85219 | 299.90903 | ± 1 % | PASS |
+| mean c* (m/s) | 1598.1226 | 1598.4432 | ± 1 % | PASS |
 | Pc redline exceedances (nominal run) | 0 | 0 | exact | PASS |
 
 > Simulated time 4.000 s; phase "STEADY-STATE BURN". Window = last 1.0 s (3.0 – 4.0 s).
@@ -397,3 +506,25 @@ _The anomaly path end to end: simulator spike, then the redline count and first-
 | Pc exceedances > 0 | true | 11 samples above 160 psia | — | PASS |
 | peak Pc > 160 psia | true | 194.8 psia | — | PASS |
 | time of first exceedance (s) | 1.51 | 1.506 | ± 0.01 | PASS |
+
+### ✅ Holding PULSE MODE (50 ms on, 100 ms off): over 3.0 s, the GPU mean of the valve-command channel is 1/3
+
+_The test-mode drop-down holds the stand in one phase. A 3 s window covers exactly 20 pulse periods, so the duty cycle must come out at 50 / 150 = 1/3._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| phase | PULSE MODE · 50 ms on / 100 ms off · held | PULSE MODE · 50 ms on / 100 ms off · held | exact | PASS |
+| valve duty cycle (mean of FV-CMD) | 0.33333333 | 0.33335 | ± 0.002 | PASS |
+
+### ✅ Holding STEADY-STATE BURN: fuel starvation injected mid-burn trips the O/F redline within 50 ms, then ends after 3 s
+
+_In a held burn the valve never re-opens, so an injected fault has to start straight away. It must also end on its own, or the stand would stay in alarm._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| before injection: O/F exceedances | 0 | 0 | exact | PASS |
+| during: O/F exceedances > 0 | true | 19883 samples above 2.1 | — | PASS |
+| during: first exceedance within 50 ms of injection | true | 5.2 ms | — | PASS |
+| during: mean O/F = 94 / (0.72 · 57) = 2.29 | 2.2904483 | 2.2875967 | ± 0.03 | PASS |
+| after 3 s: O/F exceedances (anomaly ended) | 0 | 0 | exact | PASS |
+| after: O/F back to nominal 94 / 57 | 1.6491228 | 1.6491441 | ± 1 % | PASS |

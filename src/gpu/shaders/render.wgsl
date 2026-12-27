@@ -4,34 +4,34 @@
 //
 // Envelope: one instanced quad per screen column, spanning that column's (min, max)
 // from decimate.wgsl. It is joined to the previous column's midpoint so a smooth
-// signal reads as a continuous trace, and it is at least `minPx` tall.
+// signal reads as a continuous trace, and it is at least MIN_TRACE_CSS_PX tall.
 //
-// Autoscale (must match yRange() in charts.ts, which labels the axis):
-//   c = (min + max) / 2,  h = max((max − min) / 2, minHalfSpan)
-//   visible range = [c − 1.1·h, c + 1.1·h]
-// min and max come from the window statistics computed by stats.wgsl.
+// Axis range and redline positions come from finalize.wgsl (axisLo, axisHi,
+// limitLoFrac, limitHiFrac). The HTML axis labels show those same numbers, so the
+// chart and its labels cannot disagree.
 // ─────────────────────────────────────────────────────────────────────────────
 
-struct Stats {
-  n : u32, exceed : u32, firstExceed : u32, shift : f32,
-  mean : f32, m2 : f32, mn : f32, mx : f32,
+// Mirrors `Final` in finalize.wgsl (64 bytes).
+struct Final {
+  n : u32, exceedances : u32, firstExceedance : u32, _pad0 : u32,
+  mean : f32, variance : f32, stdDev : f32, min : f32, max : f32,
+  axisLo : f32, axisHi : f32, limitLoFrac : f32, limitHiFrac : f32,
+  windowSeconds : f32, firstExceedanceAgo_s : f32, _pad1 : f32,
 };
 
 struct View {
-  channel     : u32,
-  buckets     : u32,
-  pxHeight    : f32,
-  minHalfSpan : f32,
-  color       : vec4f,
-  limitLo     : f32,
-  limitHi     : f32,
-  minPx       : f32,
-  _pad        : f32,
+  channel   : u32,
+  buckets   : u32,
+  pxHeight  : f32,   // canvas height, device pixels
+  pxRatio   : f32,   // devicePixelRatio
+  color     : vec4f,
 };
+
+const MIN_TRACE_CSS_PX : f32 = 1.5;   // thinnest trace, in CSS pixels
 
 @group(0) @binding(0) var<uniform>       v        : View;
 @group(0) @binding(1) var<storage, read> envelope : array<vec2f>;
-@group(0) @binding(2) var<storage, read> stats    : array<Stats>;
+@group(0) @binding(2) var<storage, read> results  : array<Final>;
 
 struct VOut {
   @builtin(position) pos : vec4f,
@@ -39,11 +39,8 @@ struct VOut {
 };
 
 fn yRange() -> vec2f {
-  let s = stats[v.channel];
-  if (s.n == 0u) { return vec2f(-1.0, 1.0); }
-  let c = 0.5 * (s.mn + s.mx);
-  let h = max(0.5 * (s.mx - s.mn), v.minHalfSpan) * 1.1;
-  return vec2f(c - h, c + h);
+  let r = results[v.channel];
+  return vec2f(r.axisLo, r.axisHi);
 }
 
 fn toClipY(value : f32, r : vec2f) -> f32 {
@@ -77,7 +74,7 @@ fn envelopeVS(@builtin(vertex_index) vi : u32, @builtin(instance_index) b : u32)
   let r = yRange();
   var y0 = toClipY(lo, r);
   var y1 = toClipY(hi, r);
-  let minClip = 2.0 * v.minPx / v.pxHeight;
+  let minClip = 2.0 * MIN_TRACE_CSS_PX * v.pxRatio / v.pxHeight;
   if (y1 - y0 < minClip) {
     let c = 0.5 * (y0 + y1);
     y0 = c - 0.5 * minClip;
@@ -90,19 +87,20 @@ fn envelopeVS(@builtin(vertex_index) vi : u32, @builtin(instance_index) b : u32)
   return out;
 }
 
-// Two thin horizontal lines at the redlines (instance 0 = lo, 1 = hi), drawn only if finite and in view.
+// Two thin horizontal lines at the redlines (instance 0 = lo, 1 = hi). finalize.wgsl
+// gives their height as a fraction of the chart, or −1 when off-scale or unset.
 @vertex
 fn limitVS(@builtin(vertex_index) vi : u32, @builtin(instance_index) which : u32) -> VOut {
   var out : VOut;
-  let value = select(v.limitLo, v.limitHi, which == 1u);
-  let r = yRange();
+  let r = results[v.channel];
+  let frac = select(r.limitLoFrac, r.limitHiFrac, which == 1u);
   out.color = vec4f(0.863, 0.235, 0.239, 0.9);   // status "critical" #dc3c3d
-  if (abs(value) > 1.0e37 || value < r.x || value > r.y) {
+  if (frac < 0.0) {
     out.pos = vec4f(0.0, 0.0, 0.0, 1.0);
     out.color = vec4f(0.0);
     return out;
   }
-  let y = toClipY(value, r);
+  let y = frac * 2.0 - 1.0;
   let hpx = 1.0 / v.pxHeight;
   let k = CORNERS[vi];
   // dashed look comes from the fragment shader

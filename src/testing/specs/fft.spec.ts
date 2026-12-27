@@ -54,7 +54,7 @@ export const fftSuite = suite('5 · Vibration spectrum (FFT)', 'src/gpu/shaders/
   ),
 
   test(
-    'Peak finder: tones of 2 g at bin 100 and 5 g at bin 431, plus a 10 g DC offset, give a peak at bin 431 of 5 g',
+    'Peak finder: tones of 2 g at bin 100 and 5 g at bin 431, plus a 10 g DC offset, give a peak at bin 431 (2104.5 Hz) of 5 g',
     'The dashboard’s "dominant vibration frequency". DC is excluded because a sensor offset is not a vibration.',
     async (t) => {
       const a = sine(N, 2, 100);
@@ -63,7 +63,7 @@ export const fftSuite = suite('5 · Vibration spectrum (FFT)', 'src/gpu/shaders/
       const { peak } = await t.gpu.spectrum(x, 'rect');
       t.equal('peak bin', peak.bin, 431);
       t.near('peak amplitude (g)', peak.amplitude, 5, 1e-3);
-      t.note(`Bin 431 = ${((431 * FS) / N).toFixed(1)} Hz at 20 kHz sampling.`);
+      t.near('peak frequency (Hz) = 431 · 20,000 / 4096', peak.hz, (431 * FS) / N, 1e-3); // 2104.49 Hz
     },
   ),
 

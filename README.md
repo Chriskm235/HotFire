@@ -9,7 +9,7 @@ A browser-based, real-time viewer for rocket-engine **hot-fire test data**. All 
 
 ## What it does
 
-A simulated DAQ streams **16 channels at 20 kHz (320,000 samples/s)** of raw 16-bit ADC counts from a ~100 lbf MMH/MON-3 thruster on a vacuum stand. The test sequence is pre-fire, a 3 s steady-state burn, coast, a 50 ms / 100 ms pulse train, then purge. Every frame, the GPU:
+A simulated DAQ streams **16 channels at 20 kHz (320,000 samples/s)** of raw 16-bit ADC counts from a ~100 lbf MMH/MON-3 thruster on a vacuum stand. The test sequence is pre-fire, a 3 s steady-state burn, coast, a 50 ms / 100 ms pulse train, then purge. The **Test mode** drop-down either loops the full sequence or holds the stand in any one phase indefinitely. Every frame, the GPU:
 
 | Step | Shader | What it computes |
 |---|---|---|
@@ -17,18 +17,22 @@ A simulated DAQ streams **16 channels at 20 kHz (320,000 samples/s)** of raw 16-
 | 2. Derive | [`derived.wgsl`](src/gpu/shaders/derived.wgsl) | Per-sample **O/F, Isp, c\***, gated off below 10 g/s of either propellant |
 | 3. Reduce | [`stats.wgsl`](src/gpu/shaders/stats.wgsl) | Count, mean, σ, min and max for all 19 channels over the window (up to 400,000 samples each, **7.6 M values per frame**), plus **redline exceedance counts and the first-exceedance index** |
 | 4. Decimate | [`decimate.wgsl`](src/gpu/shaders/decimate.wgsl) | Min/max envelope with one column per screen pixel, so a single 50 µs spike is never dropped |
-| 5. Spectrum | [`fft.wgsl`](src/gpu/shaders/fft.wgsl) | Radix-2 Stockham FFT (N = 4096, Hann) of the injector accelerometer, plus the dominant-peak search |
-| 6. Draw | [`render.wgsl`](src/gpu/shaders/render.wgsl) | Vertex shaders read the envelope and stats buffers directly. Sample data never makes a round trip through JavaScript to be plotted |
+| 5. Spectrum | [`fft.wgsl`](src/gpu/shaders/fft.wgsl) | Radix-2 Stockham FFT (N = 4096, Hann) of the injector accelerometer, plus the dominant-peak search and its frequency in Hz |
+| 6. Finalize | [`finalize.wgsl`](src/gpu/shaders/finalize.wgsl) | The finishing math for display: mean = K + mean(x − K), variance = M2/n, σ, chart autoscale, redline heights, window length and "first exceeded N s ago", plus the hover tooltip's time and value range |
+| 7. Draw | [`render.wgsl`](src/gpu/shaders/render.wgsl) | Vertex shaders read the envelope and finalized results directly. Sample data never makes a round trip through JavaScript to be plotted |
 
-Only ~1.2 KB (two sets of stats and the spectral peak) is read back to the CPU each frame, for the numeric readouts. The **Inject hard start** and **Inject fuel starvation** buttons arm anomalies that trip the Pc and O/F redlines on the next firing.
+About 2.4 KB of finished, display-ready numbers comes back to the CPU each frame. JavaScript only formats them as text: it does no arithmetic on the data (see [What runs on the CPU](#what-runs-on-the-cpu)). The **Inject hard start** and **Inject fuel starvation** buttons arm anomalies that trip the Pc and O/F redlines on the next firing, or immediately if the engine is already firing (e.g. in a held burn). An anomaly lasts one firing, and at most 3 s.
 
 ```
  DAQ / simulator ──Uint32 counts──▶ calibrate ─▶ ring buffer (GPU, 19 ch × 524,288 f32)
                                     derived  ─▶      │
                     ┌────────────────────────────────┼────────────────────┐
                     ▼                                ▼                    ▼
-              stats (window + "now")          decimate (min/max)     FFT + peak
-                    │  ~1 KB readback                │                    │
+              stats (window + "now")          decimate (min/max)     FFT + peak (Hz)
+                    ▼                                │                    │
+              finalize (mean, σ, axes, redlines,     │                    │
+                        timing, hover probe)         │                    │
+                    │  ~2.4 KB readback, text only   │                    │
                     ▼                                ▼                    ▼
           KPIs, redline monitor, table      strip-chart vertex shader   spectrum
 ```
@@ -43,14 +47,14 @@ The tests are written to be read by an engineer who does not write WebGPU. Each 
 
 Expected values are either worked out by hand in the test file or come from a deliberately simple **float64 CPU reference** ([`src/testing/reference.ts`](src/testing/reference.ts)). The tests call the **production shaders**, with no mocks, through a thin wrapper ([`src/testing/gpu-kit.ts`](src/testing/gpu-kit.ts)).
 
-34 tests and 126 checks in 6 suites ([`src/testing/specs/`](src/testing/specs)). Highlights:
+46 tests and 169 checks in 7 suites ([`src/testing/specs/`](src/testing/specs)). Highlights:
 
 - **Numerical stability.** On a 10⁶ offset with σ = 1 noise, the naive float32 formula `E[x²] − E[x]²` returns a variance of 255,852,544. The shader's shifted Welford/Chan reduction matches float64 to 8 significant digits. The test shows both numbers.
 - **Parallel edge cases.** Window lengths of 1, 255, 256, 257, 4095, 4096, 4097 and 8193 (the workgroup and chunk boundaries). Ring buffers that wrap. Empty windows. Each of 4 channels in one dispatch must see only its own data.
 - **Redlines.** Values exactly on a limit are not exceedances. The *first* exceedance survives the merge across workgroups.
 - **Plotting.** A one-sample spike in 500,000 samples stays visible in a 1,000-column chart; keeping every 500th sample would miss it.
 - **FFT.** On-bin sine amplitudes in physical units (g). The Hann neighbouring-bin = ½ property. DC scaling. Every bin against a textbook O(N²) DFT.
-- **End to end.** Simulator → GPU steady-state thrust, O/F, Isp and c\* are within 1 % of ground truth, and an injected hard start trips the Pc redline at the right time.
+- **End to end.** Simulator → GPU steady-state thrust, O/F, Isp and c\* are within 1 % of ground truth, and an injected hard start trips the Pc redline at the right time. Holding pulse mode gives a valve duty cycle of exactly 1/3. Fuel starvation injected during a held burn trips the O/F redline within 50 ms and clears after 3 s.
 
 The same spec files run in three places:
 
@@ -64,11 +68,20 @@ A sample report from an NVIDIA GPU is in [`docs/TEST_REPORT.md`](docs/TEST_REPOR
 
 ## Numerical design notes
 
-- **Variance in float32.** Each thread uses Welford updates; partials are combined with Chan's parallel merge in a workgroup tree reduction, then across workgroups. Samples are accumulated as `x − K`, where K is the window's first sample, so the accumulators stay small on large offsets; K is added back in float64 on the CPU.
+- **Variance in float32.** Each thread uses Welford updates; partials are combined with Chan's parallel merge in a workgroup tree reduction, then across workgroups. Samples are accumulated as `x − K`, where K is the window's first sample, so the accumulators stay small on large offsets. `finalize.wgsl` adds K back; that one float32 rounding (relative error ≤ 6·10⁻⁸) is far below sensor resolution.
 - **FFT twiddles and window** are computed on the CPU in float64 and uploaded as tables. WGSL only guarantees ~2⁻¹¹ absolute accuracy for `sin`/`cos`, so this keeps the spectrum independent of the GPU vendor.
 - **Integer limits are explicit.** Bucket maths `(b+1)·count` must fit in u32, so `buckets ≤ 4096` and `count ≤ 2¹⁹`; the host checks this before dispatching.
 - **Derived quantities are gated.** Below 10 g/s per propellant, O/F, Isp and c\* are 0, never NaN or ∞. A NaN would poison every downstream statistic.
 - **Uniforms.** One 256-byte-aligned arena per submit, so dispatches can never see each other's parameters.
+
+## What runs on the CPU
+
+All calculation on the data happens on the GPU, from raw ADC counts to the exact numbers on screen. JavaScript does only these things:
+
+- **The simulator** (`src/sim/`): it stands in for the DAQ, so it produces data rather than processing it.
+- **One-time setup tables**: calibration coefficients, and the FFT twiddle and window tables. The FFT tables are computed in float64 on purpose, because WGSL `sin`/`cos` only guarantee ~2⁻¹¹ accuracy.
+- **Scheduling**: how many samples to pull each frame, and where the ring-buffer write head is.
+- **Presentation**: formatting numbers as text, choosing which labels to show, and the frame-rate counter.
 
 ## Run it
 

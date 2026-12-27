@@ -7,7 +7,8 @@
 //   magnitude  A[k] = |X[k]| / Σw            for k = 0 and k = N/2
 //              A[k] = 2 · |X[k]| / Σw        for 0 < k < N/2
 //              → a sine of amplitude a on an exact bin reads as a, for any window
-//   peak       index and value of the largest A[k] for k ≥ 1 (DC is skipped)
+//   peak       index and value of the largest A[k] for k ≥ 1 (DC is skipped),
+//              and its frequency  f = k · sampleRate / N  in Hz
 //
 // Twiddle factors exp(−2πi·k/N) and the window are computed on the CPU in float64
 // and uploaded as tables. WGSL sin/cos only guarantee ~2^-11 absolute accuracy,
@@ -30,13 +31,15 @@ struct Params {
   N         : u32,   // transform size (power of two)
   n         : u32,   // current sub-transform length          (stage)
   s         : u32,   // current stride                        (stage)
-  _pad      : u32,
+  sampleRate : f32,  // samples per second                      (peak)
   windowSum : f32,   // Σ window[i]                            (magnitude)
 };
 
 struct Peak {
   bin       : u32,
   amplitude : f32,
+  hz        : f32,
+  _pad      : f32,
 };
 
 @group(0) @binding(0) var<uniform>             p       : Params;
@@ -116,5 +119,7 @@ fn peak(@builtin(local_invocation_id) lid3 : vec3u) {
   if (lid == 0u) {
     peakOut.bin       = bestBin[0];
     peakOut.amplitude = bestAmp[0];
+    peakOut.hz        = f32(bestBin[0]) * p.sampleRate / f32(p.N);
+    peakOut._pad      = 0.0;
   }
 }

@@ -1,25 +1,14 @@
 /**
  * Strip-chart and spectrum rendering. Each chart is its own <canvas> sharing one
- * GPUDevice; vertex shaders read the envelope / stats / spectrum buffers directly.
+ * GPUDevice; vertex shaders read the envelope / finalized results / spectrum buffers directly.
  */
 import code from './shaders/render.wgsl?raw';
 import type { GpuContext } from './context';
-import type { WindowStats } from './kernels/stats';
 
 export interface ChartSpec {
   canvas: HTMLCanvasElement;
   channel: number;
   color: [number, number, number];
-  minHalfSpan: number;
-  limits: { lo: number; hi: number };
-}
-
-/** CPU twin of yRange() in render.wgsl, used to label the axes. */
-export function yRange(s: WindowStats | undefined, minHalfSpan: number): [number, number] {
-  if (!s || s.n === 0) return [-1, 1];
-  const c = 0.5 * (s.min + s.max);
-  const h = Math.max(0.5 * (s.max - s.min), minHalfSpan) * 1.1;
-  return [c - h, c + h];
 }
 
 export class ChartRenderer {
@@ -64,25 +53,24 @@ export class ChartRenderer {
     });
   }
 
-  drawStrip(enc: GPUCommandEncoder, chart: ChartSpec, envelope: GPUBuffer, stats: GPUBuffer, buckets: number): void {
+  /** @param results  display-ready Final structs from FinalizeKernel (axis range, redline positions) */
+  drawStrip(enc: GPUCommandEncoder, chart: ChartSpec, envelope: GPUBuffer, results: GPUBuffer, buckets: number): void {
     const { device } = this.ctx;
-    const lim = (x: number) => (Number.isFinite(x) ? x : x > 0 ? 3e38 : -3e38);
     const view = this.ctx.uniform([
-      ['u32', chart.channel], ['u32', buckets], ['f32', chart.canvas.height], ['f32', chart.minHalfSpan],
+      ['u32', chart.channel], ['u32', buckets], ['f32', chart.canvas.height], ['f32', devicePixelRatio],
       ['f32', chart.color[0]], ['f32', chart.color[1]], ['f32', chart.color[2]], ['f32', 1],
-      ['f32', lim(chart.limits.lo)], ['f32', lim(chart.limits.hi)], ['f32', 1.5 * devicePixelRatio], ['f32', 0],
     ]);
     const pass = this.pass(enc, chart.canvas);
     pass.setPipeline(this.envelopePipeline);
     pass.setBindGroup(0, device.createBindGroup({
       layout: this.envelopePipeline.getBindGroupLayout(0),
-      entries: [{ binding: 0, resource: view }, { binding: 1, resource: { buffer: envelope } }, { binding: 2, resource: { buffer: stats } }],
+      entries: [{ binding: 0, resource: view }, { binding: 1, resource: { buffer: envelope } }, { binding: 2, resource: { buffer: results } }],
     }));
     pass.draw(6, buckets);
     pass.setPipeline(this.limitPipeline);
     pass.setBindGroup(0, device.createBindGroup({
       layout: this.limitPipeline.getBindGroupLayout(0),
-      entries: [{ binding: 0, resource: view }, { binding: 2, resource: { buffer: stats } }],
+      entries: [{ binding: 0, resource: view }, { binding: 2, resource: { buffer: results } }],
     }));
     pass.draw(6, 2);
     pass.end();

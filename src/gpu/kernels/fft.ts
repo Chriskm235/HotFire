@@ -10,7 +10,7 @@ export function hannWindow(N: number): Float64Array {
 
 /**
  * Amplitude spectrum + dominant peak of one ring-buffer channel. See fft.wgsl.
- * Outputs: `amp` (N/2 + 1 floats) and `peak` ({bin: u32, amplitude: f32}).
+ * Outputs: `amp` (N/2 + 1 floats) and `peak` ({bin: u32, amplitude: f32, hz: f32, pad}, 16 bytes).
  */
 export class FftKernel {
   readonly amp: GPUBuffer;
@@ -23,7 +23,7 @@ export class FftKernel {
   private readonly twiddle: GPUBuffer;
   private readonly windows: Record<'hann' | 'rect', { buffer: GPUBuffer; sum: number }>;
 
-  constructor(private readonly ctx: GpuContext, readonly N: number) {
+  constructor(private readonly ctx: GpuContext, readonly N: number, readonly sampleRate: number) {
     if (!Number.isInteger(Math.log2(N)) || N < 2) throw new Error('FFT size must be a power of two ≥ 2');
     this.load = ctx.computePipeline('fft', code, 'load');
     this.stage = ctx.computePipeline('fft', code, 'stage');
@@ -32,7 +32,7 @@ export class FftKernel {
 
     this.buffers = [ctx.storage('fft-a', N * 8), ctx.storage('fft-b', N * 8)];
     this.amp = ctx.storage('fft-amp', (N / 2 + 1) * 4);
-    this.peak = ctx.storage('fft-peak', 8);
+    this.peak = ctx.storage('fft-peak', 16);
 
     // Twiddles W_N^k = exp(−2πi·k/N), k < N/2, in float64 then rounded once to f32.
     const tw = new Float32Array(N);
@@ -54,7 +54,7 @@ export class FftKernel {
     const N = this.N;
     const win = this.windows[a.window];
     const params = (n: number, s: number) =>
-      this.ctx.uniform([['u32', a.start], ['u32', a.ring.capacity - 1], ['u32', a.channel], ['u32', N], ['u32', n], ['u32', s], ['u32', 0], ['f32', win.sum]]);
+      this.ctx.uniform([['u32', a.start], ['u32', a.ring.capacity - 1], ['u32', a.channel], ['u32', N], ['u32', n], ['u32', s], ['f32', this.sampleRate], ['f32', win.sum]]);
 
     const pass = enc.beginComputePass({ label: 'fft' });
 

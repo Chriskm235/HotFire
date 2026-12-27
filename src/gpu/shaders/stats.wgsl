@@ -15,7 +15,7 @@
 // Shifted data: every sample is accumulated as (x − K), where K is the first
 // sample of the window, so the float32 accumulators hold small numbers even when
 // the signal sits on a large offset. `mean` is therefore stored relative to K
-// (field `shift`); the true mean is shift + mean, added on the CPU in float64.
+// (field `shift`); finalize.wgsl adds it back: mean = shift + mean.
 // min, max and the redline checks use the unshifted value x.
 //
 // Two entry points:

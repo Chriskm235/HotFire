@@ -102,7 +102,7 @@ main { padding: 16px 20px 40px; }
 }
 .axis-y { position: absolute; left: 4px; top: 0; bottom: 0; display: flex; flex-direction: column; justify-content: space-between; pointer-events: none; }
 .axis-y span { font: 10px var(--mono); color: var(--text-tertiary); background: rgba(25, 25, 25, 0.7); padding: 0 2px; }
-.redline-label { position: absolute; right: 4px; font: 600 10px var(--mono); color: var(--critical); pointer-events: none; transform: translateY(-110%); }
+.redline-label { position: absolute; right: 4px; bottom: calc(var(--frac, 0) * 100%); font: 600 10px var(--mono); color: var(--critical); pointer-events: none; }
 .chart-foot { display: flex; justify-content: space-between; font: 10px var(--mono); color: var(--text-tertiary); margin-top: 3px; }
 .badge { color: var(--critical); font-weight: 600; }
 .crosshair { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(255, 255, 255, 0.35); pointer-events: none; }
@@ -159,3 +159,13 @@ table.stats tr.alarm td:first-child { color: var(--critical); }
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .phase { min-width: 0; }
 }
+
+/* ── test-mode drop-down ─────────────────────────────── */
+.mode-pick { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: 12px; }
+.mode-pick select {
+  font: inherit; font-size: 13px; color: var(--text-primary); background: var(--surface-2);
+  border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; cursor: pointer;
+}
+.mode-pick select:hover { border-color: #444; }
+.mode-pick select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mode-pick select.held { border-color: var(--accent); background: #1d3550; }
