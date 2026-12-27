@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>GPU unit tests · Hot-fire telemetry</title>
+    <link rel="stylesheet" href="./src/ui/styles.css" />
+    <link rel="stylesheet" href="./src/ui/tests.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <div>
+          <h1>GPU compute-shader unit tests</h1>
+          <p class="sub">The same tests CI runs under Node + Dawn, running on <em>your</em> GPU in this browser</p>
+        </div>
+      </div>
+      <nav class="controls">
+        <button id="btn-run" type="button">Run again</button>
+        <button id="btn-md" type="button" disabled>Download report (.md)</button>
+        <a class="link" href="./index.html">← Back to the viewer</a>
+      </nav>
+    </header>
+    <main class="tests-main">
+      <section class="summary" id="summary" role="status" aria-live="polite">Starting…</section>
+      <p class="intro">
+        Each test states <b>what</b> it checks and <b>why it matters</b>. Every assertion is one row: the expected value
+        (worked out by hand or by a plain float64 CPU reference in <code>src/testing/reference.ts</code>), the value the
+        GPU produced, and the tolerance. The tests call the production shaders in <code>src/gpu/shaders/*.wgsl</code>.
+        There are no mocks.
+      </p>
+      <div id="results"></div>
+    </main>
+    <script type="module" src="./src/testing/browser-runner.ts"></script>
+  </body>
+</html>

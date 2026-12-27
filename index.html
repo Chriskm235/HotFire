@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Hot-fire telemetry · WebGPU</title>
+    <meta name="description" content="Real-time rocket engine hot-fire telemetry viewer. All data reduction runs in WebGPU compute shaders." />
+    <link rel="stylesheet" href="./src/ui/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <div>
+          <h1>Hot-fire telemetry</h1>
+          <p class="sub">100 lbf MMH / MON-3 thruster · vacuum stand · simulated DAQ</p>
+        </div>
+      </div>
+      <div class="phase" id="phase" role="status" aria-live="polite">
+        <span class="phase-dot" aria-hidden="true"></span>
+        <span id="phase-name">Starting…</span>
+        <span class="phase-time" id="phase-time"></span>
+      </div>
+      <nav class="controls" aria-label="Controls">
+        <button id="btn-pause" type="button" aria-pressed="false">Pause</button>
+        <div class="seg" role="group" aria-label="Window length" id="window-seg">
+          <button type="button" data-window="1">1 s</button>
+          <button type="button" data-window="5">5 s</button>
+          <button type="button" data-window="10" aria-pressed="true">10 s</button>
+          <button type="button" data-window="20">20 s</button>
+        </div>
+        <div class="seg" role="group" aria-label="Inject anomaly on next firing">
+          <button type="button" id="btn-hardstart" title="Chamber-pressure spike at the next ignition">Inject hard start</button>
+          <button type="button" id="btn-starve" title="Fuel flow drops 28 % on the next firing, so O/F goes over its redline">Inject fuel starvation</button>
+        </div>
+        <a class="link" href="./tests.html">Run GPU unit tests →</a>
+      </nav>
+    </header>
+
+    <div id="unsupported" class="unsupported" hidden>
+      <h2>WebGPU is not available in this browser</h2>
+      <p>This viewer runs all data processing in WebGPU compute shaders. Please open it in a current version of
+        <strong>Chrome</strong> or <strong>Edge</strong> (desktop), <strong>Safari 26+</strong>, or <strong>Firefox 141+</strong> on Windows.</p>
+      <p class="mono" id="unsupported-detail"></p>
+    </div>
+
+    <main id="app">
+      <section class="kpis" aria-label="Live engine performance (last 50 ms)">
+        <div class="kpi"><span class="kpi-label">Chamber pressure</span><span class="kpi-value" id="kpi-pc">—</span><span class="kpi-unit">psia</span></div>
+        <div class="kpi"><span class="kpi-label">Thrust</span><span class="kpi-value" id="kpi-thrust">—</span><span class="kpi-unit">N</span></div>
+        <div class="kpi"><span class="kpi-label">Specific impulse</span><span class="kpi-value" id="kpi-isp">—</span><span class="kpi-unit">s</span></div>
+        <div class="kpi"><span class="kpi-label">Mixture ratio O/F</span><span class="kpi-value" id="kpi-of">—</span><span class="kpi-unit"></span></div>
+        <div class="kpi"><span class="kpi-label">c* efficiency velocity</span><span class="kpi-value" id="kpi-cstar">—</span><span class="kpi-unit">m/s</span></div>
+        <div class="kpi"><span class="kpi-label">Dominant vibration</span><span class="kpi-value" id="kpi-vib">—</span><span class="kpi-unit">Hz</span></div>
+      </section>
+
+      <section class="throughput" aria-label="GPU throughput">
+        <span><b id="tp-ingest">—</b> samples/s ingested</span>
+        <span><b id="tp-reduced">—</b> values reduced per frame on the GPU</span>
+        <span><b id="tp-fps">—</b> frames/s</span>
+        <span class="muted" id="tp-adapter"></span>
+      </section>
+
+      <div class="layout">
+        <section class="charts" id="charts" aria-label="Strip charts"></section>
+
+        <aside class="side">
+          <section class="panel" aria-labelledby="redline-h">
+            <h2 id="redline-h">Redline monitor <span class="muted" id="redline-window"></span></h2>
+            <ul class="redlines" id="redlines"><li class="ok"><span class="icon" aria-hidden="true">✓</span>No exceedances in window</li></ul>
+          </section>
+
+          <section class="panel" aria-labelledby="spec-h">
+            <h2 id="spec-h">Injector vibration spectrum <span class="muted">ACC-X · Hann · N = 4096</span></h2>
+            <div class="spectrum-wrap">
+              <canvas id="spectrum" aria-label="Vibration amplitude spectrum, 0 to 10 kHz"></canvas>
+              <div class="spec-axis-y"><span>+20 dB g</span><span>−80</span></div>
+              <div class="spec-axis-x"><span>0</span><span>2.5</span><span>5</span><span>7.5</span><span>10 kHz</span></div>
+              <div class="spec-peak" id="spec-peak"></div>
+            </div>
+          </section>
+
+          <section class="panel" aria-labelledby="table-h">
+            <h2 id="table-h">Window statistics <span class="muted">computed on GPU</span></h2>
+            <div class="table-scroll">
+              <table class="stats" id="stats-table">
+                <thead><tr><th scope="col">Channel</th><th scope="col">Now</th><th scope="col">Mean</th><th scope="col">σ</th><th scope="col">Min</th><th scope="col">Max</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="panel about">
+            <h2>How it works</h2>
+            <p>A JavaScript simulator stands in for the DAQ: 16 channels of 16-bit ADC counts at 20 kHz. Every frame, WebGPU compute shaders:</p>
+            <ol>
+              <li>calibrate counts → engineering units into a 2¹⁹-sample ring buffer,</li>
+              <li>derive O/F, Isp and c* per sample,</li>
+              <li>reduce the window (mean, σ, min, max, redlines) with a stable parallel algorithm,</li>
+              <li>min/max-decimate each channel to one column per screen pixel,</li>
+              <li>FFT the vibration channel.</li>
+            </ol>
+            <p>Charts draw straight from GPU buffers. Only ~1 KB of statistics comes back to the CPU each frame. <a href="./tests.html">Every kernel is unit-tested →</a></p>
+          </section>
+        </aside>
+      </div>
+    </main>
+
+    <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
+    <script type="module" src="./src/ui/main.ts"></script>
+  </body>
+</html>

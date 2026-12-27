@@ -1,0 +1,5 @@
+node_modules/
+dist/
+/TEST_REPORT.md
+.claude/
+*.log

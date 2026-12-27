@@ -1,0 +1,25 @@
+.tests-main { max-width: 1100px; margin: 0 auto; padding: 20px; }
+.summary { font-size: 16px; font-weight: 600; padding: 14px 16px; border-radius: 8px; background: var(--surface-1); border: 1px solid var(--border); }
+.summary.pass { border-color: var(--good); }
+.summary.fail { border-color: var(--critical); }
+.intro { color: var(--text-secondary); margin: 14px 0 18px; max-width: 80ch; }
+code { font-family: var(--mono); font-size: 12px; color: var(--text-primary); }
+.suite-h { font-size: 14px; margin: 26px 0 4px; }
+.suite-subject { color: var(--text-tertiary); font: 11px var(--mono); margin-bottom: 10px; }
+details.test { background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; margin-bottom: 8px; }
+details.test > summary { cursor: pointer; padding: 10px 12px; display: flex; gap: 10px; align-items: baseline; list-style: none; }
+details.test > summary::-webkit-details-marker { display: none; }
+.status { font: 700 11px var(--mono); padding: 1px 6px; border-radius: 4px; flex: none; }
+.status.pass { color: #0f1a10; background: var(--good); }
+.status.fail { color: #fff; background: var(--critical); }
+.t-title { flex: 1; }
+.t-ms { color: var(--text-tertiary); font: 11px var(--mono); }
+.t-body { padding: 0 12px 12px 12px; }
+.t-why { color: var(--text-secondary); font-style: italic; margin-bottom: 8px; }
+table.checks { width: 100%; border-collapse: collapse; font: 12px var(--mono); }
+table.checks th { text-align: left; color: var(--text-secondary); font-weight: 400; padding: 4px 6px; border-bottom: 1px solid var(--border); }
+table.checks td { padding: 4px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
+table.checks td.res-pass { color: var(--good); font-weight: 700; }
+table.checks td.res-fail { color: var(--critical); font-weight: 700; }
+.t-note { margin-top: 8px; padding: 6px 10px; border-left: 3px solid var(--accent); color: var(--text-secondary); font-size: 12px; }
+.t-error { margin-top: 8px; color: var(--critical); font-family: var(--mono); }

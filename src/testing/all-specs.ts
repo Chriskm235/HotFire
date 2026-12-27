@@ -1,0 +1,8 @@
+import { calibrateSuite } from './specs/calibrate.spec';
+import { derivedSuite } from './specs/derived.spec';
+import { statsSuite } from './specs/stats.spec';
+import { decimateSuite } from './specs/decimate.spec';
+import { fftSuite } from './specs/fft.spec';
+import { pipelineSuite } from './specs/pipeline.spec';
+
+export const ALL_SUITES = [calibrateSuite, derivedSuite, statsSuite, decimateSuite, fftSuite, pipelineSuite];

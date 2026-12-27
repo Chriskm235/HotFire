@@ -1,0 +1,29 @@
+# Runs every compute-shader unit test on a real WebGPU implementation (Dawn).
+# GitHub's runners have no GPU, so Dawn runs on Mesa's software Vulkan driver (lavapipe):
+# the same WGSL, compiled and executed on the CPU. The audit report is uploaded as an artifact.
+name: GPU unit tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install software Vulkan driver (lavapipe)
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: Upload human-readable test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gpu-test-report
+          path: TEST_REPORT.md

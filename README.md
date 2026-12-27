@@ -1,0 +1,111 @@
+# Hot-fire telemetry · WebGPU
+
+A browser-based, real-time viewer for rocket-engine **hot-fire test data**. All data processing runs in **WebGPU compute shaders**, and every kernel has **human-readable, auditable unit tests** that run on a real GPU.
+
+**▶ Live demo:** `https://<your-github-user>.github.io/<repo>/` (needs a WebGPU browser: current Chrome or Edge, Safari 26+, or Firefox 141+ on Windows)
+**▶ Run the GPU unit tests on your own GPU:** `…/tests.html`
+
+![Dashboard](docs/screenshot.jpg)
+
+## What it does
+
+A simulated DAQ streams **16 channels at 20 kHz (320,000 samples/s)** of raw 16-bit ADC counts from a ~100 lbf MMH/MON-3 thruster on a vacuum stand. The test sequence is pre-fire, a 3 s steady-state burn, coast, a 50 ms / 100 ms pulse train, then purge. Every frame, the GPU:
+
+| Step | Shader | What it computes |
+|---|---|---|
+| 1. Calibrate | [`calibrate.wgsl`](src/gpu/shaders/calibrate.wgsl) | ADC counts → engineering units with a per-channel cubic, written into a 2¹⁹-sample-per-channel ring buffer |
+| 2. Derive | [`derived.wgsl`](src/gpu/shaders/derived.wgsl) | Per-sample **O/F, Isp, c\***, gated off below 10 g/s of either propellant |
+| 3. Reduce | [`stats.wgsl`](src/gpu/shaders/stats.wgsl) | Count, mean, σ, min and max for all 19 channels over the window (up to 400,000 samples each, **7.6 M values per frame**), plus **redline exceedance counts and the first-exceedance index** |
+| 4. Decimate | [`decimate.wgsl`](src/gpu/shaders/decimate.wgsl) | Min/max envelope with one column per screen pixel, so a single 50 µs spike is never dropped |
+| 5. Spectrum | [`fft.wgsl`](src/gpu/shaders/fft.wgsl) | Radix-2 Stockham FFT (N = 4096, Hann) of the injector accelerometer, plus the dominant-peak search |
+| 6. Draw | [`render.wgsl`](src/gpu/shaders/render.wgsl) | Vertex shaders read the envelope and stats buffers directly. Sample data never makes a round trip through JavaScript to be plotted |
+
+Only ~1.2 KB (two sets of stats and the spectral peak) is read back to the CPU each frame, for the numeric readouts. The **Inject hard start** and **Inject fuel starvation** buttons arm anomalies that trip the Pc and O/F redlines on the next firing.
+
+```
+ DAQ / simulator ──Uint32 counts──▶ calibrate ─▶ ring buffer (GPU, 19 ch × 524,288 f32)
+                                    derived  ─▶      │
+                    ┌────────────────────────────────┼────────────────────┐
+                    ▼                                ▼                    ▼
+              stats (window + "now")          decimate (min/max)     FFT + peak
+                    │  ~1 KB readback                │                    │
+                    ▼                                ▼                    ▼
+          KPIs, redline monitor, table      strip-chart vertex shader   spectrum
+```
+
+## Testing: built to be audited
+
+The tests are written to be read by an engineer who does not write WebGPU. Each test has:
+
+- a **title that states the claim** in engineering terms, for example *"Specific impulse: Isp = F / (ṁ·g0). 444.82 N at 94 + 57 = 151 g/s gives 300.4 s"*;
+- a **"why it matters"** sentence;
+- **checks recorded as rows**: what was checked, the expected value, the GPU's actual value, the tolerance, and PASS/FAIL.
+
+Expected values are either worked out by hand in the test file or come from a deliberately simple **float64 CPU reference** ([`src/testing/reference.ts`](src/testing/reference.ts)). The tests call the **production shaders**, with no mocks, through a thin wrapper ([`src/testing/gpu-kit.ts`](src/testing/gpu-kit.ts)).
+
+34 tests and 126 checks in 6 suites ([`src/testing/specs/`](src/testing/specs)). Highlights:
+
+- **Numerical stability.** On a 10⁶ offset with σ = 1 noise, the naive float32 formula `E[x²] − E[x]²` returns a variance of 255,852,544. The shader's shifted Welford/Chan reduction matches float64 to 8 significant digits. The test shows both numbers.
+- **Parallel edge cases.** Window lengths of 1, 255, 256, 257, 4095, 4096, 4097 and 8193 (the workgroup and chunk boundaries). Ring buffers that wrap. Empty windows. Each of 4 channels in one dispatch must see only its own data.
+- **Redlines.** Values exactly on a limit are not exceedances. The *first* exceedance survives the merge across workgroups.
+- **Plotting.** A one-sample spike in 500,000 samples stays visible in a 1,000-column chart; keeping every 500th sample would miss it.
+- **FFT.** On-bin sine amplitudes in physical units (g). The Hann neighbouring-bin = ½ property. DC scaling. Every bin against a textbook O(N²) DFT.
+- **End to end.** Simulator → GPU steady-state thrust, O/F, Isp and c\* are within 1 % of ground truth, and an injected hard start trips the Pc redline at the right time.
+
+The same spec files run in three places:
+
+| Where | How | Output |
+|---|---|---|
+| Your machine | `npm test` (Vitest + [Dawn](https://dawn.googlesource.com/dawn), Chrome's WebGPU engine, via the `webgpu` npm package) | Console, plus `TEST_REPORT.md` |
+| GitHub Actions | [`test.yml`](.github/workflows/test.yml), Dawn on Mesa lavapipe (software Vulkan) | `TEST_REPORT.md` artifact |
+| Any visitor's browser | [`tests.html`](tests.html) | Interactive report on *their* GPU, downloadable as Markdown |
+
+A sample report from an NVIDIA GPU is in [`docs/TEST_REPORT.md`](docs/TEST_REPORT.md).
+
+## Numerical design notes
+
+- **Variance in float32.** Each thread uses Welford updates; partials are combined with Chan's parallel merge in a workgroup tree reduction, then across workgroups. Samples are accumulated as `x − K`, where K is the window's first sample, so the accumulators stay small on large offsets; K is added back in float64 on the CPU.
+- **FFT twiddles and window** are computed on the CPU in float64 and uploaded as tables. WGSL only guarantees ~2⁻¹¹ absolute accuracy for `sin`/`cos`, so this keeps the spectrum independent of the GPU vendor.
+- **Integer limits are explicit.** Bucket maths `(b+1)·count` must fit in u32, so `buckets ≤ 4096` and `count ≤ 2¹⁹`; the host checks this before dispatching.
+- **Derived quantities are gated.** Below 10 g/s per propellant, O/F, Isp and c\* are 0, never NaN or ∞. A NaN would poison every downstream statistic.
+- **Uniforms.** One 256-byte-aligned arena per submit, so dispatches can never see each other's parameters.
+
+## Run it
+
+```bash
+npm install
+npm run dev        # http://localhost:5173
+npm test           # GPU unit tests in Node, writes TEST_REPORT.md
+npm run build      # static site in dist/
+```
+
+### Publish on GitHub Pages
+
+1. Create a GitHub repository and push this project to `main`.
+2. In the repo, go to **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+3. The [`deploy.yml`](.github/workflows/deploy.yml) workflow builds and publishes on every push. The site is served from a relative base, so any repo name works.
+
+## Data
+
+There is no public real-time hot-fire feed. [`DATA_SOURCES.md`](DATA_SOURCES.md) lists what is public (a synthetic thruster-firing dataset on Zenodo, NASA anomaly-detection work, ThrustCurve.org, and university reports) and how a real source would plug in: anything that produces a `Uint32Array` of ADC counts.
+
+## Project layout
+
+```
+src/config/channels.ts     channel map, calibrations, redlines, engine constants
+src/sim/hotfire.ts         DAQ simulator (valve lag, chug, load-cell ringing, water hammer, resonances)
+src/gpu/shaders/*.wgsl     compute + render shaders (each with a header comment stating the math)
+src/gpu/kernels/*.ts       thin TypeScript wrappers that encode each kernel
+src/gpu/engine.ts          per-frame orchestration and readback
+src/gpu/charts.ts          WebGPU strip charts and spectrum
+src/testing/               harness, CPU reference, GPU test kit, specs
+test/gpu.test.ts           Vitest entry point (Node + Dawn)
+```
+
+## Possible next steps
+
+- Live ingest over WebSocket/WebTransport from a DAQ gateway, or replay of recorded runs (CSV / TDMS).
+- Mixed-rate channels (e.g. 100 kHz accelerometers, 10 Hz thermocouples) with per-channel rings and time alignment.
+- GPU timestamp queries to report per-kernel cost.
+- Server-side reuse: the same WGSL kernels run headless under Dawn in Node, the same way the tests run.
+
