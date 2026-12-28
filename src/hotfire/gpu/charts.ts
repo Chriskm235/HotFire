@@ -15,6 +15,7 @@ export class ChartRenderer {
   private readonly envelopePipeline: GPURenderPipeline;
   private readonly limitPipeline: GPURenderPipeline;
   private readonly spectrumPipeline: GPURenderPipeline;
+  private readonly markPipeline: GPURenderPipeline;
   private readonly contexts = new Map<HTMLCanvasElement, GPUCanvasContext>();
 
   constructor(private readonly ctx: GpuContext, private readonly format: GPUTextureFormat) {
@@ -35,6 +36,7 @@ export class ChartRenderer {
     this.envelopePipeline = make('envelopeVS', 'solidFS');
     this.limitPipeline = make('limitVS', 'dashedFS');
     this.spectrumPipeline = make('spectrumVS', 'solidFS');
+    this.markPipeline = make('markVS', 'solidFS');
   }
 
   private context(canvas: HTMLCanvasElement): GPUCanvasContext {
@@ -94,6 +96,55 @@ export class ChartRenderer {
       entries: [{ binding: 0, resource: view }, { binding: 2, resource: { buffer: results } }],
     }));
     pass.draw(6, 2);
+    pass.end();
+  }
+
+  /**
+   * The timeline overview: firing periods as faint bands, one channel's trace over the whole
+   * run, and red marks (a band along the top) wherever a channel in `alarmMask` (bit per channel)
+   * went over a redline. Everything is read from the overview buffers the GPU filled.
+   */
+  drawOverview(
+    enc: GPUCommandEncoder,
+    a: {
+      canvas: HTMLCanvasElement; envelope: GPUBuffer; exceed: GPUBuffer; results: GPUBuffer; columns: number; channels: number;
+      trace: { channel: number; color: [number, number, number] } | null;
+      firing: { channel: number; threshold: number; color: [number, number, number] } | null;
+      alarmMask: number; alarmColor: [number, number, number];
+    },
+  ): void {
+    const { device } = this.ctx;
+    const pass = this.pass(enc, a.canvas);
+    const mark = (mode: number, channel: number, threshold: number, y0: number, y1: number, color: [number, number, number], alpha: number, minWidth = 0) => {
+      pass.setPipeline(this.markPipeline);
+      pass.setBindGroup(0, device.createBindGroup({
+        layout: this.markPipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: this.ctx.uniform([['u32', a.columns], ['u32', mode], ['u32', channel], ['u32', a.alarmMask], ['f32', threshold], ['f32', y0], ['f32', y1], ['u32', a.channels], ['f32', color[0]], ['f32', color[1]], ['f32', color[2]], ['f32', alpha], ['f32', minWidth], ['f32', 0], ['f32', 0], ['f32', 0]]) },
+          { binding: 1, resource: { buffer: a.envelope } },
+          { binding: 3, resource: { buffer: a.exceed } },
+        ],
+      }));
+      pass.draw(6, a.columns);
+    };
+    if (a.firing) mark(1, a.firing.channel, a.firing.threshold, 0, 1, a.firing.color, 0.16);
+    if (a.trace) {
+      const view = this.ctx.uniform([
+        ['u32', a.trace.channel], ['u32', a.columns], ['f32', a.canvas.height], ['f32', devicePixelRatio],
+        ['f32', a.trace.color[0]], ['f32', a.trace.color[1]], ['f32', a.trace.color[2]], ['f32', 1],
+      ]);
+      pass.setPipeline(this.envelopePipeline);
+      pass.setBindGroup(0, device.createBindGroup({
+        layout: this.envelopePipeline.getBindGroupLayout(0),
+        entries: [{ binding: 0, resource: view }, { binding: 1, resource: { buffer: a.envelope } }, { binding: 2, resource: { buffer: a.results } }],
+      }));
+      pass.draw(6, a.columns);
+    }
+    if (a.alarmMask) {
+      const w = (2 * 3 * devicePixelRatio) / a.canvas.width; // at least 3 CSS px
+      mark(0, 0, 0, 0, 1, a.alarmColor, 0.14, w); // faint tint over the whole column …
+      mark(0, 0, 0, 0.8, 1, a.alarmColor, 1, w); // … and a solid band along the top
+    }
     pass.end();
   }
 

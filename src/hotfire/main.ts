@@ -21,6 +21,7 @@ const CAPACITY = 1 << 19; // ring: 524,288 samples per channel ≈ 26 s at 20 kH
 const MAX_CHUNK = 1 << 15; // most samples per channel sent to the GPU in one frame (catch-up after a burst)
 const FFT_SIZE = 4096;
 const NOW_SECONDS = 0.05; // "now" readouts = mean of the last 50 ms
+const HISTORY_BLOCKS = 1 << 17; // timeline store: 19 ch × 131,072 blocks × 32 B = 80 MB; 28 min at 20 kHz before blocks first merge
 
 /** Dark-mode categorical slots, validated as a set (see README). Facility uses neutral grey. */
 const GROUP_COLORS: Record<Group, string> = {
@@ -53,7 +54,7 @@ async function start() {
   device.addEventListener('uncapturederror', (e) => console.error('WebGPU error:', (e as GPUUncapturedErrorEvent).error.message));
 
   const ctx = new GpuContext(device);
-  const engine = new TelemetryEngine(ctx, { sampleRate: DEFAULT_RATE, capacity: CAPACITY, maxChunk: MAX_CHUNK, fftSize: FFT_SIZE });
+  const engine = new TelemetryEngine(ctx, { sampleRate: DEFAULT_RATE, capacity: CAPACITY, maxChunk: MAX_CHUNK, fftSize: FFT_SIZE, historyBlocks: HISTORY_BLOCKS });
   const renderer = new ChartRenderer(ctx, navigator.gpu.getPreferredCanvasFormat());
   const staging = new Float32Array(NUM_RAW * MAX_CHUNK);
 
@@ -71,6 +72,8 @@ async function start() {
     redHi: HTMLElement;
     redLo: HTMLElement;
     crosshair: HTMLElement;
+    t0: HTMLElement;
+    tEnd: HTMLElement;
   }
   const cards: Card[] = [];
   const chartsEl = $('charts');
@@ -92,7 +95,7 @@ async function start() {
           <div class="redline-label" hidden></div><div class="redline-label" hidden></div>
           <div class="crosshair" hidden></div>
         </div>
-        <div class="chart-foot"><span class="t0"></span><span class="foot-stats"></span><span>now</span></div>`;
+        <div class="chart-foot"><span class="t0"></span><span class="foot-stats"></span><span class="t-end">now</span></div>`;
       chartsEl.append(root);
       const canvas = root.querySelector('canvas')!;
       const [redHi, redLo] = Array.from(root.querySelectorAll<HTMLElement>('.redline-label'));
@@ -106,12 +109,15 @@ async function start() {
         redHi,
         redLo,
         crosshair: root.querySelector('.crosshair')!,
+        t0: root.querySelector('.t0')!,
+        tEnd: root.querySelector('.t-end')!,
       };
       cards.push(card);
       attachHover(card);
     });
   }
   const specCanvas = $<HTMLCanvasElement>('spectrum');
+  const tlCanvas = $<HTMLCanvasElement>('tl-canvas');
 
   // Engine schematic tab: live drawing + inspector with GPU strip charts.
   const schem = new Schematic($('schem-host'), $('schem-legend'), $('inspector'), $('schem-alarms'), {
@@ -124,16 +130,18 @@ async function start() {
 
   // Keep canvas backing stores at device-pixel resolution.
   const resize = () => {
-    for (const c of [...cards.map((k) => k.spec.canvas), specCanvas, ...schem.charts.map((s) => s.canvas)]) {
+    for (const c of [...cards.map((k) => k.spec.canvas), specCanvas, tlCanvas, ...schem.charts.map((s) => s.canvas)]) {
       const r = c.getBoundingClientRect();
       const w = Math.max(1, Math.round(r.width * devicePixelRatio));
       const hh = Math.max(1, Math.round(r.height * devicePixelRatio));
       if (c.width !== w || c.height !== hh) {
         c.width = w;
         c.height = hh;
+        if (c === tlCanvas) overviewDirty = true;
       }
     }
   };
+  let overviewDirty = true;
   new ResizeObserver(resize).observe(document.body);
   resize();
 
@@ -182,6 +190,110 @@ async function start() {
       $('window-seg').querySelectorAll('button').forEach((o) => o.setAttribute('aria-pressed', String(o === b)));
     }),
   );
+  // ── timeline: scrub through the whole run ────────────────────────────────
+  // The playhead is a stream sample index. Following = always the newest sample. Positions
+  // are bookkeeping (where in the run to look); every number shown is still computed on the GPU.
+  const tlTrack = $('tl-track');
+  const tlSelect = $<HTMLSelectElement>('tl-channel');
+  const liveBtn = $<HTMLButtonElement>('tl-live');
+  const playBtn = $<HTMLButtonElement>('tl-play');
+  const tlHover = $('tl-hover');
+  tlSelect.innerHTML = CHANNELS.map((c, ch) => `<option value="${ch}">${c.tag} · ${c.name}</option>`).join('');
+  tlSelect.value = String(CH.PC);
+  tlSelect.addEventListener('change', () => (overviewDirty = true));
+  let follow = true;
+  let playhead = 0;
+  let playing = false;
+  let lastOverview = 0;
+  const currentEnd = () => (follow ? engine.totalSamples : Math.min(playhead, engine.totalSamples));
+  const setFollow = (on: boolean) => {
+    follow = on;
+    if (on) playing = false;
+    liveBtn.setAttribute('aria-pressed', String(follow));
+    playBtn.setAttribute('aria-pressed', String(playing));
+    playBtn.textContent = playing ? '❚❚ Pause' : '▶ Play';
+    playBtn.disabled = follow;
+    document.body.classList.toggle('reviewing', !follow);
+    updateTimeline();
+  };
+  const seek = (sample: number) => {
+    if (sample >= engine.totalSamples) return setFollow(true);
+    playhead = Math.max(0, Math.round(sample));
+    setFollow(false);
+  };
+  liveBtn.addEventListener('click', () => setFollow(true));
+  playBtn.addEventListener('click', () => {
+    if (follow) return;
+    playing = !playing;
+    setFollow(false);
+  });
+  /** Overview columns span stream samples [0, engine.overview.samples). */
+  const fracAt = (e: PointerEvent) => {
+    const r = tlTrack.getBoundingClientRect();
+    return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+  };
+  const scrubTo = (f: number) => (f >= 0.998 ? setFollow(true) : seek(f * engine.overview.samples));
+  let dragging = false;
+  tlTrack.addEventListener('pointerdown', (e) => {
+    if (!engine.overview.samples) return;
+    dragging = true;
+    tlTrack.setPointerCapture(e.pointerId);
+    scrubTo(fracAt(e));
+  });
+  tlTrack.addEventListener('pointermove', (e) => {
+    const f = fracAt(e);
+    if (dragging) scrubTo(f);
+    if (!engine.overview.samples) return;
+    tlHover.hidden = false;
+    tlHover.style.left = `${f * 100}%`;
+    tooltip.innerHTML = `<div class="t-head">Timeline</div>T+ ${clock((f * engine.overview.samples) / engine.sampleRate)}`;
+    tooltip.hidden = false;
+    tooltip.style.left = `${e.clientX + 14}px`;
+    tooltip.style.top = `${e.clientY + 14}px`;
+  });
+  const endDrag = () => (dragging = false);
+  tlTrack.addEventListener('pointerup', endDrag);
+  tlTrack.addEventListener('pointercancel', endDrag);
+  tlTrack.addEventListener('pointerleave', () => {
+    tlHover.hidden = true;
+    tooltip.hidden = true;
+  });
+  tlTrack.addEventListener('keydown', (e) => {
+    const step = (e.shiftKey ? 10 : 1) * engine.sampleRate;
+    if (e.key === 'ArrowLeft') seek(currentEnd() - step);
+    else if (e.key === 'ArrowRight') seek(currentEnd() + step);
+    else if (e.key === 'Home') seek(Math.min(windowSeconds * engine.sampleRate, engine.totalSamples - 1));
+    else if (e.key === 'End') setFollow(true);
+    else if (e.key === ' ') playBtn.click();
+    else return;
+    e.preventDefault();
+  });
+
+  const tlAxis = $('tl-axis').children;
+  function updateTimeline() {
+    const D = engine.overview.samples;
+    const rate = engine.sampleRate;
+    const total = engine.totalSamples;
+    const end = currentEnd();
+    const pct = (sample: number) => (D > 0 ? Math.min(100, Math.max(0, (sample / D) * 100)) : 100);
+    const w = Math.min(Math.round(windowSeconds * rate), end);
+    $('tl-playhead').style.left = `${pct(end)}%`;
+    $('tl-window').style.left = `${pct(end - w)}%`;
+    $('tl-window').style.width = `${pct(end) - pct(end - w)}%`;
+    $('tl-ring').style.left = `${pct(engine.oldestInRing)}%`;
+    $('tl-ring').hidden = total === 0;
+    const timeText = total === 0 ? '—' : follow ? `T+ ${clock(total / rate)}` : `T+ ${clock(end / rate)} · ${clock((total - end) / rate)} behind live`;
+    $('tl-time').textContent = timeText;
+    const v = engine.currentView;
+    const res = $('tl-res');
+    res.classList.toggle('coarse', !v.fullRate);
+    res.textContent = total === 0 ? '' : v.fullRate ? 'full rate' : `${ms(v.blockSize / rate)} blocks · no spectrum (full rate only for the last ${clock(engine.opts.capacity / rate)})`;
+    for (let i = 0; i < tlAxis.length; i++) tlAxis[i].textContent = D ? clock(((D / rate) * i) / (tlAxis.length - 1)) : '';
+    tlTrack.setAttribute('aria-valuemax', (D / rate).toFixed(1));
+    tlTrack.setAttribute('aria-valuenow', (Math.min(end, D) / rate).toFixed(1));
+    tlTrack.setAttribute('aria-valuetext', timeText);
+  }
+
   // ── data sources ──────────────────────────────────────────────────────────
   /** Wall-clock times and sizes of recent ingests, for the measured samples/s readout. */
   const ingestedAt: Array<[number, number]> = [];
@@ -202,6 +314,8 @@ async function start() {
     if (e.type === 'active') {
       engine.setSampleRate(e.stream?.meta.sampleRate ?? DEFAULT_RATE);
       ingestedAt.length = 0;
+      overviewDirty = true;
+      setFollow(true);
       updateSpectrumAxis();
       renderSourcePanel();
       updateEmpty();
@@ -344,6 +458,10 @@ async function start() {
       fpsT0 = now;
     }
 
+    if (playing && !follow) {
+      playhead += dt * engine.sampleRate; // play the run back at real time
+      if (playhead >= engine.totalSamples) setFollow(true);
+    }
     const enc = device.createCommandEncoder();
     if (!paused) {
       // live sources: everything that has arrived; recordings: dt × sample rate
@@ -360,9 +478,26 @@ async function start() {
     const strips = view === 'telemetry' ? cards.map((c) => c.spec) : schem.charts;
     const buckets = Math.max(1, ...strips.map((s) => s.canvas.width));
     if (hover) engine.probe = { channel: hover.card.spec.channel, position: hover.frac };
-    engine.analyze(enc, Math.round(windowSeconds * engine.sampleRate), Math.max(1, Math.round(NOW_SECONDS * engine.sampleRate)), buckets);
+    engine.analyze(enc, Math.round(windowSeconds * engine.sampleRate), Math.max(1, Math.round(NOW_SECONDS * engine.sampleRate)), buckets, currentEnd());
     for (const s of strips) renderer.drawStrip(enc, s, engine.envelope, engine.windowFinal, engine.buckets);
-    if (view === 'telemetry') renderer.drawSpectrum(enc, specCanvas, engine.fft.amp, FFT_SIZE / 2 + 1, [-80, 20], hexToRgb(GROUP_COLORS.vibration));
+    // An old window has no full-rate samples left to transform: draw no bins (an empty chart), not a stale spectrum.
+    const bins = engine.currentView.spectrum ? FFT_SIZE / 2 + 1 : 0;
+    if (view === 'telemetry') renderer.drawSpectrum(enc, specCanvas, engine.fft.amp, bins, [-80, 20], hexToRgb(GROUP_COLORS.vibration));
+    if (overviewDirty || (now - lastOverview > 250 && !paused && hub.active)) {
+      lastOverview = now;
+      overviewDirty = false;
+      engine.analyzeOverview(enc, tlCanvas.width);
+      const traceCh = Number(tlSelect.value);
+      let mask = 0;
+      for (let ch = 0; ch < NUM_CH; ch++) if (!absent.has(ch)) mask |= 1 << ch;
+      renderer.drawOverview(enc, {
+        canvas: tlCanvas, envelope: engine.overviewEnvelope, exceed: engine.overviewExceed, results: engine.overviewFinal,
+        columns: engine.overview.columns, channels: NUM_CH,
+        trace: absent.has(traceCh) ? null : { channel: traceCh, color: hexToRgb(GROUP_COLORS[CHANNELS[traceCh].group]) },
+        firing: absent.has(CH.VALVE) ? null : { channel: CH.VALVE, threshold: 0.5, color: hexToRgb(GROUP_COLORS.thrust) },
+        alarmMask: hub.active ? mask : 0, alarmColor: hexToRgb('#dc3c3d'),
+      });
+    }
     if (!paused && hub.active) schem.tick(dt);
     ctx.submit(enc);
     engine.afterSubmit().catch((e) => console.error(e));
@@ -371,6 +506,7 @@ async function start() {
       lastDom = now;
       absent = absentChannels(hub.active);
       updateStatus();
+      updateTimeline();
       if (engine.latest && hub.active) updateDom(maskAbsent(engine.latest, absent));
       else if (!hub.active) clearReadouts();
     }
@@ -446,7 +582,12 @@ async function start() {
   function updateDom(r: Readout) {
     const windowS = r.window[CH.PC].windowSeconds;
     const windowN = r.window[CH.PC].n;
-    $('phase').classList.toggle('firing', !absent.has(CH.VALVE) && r.now[CH.VALVE].mean > 0.5);
+    const v = r.view;
+    const endT = v.end / engine.sampleRate;
+    // Time labels: "−10.0 s … now" when following, the run time T+ when reviewing.
+    const t0 = v.live ? `−${windowS.toFixed(1)} s` : `T+ ${clock(Math.max(0, endT - windowS))}`;
+    const t1 = v.live ? 'now' : `T+ ${clock(endT)}`;
+    $('phase').classList.toggle('firing', v.live && !absent.has(CH.VALVE) && r.now[CH.VALVE].mean > 0.5);
 
     const kpi = (id: string, ch: number, d: number) => ($(id).textContent = absent.has(ch) ? '—' : nf(r.now[ch].mean, d));
     kpi('kpi-pc', CH.PC, 1);
@@ -454,9 +595,15 @@ async function start() {
     kpi('kpi-isp', CH.ISP, 1);
     kpi('kpi-of', CH.OF, 3);
     kpi('kpi-cstar', CH.CSTAR, 0);
-    $('kpi-vib').textContent = !absent.has(CH.ACC_X) && (r.now[CH.VALVE].mean > 0.5 || r.peak.amplitude > 0.05) ? nf(r.peak.hz, 0) : '—';
+    $('kpi-vib').textContent = v.spectrum && !absent.has(CH.ACC_X) && (r.now[CH.VALVE].mean > 0.5 || r.peak.amplitude > 0.05) ? nf(r.peak.hz, 0) : '—';
     $('tp-reduced').textContent = `${NUM_CH} ch × ${windowN.toLocaleString('en-US')}`;
-    $('spec-peak').textContent = absent.has(CH.ACC_X) ? 'ACC-X: no data' : `peak ${nf(r.peak.hz, 0)} Hz · ${nf(r.peak.amplitude, 2)} g`;
+    specCanvas.parentElement!.classList.toggle('na', !v.spectrum);
+    $('schem-when').textContent = `· ${v.live ? 'live' : `at T+ ${clock(endT)} on the timeline`} · select any part or sensor to inspect it`;
+    $('spec-peak').textContent = absent.has(CH.ACC_X)
+      ? 'ACC-X: no data'
+      : !v.spectrum
+        ? `no spectrum here: it needs full-rate samples, held for the last ${clock(engine.opts.capacity / engine.sampleRate)}`
+        : `peak ${nf(r.peak.hz, 0)} Hz · ${nf(r.peak.amplitude, 2)} g`;
 
     const alarms: string[] = [];
     cards.forEach((card) => {
@@ -469,7 +616,8 @@ async function start() {
       card.now.innerHTML = none ? 'no data' : `${nf(nowV.mean, c.decimals)}<small>${c.unit}</small>`;
       card.axisHi.textContent = nf(w.axisHi, c.decimals);
       card.axisLo.textContent = nf(w.axisLo, c.decimals);
-      card.root.querySelector('.t0')!.textContent = `−${windowS.toFixed(1)} s`;
+      card.t0.textContent = t0;
+      card.tEnd.textContent = t1;
       card.foot.innerHTML =
         `μ ${nf(w.mean, c.decimals)} · σ ${nf(w.std, c.decimals + 1)}` + (w.exceedances ? ` · <span class="badge">⚠ ${w.exceedances.toLocaleString('en-US')} over redline</span>` : '');
       card.root.classList.toggle('alarm', w.exceedances > 0);
@@ -484,7 +632,7 @@ async function start() {
       if (w.exceedances > 0 && w.firstExceedanceAgo !== null) {
         const ago = w.firstExceedanceAgo;
         const lim = Number.isFinite(c.limits.hi) && w.max > c.limits.hi ? `> ${c.limits.hi}` : `< ${c.limits.lo}`;
-        alarms.push(`<li class="alarm"><span class="icon" aria-hidden="true">⚠</span><span><b>${c.tag}</b> ${lim} ${c.unit} <span class="detail">· ${w.exceedances.toLocaleString('en-US')} samples · first ${ago.toFixed(2)} s ago · peak ${nf(Number.isFinite(c.limits.hi) && w.max > c.limits.hi ? w.max : w.min, c.decimals)}</span></span></li>`);
+        alarms.push(`<li class="alarm"><span class="icon" aria-hidden="true">⚠</span><span><b>${c.tag}</b> ${lim} ${c.unit} <span class="detail">· ${w.exceedances.toLocaleString('en-US')} samples · first ${ago.toFixed(2)} s ${v.live ? 'ago' : 'before the playhead'} · peak ${nf(Number.isFinite(c.limits.hi) && w.max > c.limits.hi ? w.max : w.min, c.decimals)}</span></span></li>`);
       }
       const row = rows[ch];
       row.classList.toggle('alarm', w.exceedances > 0);
@@ -495,7 +643,7 @@ async function start() {
       cells[4].textContent = nf(w.min, c.decimals);
       cells[5].textContent = nf(w.max, c.decimals);
     });
-    $('redline-window').textContent = `· last ${windowS.toFixed(1)} s`;
+    $('redline-window').textContent = v.live ? `· last ${windowS.toFixed(1)} s` : `· ${windowS.toFixed(1)} s to T+ ${clock(endT)}`;
     $('redlines').innerHTML = alarms.length ? alarms.join('') : '<li class="ok"><span class="icon" aria-hidden="true">✓</span>No exceedances in window</li>';
     schem.update(r);
   }
@@ -524,13 +672,30 @@ async function start() {
     const p = r.probe;
     const ago = p.secondsAgo;
     const value = !p.valid ? 'no data' : Math.abs(p.max - p.min) < 10 ** -c.decimals ? `${nf(p.min, c.decimals)} ${c.unit}` : `${nf(p.min, c.decimals)} … ${nf(p.max, c.decimals)} ${c.unit}`;
-    tooltip.innerHTML = `<div class="t-head">${c.tag} · −${ago.toFixed(3)} s</div>${value}`;
+    const at = r.view.live ? `−${ago.toFixed(3)} s` : `T+ ${clock(r.view.end / engine.sampleRate - ago, 3)}`;
+    tooltip.innerHTML = `<div class="t-head">${c.tag} · ${at}</div>${value}`;
     tooltip.hidden = false;
     tooltip.style.left = `${hover.x + 14}px`;
     tooltip.style.top = `${hover.y + 14}px`;
   }
 
   requestAnimationFrame(frame);
+}
+
+/** Run time as "12.34 s", "4:05.6" or "1:02:03.4". */
+function clock(s: number, decimals = 2): string {
+  if (!(s >= 0)) return '—';
+  if (s < 60) return `${s.toFixed(decimals)} s`;
+  const tenths = Math.round(s * 10);
+  const h = Math.floor(tenths / 36000);
+  const m = Math.floor((tenths % 36000) / 600);
+  const sec = ((tenths % 600) / 10).toFixed(1).padStart(4, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+}
+
+/** A duration as "12.8 ms" or "1.6 s". */
+function ms(s: number): string {
+  return s < 1 ? `${+(s * 1000).toFixed(1)} ms` : `${+s.toFixed(2)} s`;
 }
 
 function unsupported(detail: string) {

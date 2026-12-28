@@ -8,5 +8,6 @@ import { pipelineSuite } from './specs/pipeline.spec';
 import { faultsSuite } from './specs/faults.spec';
 import { schematicSuite } from './specs/schematic.spec';
 import { ingestSuite } from './specs/ingest.spec';
+import { timelineSuite } from './specs/timeline.spec';
 
-export const ALL_SUITES = [calibrateSuite, derivedSuite, statsSuite, decimateSuite, fftSuite, finalizeSuite, pipelineSuite, faultsSuite, schematicSuite, ingestSuite];
+export const ALL_SUITES = [calibrateSuite, derivedSuite, statsSuite, decimateSuite, fftSuite, finalizeSuite, pipelineSuite, faultsSuite, schematicSuite, ingestSuite, timelineSuite];

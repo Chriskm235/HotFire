@@ -1,8 +1,8 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-28T15:40:17.727Z
-- Result: **86 / 86 tests passed** (403 individual checks)
+- Date: 2026-12-28T16:41:56.292Z
+- Result: **92 / 92 tests passed** (475 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
 
@@ -1054,7 +1054,133 @@ _HotFire must work with any data source, and the Game Master must be replaceable
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| files found | true | 31 | — | PASS |
+| files found | true | 32 | — | PASS |
 | imports that cross between HotFire and the Game Master (shared may import only shared) | none | none | exact | PASS |
 
-> Read 31 files (21 HotFire, 7 Game Master, 3 shared) and 89 relative imports.
+> Read 32 files (22 HotFire, 7 Game Master, 3 shared) and 94 relative imports.
+
+## 11 · Timeline: the whole run as block summaries, and scrubbing back through it
+
+Subject: `src/hotfire/gpu/shaders/history.wgsl`
+
+### ✅ Every 256 samples (12.8 ms at 20 kHz) become one block summary holding exactly their count, mean, variance, min, max and redline exceedances
+
+_The timeline can only show the past if the summaries are right. Each block is checked against a float64 reference over the same 256 samples._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| block size at 20 kHz (samples) | 256 | 256 | exact | PASS |
+| complete blocks (the last 100 samples wait for the 51st) | 50 | 50 | exact | PASS |
+| PC: samples per block (50 values) | CPU float64 reference | worst error 0 at [0] | ± 0 | PASS |
+| PC: block mean (50 values) | CPU float64 reference | worst error 1.7881e-7 at [30] | ± 1.0000e-4 | PASS |
+| PC: block variance (50 values) | CPU float64 reference | worst error 2.7669e-7 at [0] | ± 2.0000e-4 | PASS |
+| PC: block min (exact) (50 values) | CPU float64 reference | worst error 0 at [0] | ± 0 | PASS |
+| PC: block max (exact) (50 values) | CPU float64 reference | worst error 0 at [0] | ± 0 | PASS |
+| PC: redline exceedances per block (50 values) | CPU float64 reference | worst error 0 at [0] | ± 0 | PASS |
+| PC: first exceedance in each block (−1 = none) (50 values) | CPU float64 reference | worst error 0 at [0] | ± 0 | PASS |
+| PT-OX: samples per block (50 values) | CPU float64 reference | worst error 0 at [0] | ± 0 | PASS |
+| PT-OX: block mean (50 values) | CPU float64 reference | worst error 0 at [0] | ± 1.0000e-4 | PASS |
+| PT-OX: block variance (50 values) | CPU float64 reference | worst error 3.8949e-10 at [19] | ± 2.0000e-4 | PASS |
+| PT-OX: block min (exact) (50 values) | CPU float64 reference | worst error 0 at [0] | ± 0 | PASS |
+| PT-OX: block max (exact) (50 values) | CPU float64 reference | worst error 0 at [0] | ± 0 | PASS |
+| PT-OX: redline exceedances per block (50 values) | CPU float64 reference | worst error 0 at [0] | ± 0 | PASS |
+| PT-OX: first exceedance in each block (−1 = none) (50 values) | CPU float64 reference | worst error 0 at [0] | ± 0 | PASS |
+
+> The test data crosses the 160 psia Pc redline 0 times in 12,900 samples, spread over several blocks.
+
+### ✅ Scrubbing back to a moment still in the ring gives exactly the numbers the screen showed live at that moment
+
+_An operator who goes back to look at something must see what was on screen then, not an approximation of it._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| view: the window came from full-rate samples | true | true | exact | PASS |
+| view: not live | false | false | exact | PASS |
+| PC mean, then vs. now | 151.98474 | 151.98474 | exact | PASS |
+| PC σ, then vs. now | 4.3730903 | 4.3730903 | exact | PASS |
+| PC min, then vs. now | 144.50233 | 144.50233 | exact | PASS |
+| PC max, then vs. now | 159.48154 | 159.48154 | exact | PASS |
+| PC exceedances, then vs. now | 0 | 0 | exact | PASS |
+| PC "now" (last 50 ms), then vs. now | 156.26436 | 156.26436 | exact | PASS |
+| PT-OX mean, then vs. now | 249.99998 | 249.99998 | exact | PASS |
+| PT-OX σ, then vs. now | 0.058037233 | 0.058037233 | exact | PASS |
+| PT-OX min, then vs. now | 249.90001 | 249.90001 | exact | PASS |
+| PT-OX max, then vs. now | 250.09999 | 250.09999 | exact | PASS |
+| PT-OX exceedances, then vs. now | 0 | 0 | exact | PASS |
+| PT-OX "now" (last 50 ms), then vs. now | 249.99612 | 249.99612 | exact | PASS |
+| Pc first exceedance (window index), then vs. now | none | none | exact | PASS |
+
+> Live at 2.0 s (40,000 samples), then 1.0 s more data, then the playhead moved back to 2.0 s. Window = 1.0 s.
+
+### ✅ After the samples have left the ring, the same window rebuilt from history blocks matches the full-rate numbers on all 19 channels, through a hard start
+
+_Two engines get the same simulated run with a hard start. One still holds the window at full rate; the other has only the block summaries left. Their statistics must agree._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| full engine: from full-rate samples | true | true | exact | PASS |
+| small engine: from history blocks | false | false | exact | PASS |
+| small engine: spectrum still offered (it needs only the 4,096 samples before the playhead, which are in the ring) | true | true | exact | PASS |
+| channels whose window size differs | 0 | 0 | exact | PASS |
+| worst mean difference ≤ 1·10⁻⁵ (relative) | true | 1.01e-7 (PINJ-OX) | — | PASS |
+| worst σ difference ≤ 1·10⁻³ (relative) | true | 1.91e-7 | — | PASS |
+| channels whose min or max differs | 0 | 0 | exact | PASS |
+| channels whose exceedance count differs | 0 | 0 | exact | PASS |
+| channels whose first exceedance differs | 0 | 0 | exact | PASS |
+| the hard start is in the window (Pc over redline) | true | 11 samples, peak 195.5 psia | — | PASS |
+
+> Full engine: ring holds all 60,000 samples. Small engine: ring holds the last 16,384 (from sample 43,616), so the window is rebuilt from blocks.
+
+### ✅ When the store fills, neighbouring blocks merge in pairs: after two merges each block holds 1,024 samples and still equals the float64 statistics of those samples
+
+_This is what lets the timeline keep the whole run, however long: the history gets coarser instead of being cut off. The merge uses the same exact Chan formula as the window reduction._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| compactions | 2 | 2 | exact | PASS |
+| block size (samples) | 1,024 | 1,024 | exact | PASS |
+| complete blocks | 39 | 39 | exact | PASS |
+| PC: samples per block (39 values) | CPU float64 reference | worst error 0 at [0] | ± 0 | PASS |
+| PC: block mean (39 values) | CPU float64 reference | worst error 4.6194e-7 at [35] | ± 1.0000e-4 | PASS |
+| PC: block variance (39 values) | CPU float64 reference | worst error 1.1741e-6 at [14] | ± 2.0000e-4 | PASS |
+| PC: block min (exact) (39 values) | CPU float64 reference | worst error 0 at [0] | ± 0 | PASS |
+| PC: block max (exact) (39 values) | CPU float64 reference | worst error 0 at [0] | ± 0 | PASS |
+| PC: redline exceedances per block (39 values) | CPU float64 reference | worst error 0 at [0] | ± 0 | PASS |
+| PC: first exceedance in each block (−1 = none) (39 values) | CPU float64 reference | worst error 0 at [0] | ± 0 | PASS |
+| PT-OX: samples per block (39 values) | CPU float64 reference | worst error 0 at [0] | ± 0 | PASS |
+| PT-OX: block mean (39 values) | CPU float64 reference | worst error 0 at [0] | ± 1.0000e-4 | PASS |
+| PT-OX: block variance (39 values) | CPU float64 reference | worst error 3.2226e-10 at [6] | ± 2.0000e-4 | PASS |
+| PT-OX: block min (exact) (39 values) | CPU float64 reference | worst error 0 at [0] | ± 0 | PASS |
+| PT-OX: block max (exact) (39 values) | CPU float64 reference | worst error 0 at [0] | ± 0 | PASS |
+| PT-OX: redline exceedances per block (39 values) | CPU float64 reference | worst error 0 at [0] | ± 0 | PASS |
+| PT-OX: first exceedance in each block (−1 = none) (39 values) | CPU float64 reference | worst error 0 at [0] | ± 0 | PASS |
+
+### ✅ A single 50 µs spike anywhere in the run shows on the timeline overview, and only its column is marked as over the redline
+
+_The overview squeezes the whole run into one row of pixels. Min/max per block keep every extreme, so a one-sample event is never averaged away, even after the store has merged blocks._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| Pc max in the spike’s column | 175 | 175 | exact | PASS |
+| Pc max in every other column | 140 | 140 | exact | PASS |
+| Pc exceedances in the spike’s column | 1 | 1 | exact | PASS |
+| Pc exceedances in all other columns | 0 | 0 | exact | PASS |
+| for contrast: one sample per column would miss it | true | max of every 2000th sample = 140 | — | PASS |
+
+> 39 blocks of 1024 samples in 20 columns; the spike at sample 23,456 is in block 22, column 11.
+
+### ✅ The readout says where its numbers came from: live or at the playhead, full rate or blocks, with or without a spectrum
+
+_The screen has to say so when it is showing the past, or when an old window is at block resolution and has no spectrum. Block size follows the sample rate so a block lasts about 10–20 ms._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| block size at 20 kHz | 256 | 256 | exact | PASS |
+| block size at 1 kHz | 8 | 8 | exact | PASS |
+| block size at 100 Hz | 1 | 1 | exact | PASS |
+| live: ends at the newest sample | 60,000 | 60,000 | exact | PASS |
+| live: flags | true / true / true | true / true / true | exact | PASS |
+| 0.5 s back (in the ring): live / full rate / spectrum | false / true / true | false / true / true | exact | PASS |
+| 2 s back (left the ring): live / full rate / spectrum | false / false / false | false / false / false | exact | PASS |
+| 2 s back: window size = whole blocks covering 4,000 samples (16 × 256) | 4,096 | 4,096 | exact | PASS |
+| a playhead past the newest sample is held at it | 60,000 | 60,000 | exact | PASS |

@@ -65,6 +65,7 @@ Each frame, the GPU processes whatever arrived (320,000 samples/s from the Game 
 | 5. Spectrum | [`fft.wgsl`](src/hotfire/gpu/shaders/fft.wgsl) | Radix-2 Stockham FFT (N = 4096, Hann) of the injector accelerometer, plus the dominant-peak search and its frequency in Hz |
 | 6. Finalize | [`finalize.wgsl`](src/hotfire/gpu/shaders/finalize.wgsl) | The finishing math for display: mean = K + mean(x − K), variance = M2/n, σ, chart autoscale, redline heights, window length and "first exceeded N s ago", plus the hover tooltip's time and value range |
 | 7. Draw | [`render.wgsl`](src/hotfire/gpu/shaders/render.wgsl) | Vertex shaders read the envelope and finalized results directly. Sample data never makes a round trip through JavaScript to be plotted |
+| 8. Remember | [`history.wgsl`](src/hotfire/gpu/shaders/history.wgsl) | Every 256 samples (12.8 ms at 20 kHz) become one block summary (n, mean, M2, min, max, redline exceedances) kept for the whole run, for the [timeline](#timeline) |
 
 About 2.4 KB of finished, display-ready numbers comes back to the CPU each frame. JavaScript only formats them as text: it does no arithmetic on the data (see [What runs on the CPU](#what-runs-on-the-cpu)). The spectrum's frequency axis follows the source's sample rate.
 
@@ -80,7 +81,25 @@ About 2.4 KB of finished, display-ready numbers comes back to the CPU each frame
                     │  ~2.4 KB readback, text only          │                    │
                     ▼                                       ▼                    ▼
           KPIs, redline monitor, table             strip-chart vertex shader   spectrum
+
+ ring ──summarize──▶ history blocks (whole run) ──▶ window stats / envelope at the playhead
+                                                └─▶ timeline overview (min/max, alarms, valve)
 ```
+
+## Timeline
+
+The **Timeline** under the KPIs shows the whole run since the source connected: one channel's trace (chamber pressure by default; any channel can be picked), faint bands where the main valve was open, and red marks wherever any channel went over a redline. Drag or click anywhere on it, or use the arrow keys (Shift for 10 s steps, Home, End), and every view moves to that moment: the KPIs, strip charts, redline monitor, statistics table, spectrum and the engine schematic and its inspector. **▶ Play** replays from the playhead at real time; **Live** goes back to the newest data. New data keeps arriving while you look back.
+
+![Reviewing a hard start 33 s after it happened: the timeline shows the run, the views show the 8 s before the playhead](docs/timeline.png)
+
+How it can show the past:
+
+- **The last 26 s are held at full rate** (the 2¹⁹-sample ring, marked by a blue rail under the timeline). A window there is computed from the samples, exactly as it was live: a test checks that scrubbing back gives bit-identical numbers.
+- **Everything is also kept as block summaries** on the GPU. Every 256 samples become one block holding the same statistics the window reduction uses (count, mean, M2, min, max, redline exceedances), and statistics merge exactly. So any older window is rebuilt from its blocks with the same mean, σ, min, max and redline counts, at block resolution (12.8 ms). The charts are drawn from block min/max, so a one-sample spike from an hour ago is still visible.
+- **The spectrum needs full-rate samples**, so it is shown only while the 4,096 samples before the playhead are still in the ring. Older windows say so instead of showing a stale spectrum.
+- **The whole run fits.** The store holds 131,072 blocks (80 MB of GPU memory; 28 minutes at 20 kHz). When it fills, neighbouring blocks merge in pairs and the block size doubles, so nothing is dropped: an hour is held at 25.6 ms blocks, a day at about 0.8 s.
+
+The run's history starts again when a new source (or a new sample rate) takes over.
 
 ## Engine schematic
 
@@ -126,7 +145,7 @@ The tests are written to be read by an engineer who does not write WebGPU. Each 
 
 Expected values are either worked out by hand in the test file or come from a deliberately simple **float64 CPU reference** ([`src/testing/reference.ts`](src/testing/reference.ts)). The tests call the **production shaders**, with no mocks, through a thin wrapper ([`src/testing/gpu-kit.ts`](src/testing/gpu-kit.ts)).
 
-86 tests and 403 checks in 10 suites ([`src/testing/specs/`](src/testing/specs)). Highlights:
+92 tests and 475 checks in 11 suites ([`src/testing/specs/`](src/testing/specs)). Highlights:
 
 - **Numerical stability.** On a 10⁶ offset with σ = 1 noise, the naive float32 formula `E[x²] − E[x]²` returns a variance of 255,852,544. The shader's shifted Welford/Chan reduction matches float64 to 8 significant digits. The test shows both numbers.
 - **Parallel edge cases.** Window lengths of 1, 255, 256, 257, 4095, 4096, 4097 and 8193 (the workgroup and chunk boundaries). Ring buffers that wrap. Empty windows. Each of 4 channels in one dispatch must see only its own data.
@@ -137,6 +156,7 @@ Expected values are either worked out by hand in the test file or come from a de
 - **Game Master faults.** 19 of the 21 faults have a test (all but loose mount and lost film cooling). Each checks that the operator's clue really appears in the GPU's numbers, with the expected value worked out from the model's equations: e.g. a 781.25 Hz, 6 g tone gives an FFT peak of exactly 781.25 Hz at 6.00 g; a 30 % fuel clog at the filter lowers the injector pressure to Pc + 31·r², at the orifices it raises it to tank − 87·r²; throat erosion drops Pc by 1 / 1.10 while thrust stays put; 20 % helium in the ox line leaves the flowmeter reading about nominal (liquid ÷ 0.8) while Pc falls to 125 × liquid flow ÷ 151.
 - **Engine schematic.** All 16 raw channels are drawn on a part whose inspector lists them; every connection and failure-mode link points at something real; every set point, pressure drop and redline quoted in the explanations matches the shared operating point; line speed is exactly measured flow ÷ nominal, 0 for noise on a closed line, capped for a failed sensor.
 - **Ingest API.** The same numbers sent as CSV, TSV, JSON columns, records, rows, NDJSON, interleaved float32, planar uint16 and hand-built WAV files give the same samples. Every Game Master recording format reads back as the data it was made from. Channel names match however they are written; gaps hold the last value; bad stream fields are refused with a message naming them; replays are paced at their sample rate and an over-full live queue drops the oldest samples and counts them. On the GPU, engineering units pass through unchanged and counts are calibrated. A last test reads every source file and fails if HotFire and the Game Master import each other.
+- **Timeline.** Each 256-sample block summary matches a float64 reference over its samples; scrubbing back within the ring gives exactly the numbers shown live; a window rebuilt from blocks after its samples have left the ring matches the full-rate result on all 19 channels through a hard start (worst mean difference about 10⁻⁷); after the store fills and merges twice, every 1,024-sample block still matches the reference; a single 50 µs spike shows in exactly one overview column and only that column is marked as over the redline.
 
 The same spec files run in three places:
 
@@ -148,7 +168,7 @@ The same spec files run in three places:
 
 A sample report from an NVIDIA GPU is in [`docs/TEST_REPORT.md`](docs/TEST_REPORT.md).
 
-**Soak test.** [`test/soak.ts`](test/soak.ts) runs the simulator through HotFire's source hub and the full GPU pipeline frame after frame, with Game Master faults starting and ending at random, and fails if memory grows or frames get slower over time. In a 60-minute run on an RTX 5070 Ti, memory stayed flat: JavaScript heap 9.9 → 10.2 MB, with the fault history held at its 40-entry cap. Frame time rose once, from about 1.3 ms to 4.3 ms, when other programs started using the GPU (a fresh run started at the higher figure), then held steady, still far under the 16.7 ms a frame gets at 60 frames/s. A 4-minute run after the ingest rework held at about 1.7 ms per frame and a 10.4 MB heap.
+**Soak test.** [`test/soak.ts`](test/soak.ts) runs the simulator through HotFire's source hub and the full GPU pipeline frame after frame, with Game Master faults starting and ending at random, and fails if memory grows or frames get slower over time. In a 60-minute run on an RTX 5070 Ti, memory stayed flat: JavaScript heap 9.9 → 10.2 MB, with the fault history held at its 40-entry cap. Frame time rose once, from about 1.3 ms to 4.3 ms, when other programs started using the GPU (a fresh run started at the higher figure), then held steady, still far under the 16.7 ms a frame gets at 60 frames/s. The soak also drives the timeline as an operator would: the overview 4 times a second, and every third 30 s a look 60 s back, rebuilt from history blocks. A 40-minute run with the viewer's full history store (so it passes the first block merge at 28 minutes) held at about 1.1–1.3 ms per frame with a flat 10.8 MB heap.
 
 ## Numerical design notes
 
@@ -157,6 +177,7 @@ A sample report from an NVIDIA GPU is in [`docs/TEST_REPORT.md`](docs/TEST_REPOR
 - **Integer limits are explicit.** Bucket maths `(b+1)·count` must fit in u32, so `buckets ≤ 4096` and `count ≤ 2¹⁹`; the host checks this before dispatching.
 - **Derived quantities are gated.** Below 10 g/s per propellant, O/F, Isp and c\* are 0, never NaN or ∞. A NaN would poison every downstream statistic.
 - **One input path for both units.** Raw values reach the GPU as float32, which holds any 16-bit count exactly. The calibrate shader applies the stand's polynomials to counts and identity coefficients to engineering units, so both take the same path.
+- **History blocks keep their own shift.** Each block stores its mean relative to its own first sample K_b. Blocks are combined in a frame with shift K by rebasing (mean + K_b − K) before Chan's merge, and first-exceedance indices are moved by the samples before each block, so a window built from blocks has the same meaning as one built from samples.
 - **Uniforms and uploads.** One 256-byte-aligned arena per submit, so dispatches can never see each other's parameters; raw uploads in one submit go to separate aligned offsets for the same reason.
 
 ## What runs on the CPU
@@ -165,7 +186,8 @@ All calculation on the data happens on the GPU, from raw values to the exact num
 
 - **Decoding**: parsing CSV, JSON, NDJSON and WAV text or bytes into numbers, matching column names to channels, holding the last value over gaps, and working out a sample rate from a time column (one subtraction and division per file or batch, before any data is processed).
 - **One-time setup tables**: calibration coefficients, and the FFT twiddle and window tables. The FFT tables are computed in float64 on purpose, because WGSL `sin`/`cos` only guarantee ~2⁻¹¹ accuracy.
-- **Scheduling**: how many samples to pull each frame, pacing replays, and where the ring-buffer write head is.
+- **Scheduling**: how many samples to pull each frame, pacing replays, where the ring-buffer write head is, and which blocks to summarise or merge next.
+- **The playhead**: which sample index to look at, and the time labels that go with it (T+ seconds, the axis under the timeline).
 - **Presentation**: formatting numbers as text, choosing which labels to show, the frame-rate and samples-per-second counters, and the schematic's line-animation speed (measured flow ÷ nominal, tested).
 
 The Game Master is a data source, not part of HotFire: its simulator, faults and recording writer (which converts counts to engineering units for EU recordings) run on the CPU in its own worker, as a DAQ would.

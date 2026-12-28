@@ -32,7 +32,7 @@ it(`soak: ${MINUTES} simulated minutes at ${FPS} frames/s`, async () => {
   const adapter = (await gpuInstance.requestAdapter())!;
   const device = await adapter.requestDevice();
   const ctx = new GpuContext(device);
-  const engine = new TelemetryEngine(ctx, { sampleRate: FS, capacity: 1 << 19, maxChunk: 4000, fftSize: 4096 });
+  const engine = new TelemetryEngine(ctx, { sampleRate: FS, capacity: 1 << 19, maxChunk: 4000, fftSize: 4096, historyBlocks: 1 << 17 }); // the viewer's timeline store
   const sim = new HotFireSimulator(FS, 7);
   const hub = new SourceHub();
   hub.handle({ hotfire: 1, type: 'stream', id: 'soak', source: 'Game Master', sampleRate: FS, units: 'counts', dtype: 'uint16', layout: 'planar', channels: CHANNELS.slice(0, NUM_RAW).map((c) => c.tag) }, 'soak');
@@ -68,7 +68,10 @@ it(`soak: ${MINUTES} simulated minutes at ${FPS} frames/s`, async () => {
       const enc = device.createCommandEncoder();
       const got = hub.queue.take(hub.budget(1 / FPS, 4000), staging);
       engine.ingest(enc, staging.subarray(0, NUM_RAW * got.count), got.count, got.units);
-      engine.analyze(enc, 10 * FS, 1000, 1024);
+      // Like an operator: every third 30 s, look 60 s back on the timeline (rebuilt from history blocks).
+      const reviewing = Math.floor(frame / (30 * FPS)) % 3 === 2;
+      engine.analyze(enc, 10 * FS, 1000, 1024, reviewing ? Math.max(0, engine.totalSamples - 60 * FS) : undefined);
+      if (frame % (FPS / 4) === 0) engine.analyzeOverview(enc, 1500); // the timeline overview, 4 times a second
       ctx.submit(enc);
       await engine.afterSubmit();
       const c2 = performance.now();

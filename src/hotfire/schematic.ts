@@ -245,7 +245,7 @@ export class Schematic {
     const summary = [...partAlarm].map(([comp, tags]) => `<button type="button" class="chip alarm" data-goto="${comp}">${COMPONENT_BY_ID[comp].name} <span class="via">${tags.join(', ')}</span></button>`).join('');
     if (summary !== this.lastAlarmHtml) {
       this.lastAlarmHtml = summary;
-      this.alarmBar.innerHTML = summary ? `<span class="icon" aria-hidden="true">⚠</span><span>Over redline in the last ${r.window[0].windowSeconds.toFixed(0)} s:</span>${summary}` : '<span class="icon ok" aria-hidden="true">✓</span><span>No part over a redline in the window</span>';
+      this.alarmBar.innerHTML = summary ? `<span class="icon" aria-hidden="true">⚠</span><span>Over redline in the ${r.window[0].windowSeconds.toFixed(0)} s ${r.view.live ? "up to now" : "before the playhead"}:</span>${summary}` : '<span class="icon ok" aria-hidden="true">✓</span><span>No part over a redline in the window</span>';
       this.alarmBar.classList.toggle('active', !!summary);
     }
     this.svg.getElementById('valve-ox')?.classList.toggle('open', cmd);
@@ -255,7 +255,7 @@ export class Schematic {
     (this.svg.getElementById('plume') as SVGElement).style.opacity = String(clamp(now(CH.PC) / NOMINAL.pc_psia, 0, 1));
 
     if (!this.cards.length) return;
-    if (this.windowLabel) this.windowLabel.textContent = `· now = last 50 ms · stats over ${r.window[0].windowSeconds.toFixed(1)} s`;
+    if (this.windowLabel) this.windowLabel.textContent = r.view.live ? `· now = last 50 ms · stats over ${r.window[0].windowSeconds.toFixed(1)} s` : `· at the timeline playhead: now = the 50 ms before it · stats over ${r.window[0].windowSeconds.toFixed(1)} s`;
     for (const card of this.cards) {
       const d = CHANNELS[card.ch];
       const w = r.window[card.ch];

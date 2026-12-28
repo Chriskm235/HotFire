@@ -142,3 +142,52 @@ fn spectrumVS(@builtin(vertex_index) vi : u32, @builtin(instance_index) k : u32)
   out.color = sv.color;
   return out;
 }
+
+// ── timeline marks ──────────────────────────────────────────────────────────
+// One instanced quad per overview column, drawn only where the column qualifies:
+//   mode 0 (alarm):  any channel in `mask` has a redline exceedance in the column
+//   mode 1 (firing): the channel's column maximum is above `threshold` (valve open)
+// The band spans [y0, y1] of the chart height (0 = bottom, 1 = top), and is at least
+// minWidth wide (clip-space units), so a 10 ms event in an hour-long run is still visible.
+struct MarkView {
+  columns   : u32,
+  mode      : u32,
+  channel   : u32,
+  mask      : u32,
+  threshold : f32,
+  y0        : f32,
+  y1        : f32,
+  channels  : u32,
+  color     : vec4f,
+  minWidth  : f32,
+  _p0 : f32, _p1 : f32, _p2 : f32,
+};
+
+@group(0) @binding(0) var<uniform>       mv      : MarkView;
+@group(0) @binding(1) var<storage, read> markEnv : array<vec2f>;
+@group(0) @binding(3) var<storage, read> markEx  : array<u32>;
+
+@vertex
+fn markVS(@builtin(vertex_index) vi : u32, @builtin(instance_index) b : u32) -> VOut {
+  var out : VOut;
+  var on = false;
+  if (mv.mode == 0u) {
+    for (var ch = 0u; ch < mv.channels; ch = ch + 1u) {
+      if ((mv.mask & (1u << ch)) != 0u && markEx[ch * mv.columns + b] > 0u) { on = true; }
+    }
+  } else {
+    let e = markEnv[mv.channel * mv.columns + b];
+    on = e.x <= e.y && e.y > mv.threshold;
+  }
+  if (!on) {
+    out.pos = vec4f(0.0, 0.0, 0.0, 1.0);
+    out.color = vec4f(0.0);
+    return out;
+  }
+  let k = CORNERS[vi];
+  let c = (f32(b) + 0.5) / f32(mv.columns) * 2.0 - 1.0;
+  let half = max(1.0 / f32(mv.columns), 0.5 * mv.minWidth);
+  out.pos = vec4f(c + (k.x * 2.0 - 1.0) * half, mix(mv.y0, mv.y1, k.y) * 2.0 - 1.0, 0.0, 1.0);
+  out.color = mv.color;
+  return out;
+}

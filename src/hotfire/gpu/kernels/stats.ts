@@ -42,19 +42,15 @@ export class StatsKernel {
     enc: GPUCommandEncoder,
     a: { ring: RingBuffer; limits: GPUBuffer; start: number; count: number; channels: number; out: GPUBuffer },
   ): void {
-    const { device } = this.ctx;
-    let groups = Math.max(1, ceilDiv(a.count, CHUNK));
-    let [src, dst] = this.ensureScratch(a.channels * groups * STATS_BYTES);
-
-    // Pass 1: samples → partials
-    {
-      const bind = device.createBindGroup({
+    const groups = Math.max(1, ceilDiv(a.count, CHUNK));
+    this.reduce(enc, a.channels, groups, a.out, (dst) => {
+      const bind = this.ctx.device.createBindGroup({
         layout: this.fromSamples.getBindGroupLayout(0),
         entries: [
           { binding: 0, resource: this.ctx.uniform([['u32', a.start], ['u32', a.count], ['u32', a.ring.capacity - 1], ['u32', 0], ['u32', groups], ['u32', 0], ['u32', 0], ['u32', 0]]) },
           { binding: 1, resource: { buffer: a.ring.buffer } },
           { binding: 2, resource: { buffer: a.limits } },
-          { binding: 4, resource: { buffer: src } },
+          { binding: 4, resource: { buffer: dst } },
         ],
       });
       const pass = enc.beginComputePass({ label: 'stats:fromSamples' });
@@ -62,7 +58,18 @@ export class StatsKernel {
       pass.setBindGroup(0, bind);
       pass.dispatchWorkgroups(groups, a.channels);
       pass.end();
-    }
+    });
+  }
+
+  /**
+   * Finish a reduction: `firstPass` writes `groups` partials per channel into the buffer it is given
+   * (channel-major, stride `groups`); mergePartials passes then run until one Stats per channel
+   * remains, which is copied into `out`. The timeline's history summaries use this too.
+   */
+  reduce(enc: GPUCommandEncoder, channels: number, groups: number, out: GPUBuffer, firstPass: (dst: GPUBuffer) => void): void {
+    const { device } = this.ctx;
+    let [src, dst] = this.ensureScratch(channels * groups * STATS_BYTES);
+    firstPass(src);
 
     // Pass 2..k: partials → fewer partials, until one per channel
     while (groups > 1) {
@@ -79,12 +86,12 @@ export class StatsKernel {
       const pass = enc.beginComputePass({ label: 'stats:mergePartials' });
       pass.setPipeline(this.mergePartials);
       pass.setBindGroup(0, bind);
-      pass.dispatchWorkgroups(groups, a.channels);
+      pass.dispatchWorkgroups(groups, channels);
       pass.end();
       [src, dst] = [dst, src];
     }
 
     // One Stats per channel, stored contiguously (outStride = 1).
-    enc.copyBufferToBuffer(src, 0, a.out, 0, a.channels * STATS_BYTES);
+    enc.copyBufferToBuffer(src, 0, out, 0, channels * STATS_BYTES);
   }
 }
