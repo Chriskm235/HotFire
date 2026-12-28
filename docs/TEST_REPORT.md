@@ -1,8 +1,8 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-28T19:35:22.511Z
-- Result: **106 / 106 tests passed** (597 individual checks)
+- Date: 2026-12-28T20:06:21.023Z
+- Result: **107 / 107 tests passed** (609 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
 
@@ -855,6 +855,25 @@ _Line speed is the one number the schematic computes itself. It must be proporti
 | open-circuit sensor at full scale (200 g/s) → capped at 1.5 | 1.5 | 1.5 | exact | PASS |
 | NaN → 0 | 0 | 0 | exact | PASS |
 | +∞ → 0 | 0 | 0 | exact | PASS |
+
+### ✅ Every part with a thermocouple glows with its heat, on one shared scale
+
+_The orange glow tells the operator how hot a part is at a glance. Every part with a temperature sensor on it must have one, driven by that sensor, and the same orange must mean the same temperature on every part, so propellant lines at room temperature stay dark._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| temperature sensors on the drawing | TC-OXF on feed-ox, TC-FUF on feed-fu, TC-WALL on chamber, TC-THR on nozzle | TC-OXF on feed-ox, TC-FUF on feed-fu, TC-WALL on chamber, TC-THR on nozzle | exact | PASS |
+| of those, parts with no glow driven by their sensor | none | none | exact | PASS |
+| glows missing from the drawing | none | none | exact | PASS |
+| the chamber glows with its wall temperature, not Pc | TC-WALL | TC-WALL | exact | PASS |
+| room-temperature propellant, 21 °C → dark | 0 | 0 | exact | PASS |
+| 100 °C → still dark | 0 | 0 | exact | PASS |
+| 600 °C, half way up the scale → 0.85 × 0.5 = 0.425 | 0.425 | 0.425 | ± 1.0000e-12 | PASS |
+| 960 °C, the wall in a steady burn → 0.85 × 0.86 = 0.731 | 0.731 | 0.731 | ± 1.0000e-12 | PASS |
+| 1100 °C → full glow, 0.85 | 0.85 | 0.85 | exact | PASS |
+| 1,400 °C, past the scale → still 0.85 | 0.85 | 0.85 | exact | PASS |
+| NaN (channel missing) → dark | 0 | 0 | exact | PASS |
+| a cryogenic −40 °C → dark | 0 | 0 | exact | PASS |
 
 ## 10 · Data ingest API: formats, streams and the HotFire / Game Master boundary
 

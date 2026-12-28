@@ -292,6 +292,28 @@ export function flowFraction(reading: number, nominal: number): number {
   return Math.min(1.5, f);
 }
 
+/**
+ * The heat glow's one scale, shared by every part with a thermocouple, so the same
+ * orange means the same temperature everywhere: dark up to 100 °C, then brighter in
+ * step with the temperature, to full glow at 1100 °C.
+ */
+export const HEAT_SCALE = { darkBelowC: 100, fullAtC: 1100, maxOpacity: 0.85 } as const;
+
+/** Opacity of a part's heat glow at `tempC` (°C). A missing or bad reading draws no glow. */
+export function heatGlow(tempC: number): number {
+  if (!Number.isFinite(tempC)) return 0;
+  const f = (tempC - HEAT_SCALE.darkBelowC) / (HEAT_SCALE.fullAtC - HEAT_SCALE.darkBelowC);
+  return HEAT_SCALE.maxOpacity * Math.min(1, Math.max(0, f));
+}
+
+/** Every part with a thermocouple, the channel that heats it, and its glow shape on the drawing. */
+export const HEAT_GLOWS: ReadonlyArray<{ comp: ComponentId; ch: number; id: string }> = [
+  { comp: 'chamber', ch: CH.T_WALL, id: 'chamber-glow' },
+  { comp: 'nozzle', ch: CH.T_THROAT, id: 'nozzle-glow' },
+  { comp: 'feed-ox', ch: CH.T_OX_FEED, id: 'feed-ox-glow' },
+  { comp: 'feed-fu', ch: CH.T_FU_FEED, id: 'feed-fu-glow' },
+];
+
 /** Animation speed of a line at nominal rate, in drawing units per second. */
 export const NOMINAL_SPEED = { ox: 70, fu: 70, he: 35, exhaust: 90, power: 45, signal: 30, n2: 30 } as const;
 
@@ -447,8 +469,8 @@ export function schematicSvg(): string {
   ${part('tank-fu', `${sv('VV-302')}<rect class="vessel tank-fu" x="240" y="340" width="70" height="100" rx="28"/>${label(275, 388, 'FUEL', 'v-big')}${label(275, 404, 'MMH', 'v-small')}${label(275, 330, 'Fuel run tank')}`)}
 
   <!-- feed lines: tank → filter → flowmeter → feed TC → main valve -->
-  ${part('feed-ox', `<rect class="hit" x="315" y="132" width="305" height="36"/>${line('M310,150 H625', 'ox', 'ox')}<path class="filter" d="M360,138 L372,150 L360,162 L348,150 Z M354,144 L366,156"/><rect class="meter" x="428" y="141" width="24" height="18" rx="3"/><path class="meter-sym" d="M432,150 h16 M440,144 v12"/><circle class="tap-dot" cx="540" cy="150" r="3"/>${label(470, 186, 'Ox feed line · filter · flowmeter')}`)}
-  ${part('feed-fu', `<rect class="hit" x="315" y="372" width="305" height="36"/>${line('M310,390 H625', 'fu', 'fu')}<path class="filter" d="M360,378 L372,390 L360,402 L348,390 Z M354,384 L366,396"/><rect class="meter" x="428" y="381" width="24" height="18" rx="3"/><path class="meter-sym" d="M432,390 h16 M440,384 v12"/><circle class="tap-dot" cx="540" cy="390" r="3"/>${label(470, 366, 'Fuel feed line · filter · flowmeter')}`)}
+  ${part('feed-ox', `<rect class="hit" x="315" y="132" width="305" height="36"/><path class="glow glow-line" id="feed-ox-glow" d="M310,150 H625"/>${line('M310,150 H625', 'ox', 'ox')}<path class="filter" d="M360,138 L372,150 L360,162 L348,150 Z M354,144 L366,156"/><rect class="meter" x="428" y="141" width="24" height="18" rx="3"/><path class="meter-sym" d="M432,150 h16 M440,144 v12"/><circle class="tap-dot" cx="540" cy="150" r="3"/>${label(470, 186, 'Ox feed line · filter · flowmeter')}`)}
+  ${part('feed-fu', `<rect class="hit" x="315" y="372" width="305" height="36"/><path class="glow glow-line" id="feed-fu-glow" d="M310,390 H625"/>${line('M310,390 H625', 'fu', 'fu')}<path class="filter" d="M360,378 L372,390 L360,402 L348,390 Z M354,384 L366,396"/><rect class="meter" x="428" y="381" width="24" height="18" rx="3"/><path class="meter-sym" d="M432,390 h16 M440,384 v12"/><circle class="tap-dot" cx="540" cy="390" r="3"/>${label(470, 366, 'Fuel feed line · filter · flowmeter')}`)}
 
   <!-- valve → injector -->
   ${line('M655,150 H760 V240 H770', 'ox', 'ox')}

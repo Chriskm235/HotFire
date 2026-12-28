@@ -15,7 +15,7 @@ import { FAILURE_MODES } from './failure-modes';
 import { nf, hexToRgb } from './format';
 import {
   COMPONENT_BY_ID, NOMINAL_SPEED, RESOURCES, RESOURCE_BY_ID, SCHEMATIC_VIEWBOX, SENSOR_MARKS,
-  flowFraction, outputsOf, schematicSvg, type ComponentId, type Resource,
+  HEAT_GLOWS, flowFraction, heatGlow, outputsOf, schematicSvg, type ComponentId, type Resource,
 } from './schematic-model';
 
 interface SensorCard {
@@ -293,8 +293,8 @@ export class Schematic {
     }
     this.svg.getElementById('valve-ox')?.classList.toggle('open', cmd);
     this.svg.getElementById('valve-fu')?.classList.toggle('open', cmd);
-    (this.svg.getElementById('chamber-glow') as SVGElement).style.opacity = String(0.85 * clamp(now(CH.PC) / NOMINAL.pc_psia, 0, 1));
-    (this.svg.getElementById('nozzle-glow') as SVGElement).style.opacity = String(0.85 * clamp((now(CH.T_THROAT) - 100) / 1000, 0, 1));
+    // every part with a thermocouple glows with the heat it reads, all on one scale
+    for (const g of HEAT_GLOWS) (this.svg.getElementById(g.id) as SVGElement).style.opacity = String(heatGlow(now(g.ch)));
     (this.svg.getElementById('plume') as SVGElement).style.opacity = String(clamp(now(CH.PC) / NOMINAL.pc_psia, 0, 1));
 
     for (const row of this.valveRows) row.cell.textContent = this.valveText(row.tag, open(row.tag));
