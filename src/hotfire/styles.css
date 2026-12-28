@@ -158,7 +158,7 @@ svg.schem { width: 100%; height: auto; display: block; user-select: none; }
 .schem .box.gpu { stroke: #00a888; }
 .schem .engine { fill: #2a2b2d; }
 .schem .glow { fill: url(#glow-grad); opacity: 0; pointer-events: none; transition: opacity 0.15s; }
-.schem .glow-line { fill: none; stroke: #e76624; stroke-width: 11; stroke-linecap: round; } /* a heated line: a halo under it */
+.schem .sensor circle.s-heat { fill: url(#glow-grad); stroke: none; } /* a thermocouple's heat fill, inside its bubble */
 .schem .plume { fill: url(#plume-grad); opacity: 0; pointer-events: none; transition: opacity 0.15s; }
 .schem .hit { fill: transparent; }
 .schem .filter { fill: var(--surface-2); stroke: #cfcfcf; stroke-width: 1.3; }

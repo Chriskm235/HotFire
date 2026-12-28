@@ -309,16 +309,17 @@ export function heatGlow(tempC: number, coldC: number, hotC: number): number {
 export const AMBIENT_C = 20;
 
 /**
- * Every part with a thermocouple, the channel that heats it, its glow shape on the drawing,
- * and the temperature range it is expected to see. Each glows relative to its own range, so
- * a part shows how hot it is for that part: the engine runs from room temperature to its
- * redline, a feed line across the propellant temperature band.
+ * Every part with a thermocouple, the channel that heats it, the shape that glows, and the
+ * temperature range it is expected to see. Each glows relative to its own range, so a part
+ * shows how hot it is for that part: the engine runs from room temperature to its redline,
+ * a feed line across the propellant temperature band. The engine itself glows; a feed line's
+ * heat shows on its thermocouple's bubble (`sensor-heat-<channel>`), not on the pipe.
  */
 export const HEAT_GLOWS: ReadonlyArray<{ comp: ComponentId; ch: number; id: string; coldC: number; hotC: number; range: string }> = [
   { comp: 'chamber', ch: CH.T_WALL, id: 'chamber-glow', coldC: AMBIENT_C, hotC: CHANNELS[CH.T_WALL].limits.hi, range: 'room temperature to the TC-WALL redline' },
   { comp: 'nozzle', ch: CH.T_THROAT, id: 'nozzle-glow', coldC: AMBIENT_C, hotC: CHANNELS[CH.T_THROAT].limits.hi, range: 'room temperature to the TC-THR redline' },
-  { comp: 'feed-ox', ch: CH.T_OX_FEED, id: 'feed-ox-glow', coldC: 10, hotC: 30, range: 'the propellant temperature band' },
-  { comp: 'feed-fu', ch: CH.T_FU_FEED, id: 'feed-fu-glow', coldC: 10, hotC: 30, range: 'the propellant temperature band' },
+  { comp: 'feed-ox', ch: CH.T_OX_FEED, id: `sensor-heat-${CH.T_OX_FEED}`, coldC: 10, hotC: 30, range: 'the propellant temperature band' },
+  { comp: 'feed-fu', ch: CH.T_FU_FEED, id: `sensor-heat-${CH.T_FU_FEED}`, coldC: 10, hotC: 30, range: 'the propellant temperature band' },
 ];
 
 /** Animation speed of a line at nominal rate, in drawing units per second. */
@@ -388,7 +389,10 @@ function sensorMarkup(m: SensorMark): string {
   const vx = m.value === 'right' ? m.x + R + 5 : m.x;
   const vy = m.value === 'right' ? m.y + 4 : m.y + R + 14;
   const anchor = m.value === 'right' ? 'start' : 'middle';
-  return `${stem}<g class="sensor" data-comp="${m.comp}" data-ch="${m.ch}" tabindex="0" role="button" aria-label="Sensor ${m.label.join('-')}"><title>Click for the ${COMPONENT_BY_ID[m.comp].name} inspector</title><circle cx="${m.x}" cy="${m.y}" r="${R}"/>${text}</g><text class="s-val" id="sv-${m.ch}" x="${vx}" y="${vy}" text-anchor="${anchor}">—</text>`;
+  // a thermocouple that shows its part's heat: an orange fill inside the bubble, under the tag
+  const heatId = `sensor-heat-${m.ch}`;
+  const heat = HEAT_GLOWS.some((g) => g.id === heatId) ? `<circle class="glow s-heat" id="${heatId}" cx="${m.x}" cy="${m.y}" r="${R - 1.5}"/>` : '';
+  return `${stem}<g class="sensor" data-comp="${m.comp}" data-ch="${m.ch}" tabindex="0" role="button" aria-label="Sensor ${m.label.join('-')}"><title>Click for the ${COMPONENT_BY_ID[m.comp].name} inspector</title><circle cx="${m.x}" cy="${m.y}" r="${R}"/>${heat}${text}</g><text class="s-val" id="sv-${m.ch}" x="${vx}" y="${vy}" text-anchor="${anchor}">—</text>`;
 }
 
 /** Signal wire from a bubble to its harness. */
@@ -476,8 +480,8 @@ export function schematicSvg(): string {
   ${part('tank-fu', `${sv('VV-302')}<rect class="vessel tank-fu" x="240" y="340" width="70" height="100" rx="28"/>${label(275, 388, 'FUEL', 'v-big')}${label(275, 404, 'MMH', 'v-small')}${label(275, 330, 'Fuel run tank')}`)}
 
   <!-- feed lines: tank → filter → flowmeter → feed TC → main valve -->
-  ${part('feed-ox', `<rect class="hit" x="315" y="132" width="305" height="36"/><path class="glow glow-line" id="feed-ox-glow" d="M310,150 H625"/>${line('M310,150 H625', 'ox', 'ox')}<path class="filter" d="M360,138 L372,150 L360,162 L348,150 Z M354,144 L366,156"/><rect class="meter" x="428" y="141" width="24" height="18" rx="3"/><path class="meter-sym" d="M432,150 h16 M440,144 v12"/><circle class="tap-dot" cx="540" cy="150" r="3"/>${label(470, 186, 'Ox feed line · filter · flowmeter')}`)}
-  ${part('feed-fu', `<rect class="hit" x="315" y="372" width="305" height="36"/><path class="glow glow-line" id="feed-fu-glow" d="M310,390 H625"/>${line('M310,390 H625', 'fu', 'fu')}<path class="filter" d="M360,378 L372,390 L360,402 L348,390 Z M354,384 L366,396"/><rect class="meter" x="428" y="381" width="24" height="18" rx="3"/><path class="meter-sym" d="M432,390 h16 M440,384 v12"/><circle class="tap-dot" cx="540" cy="390" r="3"/>${label(470, 366, 'Fuel feed line · filter · flowmeter')}`)}
+  ${part('feed-ox', `<rect class="hit" x="315" y="132" width="305" height="36"/>${line('M310,150 H625', 'ox', 'ox')}<path class="filter" d="M360,138 L372,150 L360,162 L348,150 Z M354,144 L366,156"/><rect class="meter" x="428" y="141" width="24" height="18" rx="3"/><path class="meter-sym" d="M432,150 h16 M440,144 v12"/><circle class="tap-dot" cx="540" cy="150" r="3"/>${label(470, 186, 'Ox feed line · filter · flowmeter')}`)}
+  ${part('feed-fu', `<rect class="hit" x="315" y="372" width="305" height="36"/>${line('M310,390 H625', 'fu', 'fu')}<path class="filter" d="M360,378 L372,390 L360,402 L348,390 Z M354,384 L366,396"/><rect class="meter" x="428" y="381" width="24" height="18" rx="3"/><path class="meter-sym" d="M432,390 h16 M440,384 v12"/><circle class="tap-dot" cx="540" cy="390" r="3"/>${label(470, 366, 'Fuel feed line · filter · flowmeter')}`)}
 
   <!-- valve → injector -->
   ${line('M655,150 H760 V240 H770', 'ox', 'ox')}

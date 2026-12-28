@@ -1,8 +1,8 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-28T20:30:48.546Z
-- Result: **107 / 107 tests passed** (615 individual checks)
+- Date: 2026-12-28T20:37:06.536Z
+- Result: **107 / 107 tests passed** (617 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
 
@@ -858,13 +858,15 @@ _Line speed is the one number the schematic computes itself. It must be proporti
 
 ### ✅ Every part with a thermocouple glows with its heat, relative to its own expected range
 
-_The orange glow tells the operator how hot a part is for that part, at a glance. Every part with a temperature sensor on it must have one, driven by that sensor. The engine glows from room temperature (dark) to its redline (full), so a full glow means a part is at its limit; a feed line glows across the propellant temperature band._
+_The orange glow tells the operator how hot a part is for that part, at a glance. Every part with a temperature sensor on it must have one, driven by that sensor. The engine glows from room temperature (dark) to its redline (full), so a full glow means a part is at its limit; a feed line's thermocouple bubble glows across the propellant temperature band, leaving the pipe its propellant colour._
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
 | temperature sensors on the drawing | TC-OXF on feed-ox, TC-FUF on feed-fu, TC-WALL on chamber, TC-THR on nozzle | TC-OXF on feed-ox, TC-FUF on feed-fu, TC-WALL on chamber, TC-THR on nozzle | exact | PASS |
 | of those, parts with no glow driven by their sensor | none | none | exact | PASS |
 | glows missing from the drawing | none | none | exact | PASS |
+| a feed line's heat shows on its thermocouple's bubble, not the pipe | TC-OXF → its bubble, TC-FUF → its bubble | TC-OXF → its bubble, TC-FUF → its bubble | exact | PASS |
+| each heat fill is drawn inside its own sensor bubble | true | true | — | PASS |
 | chamber range: room temperature to the TC-WALL redline | TC-WALL 20–1000 °C | TC-WALL 20–1000 °C | exact | PASS |
 | nozzle range: room temperature to the TC-THR redline | TC-THR 20–1250 °C | TC-THR 20–1250 °C | exact | PASS |
 | ox feed range: the propellant band | TC-OXF 10–30 °C | TC-OXF 10–30 °C | exact | PASS |

@@ -119,7 +119,7 @@ export const schematicSuite = suite('9 · Engine schematic: sensor map and flow 
   ),
   test(
     'Every part with a thermocouple glows with its heat, relative to its own expected range',
-    'The orange glow tells the operator how hot a part is for that part, at a glance. Every part with a temperature sensor on it must have one, driven by that sensor. The engine glows from room temperature (dark) to its redline (full), so a full glow means a part is at its limit; a feed line glows across the propellant temperature band.',
+    'The orange glow tells the operator how hot a part is for that part, at a glance. Every part with a temperature sensor on it must have one, driven by that sensor. The engine glows from room temperature (dark) to its redline (full), so a full glow means a part is at its limit; a feed line\'s thermocouple bubble glows across the propellant temperature band, leaving the pipe its propellant colour.',
     async (t) => {
       const tcs = SENSOR_MARKS.filter((m) => CHANNELS[m.ch].group === 'temperature');
       t.equal('temperature sensors on the drawing', tcs.map((m) => `${CHANNELS[m.ch].tag} on ${m.comp}`).join(', '), 'TC-OXF on feed-ox, TC-FUF on feed-fu, TC-WALL on chamber, TC-THR on nozzle');
@@ -127,6 +127,11 @@ export const schematicSuite = suite('9 · Engine schematic: sensor map and flow 
       t.equal('of those, parts with no glow driven by their sensor', tagsOf(unlit.map((m) => m.ch)), 'none');
       const undrawn = HEAT_GLOWS.filter((g) => !svg.includes(`id="${g.id}"`)).map((g) => g.id);
       t.equal('glows missing from the drawing', undrawn.join(', ') || 'none', 'none');
+      const onSensor = HEAT_GLOWS.filter((g) => g.comp.startsWith('feed-')).map((g) => `${CHANNELS[g.ch].tag} → ${g.id === `sensor-heat-${g.ch}` ? 'its bubble' : g.id}`).join(', ');
+      t.equal('a feed line\'s heat shows on its thermocouple\'s bubble, not the pipe', onSensor, 'TC-OXF → its bubble, TC-FUF → its bubble');
+      const bubble = (ch: number) => { const at = svg.indexOf('class="sensor" data-comp="' + HEAT_GLOWS.find((g) => g.ch === ch)!.comp + '" data-ch="' + ch + '"'); return at < 0 ? '' : svg.slice(at, svg.indexOf('</g>', at)); };
+      const inBubble = HEAT_GLOWS.filter((g) => g.id.startsWith('sensor-heat-')).every((g) => bubble(g.ch).includes('id="' + g.id + '"'));
+      t.isTrue('each heat fill is drawn inside its own sensor bubble', inBubble, String(inBubble));
       const range = (comp: string) => { const g = HEAT_GLOWS.find((x) => x.comp === comp)!; return `${CHANNELS[g.ch].tag} ${g.coldC}–${g.hotC} °C`; };
       t.equal('chamber range: room temperature to the TC-WALL redline', range('chamber'), `TC-WALL ${AMBIENT_C}–${CHANNELS[CH.T_WALL].limits.hi} °C`);
       t.equal('nozzle range: room temperature to the TC-THR redline', range('nozzle'), `TC-THR ${AMBIENT_C}–${CHANNELS[CH.T_THROAT].limits.hi} °C`);
