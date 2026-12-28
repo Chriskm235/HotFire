@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="./src/hotfire/styles.css" />
   </head>
   <body>
+    <div class="masthead" id="masthead">
     <header class="topbar">
       <div class="brand">
         <span class="brand-mark" aria-hidden="true"></span>
@@ -23,6 +24,7 @@
         <span class="phase-time" id="phase-time"></span>
       </div>
       <nav class="controls" aria-label="Controls">
+        <button type="button" class="go-live" id="btn-go-live" hidden title="Back to the newest data (End)">● Go Live</button>
         <button id="btn-pause" type="button" aria-pressed="false">Pause</button>
         <div class="seg" role="group" aria-label="Window length" id="window-seg">
           <button type="button" data-window="1">1 s</button>
@@ -34,6 +36,30 @@
         <a class="link" href="./tests.html">Run GPU unit tests →</a>
       </nav>
     </header>
+      <section class="timeline" id="timeline" aria-label="Views and timeline">
+        <div class="tl-bar">
+          <div class="tabs" role="tablist" aria-label="Views">
+            <button type="button" role="tab" id="tab-telemetry" aria-controls="view-telemetry" aria-selected="true">Telemetry</button>
+            <button type="button" role="tab" id="tab-schematic" aria-controls="view-schematic" aria-selected="false" tabindex="-1">Engine schematic</button>
+          </div>
+          <h2 class="tl-title">Timeline <span class="muted">whole run</span></h2>
+          <span class="tl-state" id="tl-state">● Live</span>
+          <button type="button" id="tl-play" aria-pressed="false" title="Play from the playhead at real time (Space)">▶ Play</button>
+          <span class="tl-time" id="tl-time" aria-live="polite">—</span>
+          <span class="tl-res" id="tl-res"></span>
+          <span class="tl-legend" aria-hidden="true"><i class="lg-fire"></i>valve open <i class="lg-alarm"></i>redline exceeded <i class="lg-ring"></i>full-rate samples held · ← → scrub (Shift: 10 s)</span>
+        </div>
+        <div class="tl-track" id="tl-track" role="slider" tabindex="0" aria-label="Playhead position in the run (arrow keys move it anywhere on the page)" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+          <canvas id="tl-canvas" aria-hidden="true"></canvas>
+          <div class="tl-notches" id="tl-notches" aria-hidden="true"></div>
+          <div class="tl-window" id="tl-window"></div>
+          <div class="tl-playhead" id="tl-playhead"></div>
+          <div class="tl-hover" id="tl-hover" hidden></div>
+        </div>
+        <div class="tl-rail" aria-hidden="true"><div class="tl-ring" id="tl-ring"></div></div>
+        <div class="tl-ruler" id="tl-ruler" aria-hidden="true"></div>
+      </section>
+    </div>
 
     <div id="unsupported" class="unsupported" hidden>
       <h2>WebGPU is not available in this browser</h2>
@@ -93,30 +119,6 @@
         <span class="muted" id="tp-adapter"></span>
       </section>
 
-      <section class="timeline" id="timeline" aria-labelledby="tl-h">
-        <div class="tl-bar">
-          <h2 id="tl-h" class="tl-title">Timeline <span class="muted">whole run</span></h2>
-          <button type="button" id="tl-live" class="tl-live" aria-pressed="true" title="Follow the newest data (End)">Live</button>
-          <button type="button" id="tl-play" aria-pressed="false" title="Play from the playhead at real time (Space)">▶ Play</button>
-          <span class="tl-time" id="tl-time" aria-live="polite">—</span>
-          <span class="tl-res" id="tl-res"></span>
-          <span class="tl-legend" aria-hidden="true"><i class="lg-fire"></i>valve open <i class="lg-alarm"></i>redline exceeded <i class="lg-ring"></i>full-rate samples held</span>
-          <label class="tl-trace">Trace <select id="tl-channel" class="field"></select></label>
-        </div>
-        <div class="tl-track" id="tl-track" role="slider" tabindex="0" aria-label="Playhead position in the run" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
-          <canvas id="tl-canvas" aria-hidden="true"></canvas>
-          <div class="tl-window" id="tl-window"></div>
-          <div class="tl-playhead" id="tl-playhead"></div>
-          <div class="tl-hover" id="tl-hover" hidden></div>
-        </div>
-        <div class="tl-rail" aria-hidden="true"><div class="tl-ring" id="tl-ring"></div></div>
-        <div class="tl-axis" id="tl-axis"><span>0</span><span></span><span></span><span></span><span></span></div>
-      </section>
-
-      <div class="tabs" role="tablist" aria-label="Views">
-        <button type="button" role="tab" id="tab-telemetry" aria-controls="view-telemetry" aria-selected="true">Telemetry</button>
-        <button type="button" role="tab" id="tab-schematic" aria-controls="view-schematic" aria-selected="false" tabindex="-1">Engine schematic</button>
-      </div>
 
       <div class="layout" id="view-telemetry" role="tabpanel" aria-labelledby="tab-telemetry">
         <section class="charts" id="charts" aria-label="Strip charts"></section>

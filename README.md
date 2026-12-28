@@ -88,13 +88,13 @@ About 2.4 KB of finished, display-ready numbers comes back to the CPU each frame
 
 ## Timeline
 
-The **Timeline** under the KPIs shows the whole run since the source connected: one channel's trace (chamber pressure by default; any channel can be picked), faint bands where the main valve was open, and red marks wherever any channel went over a redline. Drag or click anywhere on it, or use the arrow keys (Shift for 10 s steps, Home, End), and every view moves to that moment: the KPIs, strip charts, redline monitor, statistics table, spectrum and the engine schematic and its inspector. **▶ Play** replays from the playhead at real time; **Live** goes back to the newest data. New data keeps arriving while you look back.
+The **Timeline** is pinned to the top of the page with the top bar and the **Telemetry / Engine schematic** tabs, so it stays in reach however far you scroll. It covers the whole run since the source connected: a time ruler with notches and timestamps, faint bands where the main valve was open, and red marks wherever any channel went over a redline. Click or drag anywhere on it, or press **← / →** (Shift for 10 s steps) wherever the focus is on the page, except in a text field or the Data source dialog. Every view then moves to that moment: the KPIs, strip charts, redline monitor, statistics table, spectrum and the engine schematic and its inspector. **▶ Play** replays from the playhead at real time. While you look back, a green **● Go Live** button in the top bar takes you back to the newest data (as does End on the timeline). New data keeps arriving meanwhile.
 
 ![Reviewing a hard start 33 s after it happened: the timeline shows the run, the views show the 8 s before the playhead](docs/timeline.png)
 
 How it can show the past:
 
-- **The last 26 s are held at full rate** (the 2¹⁹-sample ring, marked by a blue rail under the timeline). A window there is computed from the samples, exactly as it was live: a test checks that scrubbing back gives bit-identical numbers.
+- **The last 26 s are held at full rate** (the 2¹⁹-sample ring, marked by a blue rail under the track). A window there is computed from the samples, exactly as it was live: a test checks that scrubbing back gives bit-identical numbers.
 - **Everything is also kept as block summaries** on the GPU. Every 256 samples become one block holding the same statistics the window reduction uses (count, mean, M2, min, max, redline exceedances), and statistics merge exactly. So any older window is rebuilt from its blocks with the same mean, σ, min, max and redline counts, at block resolution (12.8 ms). The charts are drawn from block min/max, so a one-sample spike from an hour ago is still visible.
 - **The spectrum needs full-rate samples**, so it is shown only while the 4,096 samples before the playhead are still in the ring. Older windows say so instead of showing a stale spectrum.
 - **The whole run fits.** The store holds 131,072 blocks (80 MB of GPU memory; 28 minutes at 20 kHz). When it fills, neighbouring blocks merge in pairs and the block size doubles, so nothing is dropped: an hour is held at 25.6 ms blocks, a day at about 0.8 s.

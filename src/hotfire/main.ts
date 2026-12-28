@@ -143,6 +143,9 @@ async function start() {
   };
   let overviewDirty = true;
   new ResizeObserver(resize).observe(document.body);
+  // Side panels and the inspector stick just below the pinned masthead, whatever its height.
+  const masthead = $('masthead');
+  new ResizeObserver(() => document.documentElement.style.setProperty('--masthead-h', `${masthead.offsetHeight}px`)).observe(masthead);
   resize();
 
   // ── view tabs ─────────────────────────────────────────────────────────────
@@ -164,9 +167,6 @@ async function start() {
   };
   for (const k of Object.keys(tabs) as View[]) {
     tabs[k].addEventListener('click', () => showView(k));
-    tabs[k].addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') showView(k === 'telemetry' ? 'schematic' : 'telemetry', true);
-    });
   }
   // Deep links: #schematic opens the schematic tab; #schematic/<part> also opens that part's inspector.
   if (location.hash.startsWith('#schematic')) {
@@ -194,13 +194,9 @@ async function start() {
   // The playhead is a stream sample index. Following = always the newest sample. Positions
   // are bookkeeping (where in the run to look); every number shown is still computed on the GPU.
   const tlTrack = $('tl-track');
-  const tlSelect = $<HTMLSelectElement>('tl-channel');
-  const liveBtn = $<HTMLButtonElement>('tl-live');
+  const goLiveBtn = $<HTMLButtonElement>('btn-go-live');
   const playBtn = $<HTMLButtonElement>('tl-play');
   const tlHover = $('tl-hover');
-  tlSelect.innerHTML = CHANNELS.map((c, ch) => `<option value="${ch}">${c.tag} · ${c.name}</option>`).join('');
-  tlSelect.value = String(CH.PC);
-  tlSelect.addEventListener('change', () => (overviewDirty = true));
   let follow = true;
   let playhead = 0;
   let playing = false;
@@ -209,7 +205,8 @@ async function start() {
   const setFollow = (on: boolean) => {
     follow = on;
     if (on) playing = false;
-    liveBtn.setAttribute('aria-pressed', String(follow));
+    goLiveBtn.hidden = follow;
+    $('tl-state').textContent = follow ? '● Live' : 'Reviewing';
     playBtn.setAttribute('aria-pressed', String(playing));
     playBtn.textContent = playing ? '❚❚ Pause' : '▶ Play';
     playBtn.disabled = follow;
@@ -221,7 +218,7 @@ async function start() {
     playhead = Math.max(0, Math.round(sample));
     setFollow(false);
   };
-  liveBtn.addEventListener('click', () => setFollow(true));
+  goLiveBtn.addEventListener('click', () => setFollow(true));
   playBtn.addEventListener('click', () => {
     if (follow) return;
     playing = !playing;
@@ -258,18 +255,66 @@ async function start() {
     tlHover.hidden = true;
     tooltip.hidden = true;
   });
+  // ← / → scrub from anywhere on the page, whatever has focus (tabs, buttons, the schematic, a drop-down),
+  // except where the keys edit text, or while the Data source dialog is open. Shift moves 10 s.
+  const editsText = (el: EventTarget | null) =>
+    el instanceof HTMLTextAreaElement ||
+    (el instanceof HTMLElement && el.isContentEditable) ||
+    (el instanceof HTMLInputElement && !['button', 'checkbox', 'radio', 'range', 'file', 'submit', 'reset', 'color'].includes(el.type));
+  addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      if (e.ctrlKey || e.altKey || e.metaKey || editsText(e.target) || dialog.open || !engine.totalSamples) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const step = (e.shiftKey ? 10 : 1) * engine.sampleRate;
+      seek(currentEnd() + (e.key === 'ArrowLeft' ? -step : step));
+    },
+    { capture: true },
+  );
   tlTrack.addEventListener('keydown', (e) => {
-    const step = (e.shiftKey ? 10 : 1) * engine.sampleRate;
-    if (e.key === 'ArrowLeft') seek(currentEnd() - step);
-    else if (e.key === 'ArrowRight') seek(currentEnd() + step);
-    else if (e.key === 'Home') seek(Math.min(windowSeconds * engine.sampleRate, engine.totalSamples - 1));
+    if (e.key === 'Home') seek(Math.min(windowSeconds * engine.sampleRate, engine.totalSamples - 1));
     else if (e.key === 'End') setFollow(true);
     else if (e.key === ' ') playBtn.click();
     else return;
     e.preventDefault();
   });
 
-  const tlAxis = $('tl-axis').children;
+  const tlNotches = $('tl-notches');
+  const tlRuler = $('tl-ruler');
+  let rulerKey = '';
+  /** Ruler steps (seconds) and how many minor notches split each. The first that leaves ≥ 90 px between labels wins. */
+  const STEPS: Array<[number, number]> = [
+    [0.1, 5], [0.2, 4], [0.5, 5], [1, 5], [2, 4], [5, 5], [10, 5], [15, 3], [30, 3], [60, 4], [120, 4], [300, 5], [600, 5],
+    [900, 3], [1800, 3], [3600, 4], [7200, 4], [10800, 3], [21600, 6], [43200, 4], [86400, 4],
+  ];
+  /** Notches with timestamps along the track, for a run of `seconds`. */
+  function renderRuler(seconds: number) {
+    const px = tlTrack.clientWidth;
+    const key = `${seconds.toFixed(1)}|${px}`;
+    if (key === rulerKey) return;
+    rulerKey = key;
+    if (!(seconds > 0) || px < 10) {
+      tlNotches.innerHTML = tlRuler.innerHTML = '';
+      return;
+    }
+    const [step, minor] = STEPS.find(([st]) => (st / seconds) * px >= 90) ?? STEPS[STEPS.length - 1];
+    const decimals = step < 1 ? 1 : 0;
+    const label = (t: number) => (t < 60 ? `${t.toFixed(decimals)} s` : clock(t, decimals).replace(/\.0$/, ''));
+    let notches = '';
+    let labels = '';
+    const sub = step / minor;
+    for (let k = 0; k * sub <= seconds + 1e-9; k++) {
+      const t = k * sub;
+      const left = (t / seconds) * 100;
+      const major = k % minor === 0;
+      notches += `<i class="${major ? 'major' : ''}" style="left:${left}%"></i>`;
+      if (major && left <= 96) labels += `<span class="${k === 0 ? 'first' : ''}" style="left:${left}%">${label(t)}</span>`;
+    }
+    tlNotches.innerHTML = notches;
+    tlRuler.innerHTML = labels;
+  }
   function updateTimeline() {
     const D = engine.overview.samples;
     const rate = engine.sampleRate;
@@ -288,7 +333,7 @@ async function start() {
     const res = $('tl-res');
     res.classList.toggle('coarse', !v.fullRate);
     res.textContent = total === 0 ? '' : v.fullRate ? 'full rate' : `${ms(v.blockSize / rate)} blocks · no spectrum (full rate only for the last ${clock(engine.opts.capacity / rate)})`;
-    for (let i = 0; i < tlAxis.length; i++) tlAxis[i].textContent = D ? clock(((D / rate) * i) / (tlAxis.length - 1)) : '';
+    renderRuler(D / rate);
     tlTrack.setAttribute('aria-valuemax', (D / rate).toFixed(1));
     tlTrack.setAttribute('aria-valuenow', (Math.min(end, D) / rate).toFixed(1));
     tlTrack.setAttribute('aria-valuetext', timeText);
@@ -487,13 +532,12 @@ async function start() {
       lastOverview = now;
       overviewDirty = false;
       engine.analyzeOverview(enc, tlCanvas.width);
-      const traceCh = Number(tlSelect.value);
       let mask = 0;
       for (let ch = 0; ch < NUM_CH; ch++) if (!absent.has(ch)) mask |= 1 << ch;
       renderer.drawOverview(enc, {
         canvas: tlCanvas, envelope: engine.overviewEnvelope, exceed: engine.overviewExceed, results: engine.overviewFinal,
         columns: engine.overview.columns, channels: NUM_CH,
-        trace: absent.has(traceCh) ? null : { channel: traceCh, color: hexToRgb(GROUP_COLORS[CHANNELS[traceCh].group]) },
+        trace: null, // the timeline shows events (valve, redlines) and a time ruler, not a waveform
         firing: absent.has(CH.VALVE) ? null : { channel: CH.VALVE, threshold: 0.5, color: hexToRgb(GROUP_COLORS.thrust) },
         alarmMask: hub.active ? mask : 0, alarmColor: hexToRgb('#dc3c3d'),
       });
@@ -700,6 +744,7 @@ function ms(s: number): string {
 
 function unsupported(detail: string) {
   $('app').hidden = true;
+  $('timeline').hidden = true;
   $('unsupported').hidden = false;
   $('unsupported-detail').textContent = detail;
 }
