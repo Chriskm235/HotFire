@@ -297,43 +297,34 @@ svg.schem { width: 100%; height: auto; display: block; user-select: none; }
 }
 .go-live:hover { background: #12c22e; border-color: #12c22e; }
 
-/* ── timeline ─────────────────────────────────────────── */
-.timeline { padding: 0 20px 6px; }
-.tl-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-bottom: 6px; }
-.tl-bar .tabs { margin: 0 8px 0 0; border-bottom: none; }
+/* ── timeline: one row with the view tabs; the track is a thin notched bar ── */
+.timeline { padding: 0 20px 4px; }
+.tl-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.tl-bar .tabs { margin-right: 4px; }
 .tl-bar .tabs [role='tab'] { padding: 6px 12px; }
-.tl-title { font-size: 12px; font-weight: 600; color: var(--text-secondary); padding-left: 14px; border-left: 1px solid var(--border); }
-.tl-bar button:not([role='tab']) { padding: 3px 10px; }
-.tl-state { font-size: 12px; font-weight: 600; color: var(--good); }
+.tl-bar button:not([role='tab']) { padding: 2px 9px; font-size: 12px; }
+.tl-state { font-size: 12px; font-weight: 600; color: var(--good); white-space: nowrap; }
 body.reviewing .tl-state { color: var(--warning); }
-.tl-time { font: 600 13px var(--mono); font-variant-numeric: tabular-nums; }
-.tl-res { color: var(--text-secondary); font-size: 12px; }
+.tl-time { font: 600 12px var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tl-res { color: var(--text-secondary); font-size: 11px; white-space: nowrap; }
 .tl-res.coarse { color: var(--warning); }
-.tl-legend { display: flex; align-items: center; gap: 4px 6px; color: var(--text-tertiary); font-size: 11px; margin-left: auto; }
-.tl-legend i { display: inline-block; width: 12px; height: 8px; border-radius: 2px; margin-left: 6px; }
-.tl-legend .lg-fire { background: rgba(231, 102, 36, 0.35); }
-.tl-legend .lg-alarm { background: var(--critical); }
-.tl-legend .lg-ring { height: 3px; background: rgba(51, 140, 237, 0.75); }
+.tl-scrub { flex: 1 1 320px; min-width: 240px; padding-top: 2px; }
 .tl-track {
-  position: relative; height: 34px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
-  cursor: ew-resize; touch-action: none; overflow: hidden;
+  position: relative; height: 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 3px;
+  cursor: ew-resize; touch-action: none;
 }
+.tl-track::before { content: ''; position: absolute; left: 0; right: 0; top: -6px; bottom: -6px; } /* a taller hit area than the bar */
 .tl-track:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.tl-track canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-/* time ruler: notches rise from the bottom of the track; labels sit under the major ones */
-.tl-notches { position: absolute; inset: 0; pointer-events: none; }
-.tl-notches i { position: absolute; bottom: 0; width: 1px; height: 6px; background: rgba(255, 255, 255, 0.22); }
-.tl-notches i.major { height: 13px; background: rgba(255, 255, 255, 0.5); }
-.tl-rail { position: relative; height: 3px; margin-top: 2px; }
-.tl-ring { position: absolute; top: 0; bottom: 0; right: 0; background: rgba(51, 140, 237, 0.75); border-radius: 2px; }
-.tl-ruler { position: relative; height: 13px; font: 10px var(--mono); color: var(--text-secondary); }
+.tl-notches { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.tl-notches i { position: absolute; bottom: 0; width: 1px; height: 3px; background: rgba(255, 255, 255, 0.25); }
+.tl-notches i.major { height: 8px; background: rgba(255, 255, 255, 0.55); }
+.tl-rail { position: relative; height: 2px; margin-top: 1px; }
+.tl-ring { position: absolute; top: 0; bottom: 0; right: 0; background: rgba(51, 140, 237, 0.75); border-radius: 1px; }
+.tl-ruler { position: relative; height: 11px; font: 9px/11px var(--mono); color: var(--text-tertiary); }
 .tl-ruler span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
 .tl-ruler span.first { transform: none; }
-.tl-window { position: absolute; top: 0; bottom: 0; background: rgba(255, 255, 255, 0.08); border-left: 1px solid rgba(255, 255, 255, 0.25); pointer-events: none; }
-.tl-playhead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--text-primary); pointer-events: none; }
-.tl-playhead::before {
-  content: ''; position: absolute; top: 0; left: -4px; border: 5px solid transparent; border-top-color: var(--text-primary);
-}
-.tl-hover { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(255, 255, 255, 0.35); pointer-events: none; }
+.tl-window { position: absolute; top: 0; bottom: 0; background: rgba(255, 255, 255, 0.12); border-left: 1px solid rgba(255, 255, 255, 0.3); pointer-events: none; }
+.tl-playhead { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--text-primary); border-radius: 1px; pointer-events: none; }
+.tl-hover { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(255, 255, 255, 0.4); pointer-events: none; }
 body.reviewing .kpi { border-color: rgba(251, 179, 21, 0.45); }
 body.reviewing .tl-time { color: var(--warning); }

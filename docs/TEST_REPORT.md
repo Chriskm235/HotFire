@@ -1,8 +1,8 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-28T16:41:56.292Z
-- Result: **92 / 92 tests passed** (475 individual checks)
+- Date: 2026-12-28T17:24:31.354Z
+- Result: **92 / 92 tests passed** (476 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
 
@@ -1155,19 +1155,20 @@ _This is what lets the timeline keep the whole run, however long: the history ge
 | PT-OX: redline exceedances per block (39 values) | CPU float64 reference | worst error 0 at [0] | ± 0 | PASS |
 | PT-OX: first exceedance in each block (−1 = none) (39 values) | CPU float64 reference | worst error 0 at [0] | ± 0 | PASS |
 
-### ✅ A single 50 µs spike anywhere in the run shows on the timeline overview, and only its column is marked as over the redline
+### ✅ A single 50 µs spike from long ago still shows in the strip chart and the redline count when the playhead goes back to it
 
-_The overview squeezes the whole run into one row of pixels. Min/max per block keep every extreme, so a one-sample event is never averaged away, even after the store has merged blocks._
+_Old windows are drawn from block min/max, which keep every extreme, so a one-sample event is never averaged away, even after the store has merged blocks._
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
+| window rebuilt from history blocks | false | false | exact | PASS |
 | Pc max in the spike’s column | 175 | 175 | exact | PASS |
 | Pc max in every other column | 140 | 140 | exact | PASS |
-| Pc exceedances in the spike’s column | 1 | 1 | exact | PASS |
-| Pc exceedances in all other columns | 0 | 0 | exact | PASS |
-| for contrast: one sample per column would miss it | true | max of every 2000th sample = 140 | — | PASS |
+| Pc redline exceedances in the window | 1 | 1 | exact | PASS |
+| Pc first exceedance (window index = sample index here) | 3,000 | 3,000 | exact | PASS |
+| for contrast: one sample per column would miss it | true | max of every 2048th sample = 140 | — | PASS |
 
-> 39 blocks of 1024 samples in 20 columns; the spike at sample 23,456 is in block 22, column 11.
+> After two merges, blocks hold 1024 samples. The spike at sample 3,000 left the ring long ago (it now starts at 7,232); it is in block 2, column 1.
 
 ### ✅ The readout says where its numbers came from: live or at the playhead, full rate or blocks, with or without a spectrum
 

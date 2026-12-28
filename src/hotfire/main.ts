@@ -117,7 +117,6 @@ async function start() {
     });
   }
   const specCanvas = $<HTMLCanvasElement>('spectrum');
-  const tlCanvas = $<HTMLCanvasElement>('tl-canvas');
 
   // Engine schematic tab: live drawing + inspector with GPU strip charts.
   const schem = new Schematic($('schem-host'), $('schem-legend'), $('inspector'), $('schem-alarms'), {
@@ -130,18 +129,16 @@ async function start() {
 
   // Keep canvas backing stores at device-pixel resolution.
   const resize = () => {
-    for (const c of [...cards.map((k) => k.spec.canvas), specCanvas, tlCanvas, ...schem.charts.map((s) => s.canvas)]) {
+    for (const c of [...cards.map((k) => k.spec.canvas), specCanvas, ...schem.charts.map((s) => s.canvas)]) {
       const r = c.getBoundingClientRect();
       const w = Math.max(1, Math.round(r.width * devicePixelRatio));
       const hh = Math.max(1, Math.round(r.height * devicePixelRatio));
       if (c.width !== w || c.height !== hh) {
         c.width = w;
         c.height = hh;
-        if (c === tlCanvas) overviewDirty = true;
       }
     }
   };
-  let overviewDirty = true;
   new ResizeObserver(resize).observe(document.body);
   // Side panels and the inspector stick just below the pinned masthead, whatever its height.
   const masthead = $('masthead');
@@ -200,7 +197,6 @@ async function start() {
   let follow = true;
   let playhead = 0;
   let playing = false;
-  let lastOverview = 0;
   const currentEnd = () => (follow ? engine.totalSamples : Math.min(playhead, engine.totalSamples));
   const setFollow = (on: boolean) => {
     follow = on;
@@ -224,15 +220,15 @@ async function start() {
     playing = !playing;
     setFollow(false);
   });
-  /** Overview columns span stream samples [0, engine.overview.samples). */
+  /** The track spans the whole run: stream samples [0, engine.totalSamples). */
   const fracAt = (e: PointerEvent) => {
     const r = tlTrack.getBoundingClientRect();
     return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
   };
-  const scrubTo = (f: number) => (f >= 0.998 ? setFollow(true) : seek(f * engine.overview.samples));
+  const scrubTo = (f: number) => (f >= 0.998 ? setFollow(true) : seek(f * engine.totalSamples));
   let dragging = false;
   tlTrack.addEventListener('pointerdown', (e) => {
-    if (!engine.overview.samples) return;
+    if (!engine.totalSamples) return;
     dragging = true;
     tlTrack.setPointerCapture(e.pointerId);
     scrubTo(fracAt(e));
@@ -240,10 +236,10 @@ async function start() {
   tlTrack.addEventListener('pointermove', (e) => {
     const f = fracAt(e);
     if (dragging) scrubTo(f);
-    if (!engine.overview.samples) return;
+    if (!engine.totalSamples) return;
     tlHover.hidden = false;
     tlHover.style.left = `${f * 100}%`;
-    tooltip.innerHTML = `<div class="t-head">Timeline</div>T+ ${clock((f * engine.overview.samples) / engine.sampleRate)}`;
+    tooltip.innerHTML = `<div class="t-head">Timeline</div>T+ ${clock((f * engine.totalSamples) / engine.sampleRate)}`;
     tooltip.hidden = false;
     tooltip.style.left = `${e.clientX + 14}px`;
     tooltip.style.top = `${e.clientY + 14}px`;
@@ -284,7 +280,7 @@ async function start() {
   const tlNotches = $('tl-notches');
   const tlRuler = $('tl-ruler');
   let rulerKey = '';
-  /** Ruler steps (seconds) and how many minor notches split each. The first that leaves ≥ 90 px between labels wins. */
+  /** Ruler steps (seconds) and how many minor notches split each. The first that leaves ≥ 64 px between labels wins. */
   const STEPS: Array<[number, number]> = [
     [0.1, 5], [0.2, 4], [0.5, 5], [1, 5], [2, 4], [5, 5], [10, 5], [15, 3], [30, 3], [60, 4], [120, 4], [300, 5], [600, 5],
     [900, 3], [1800, 3], [3600, 4], [7200, 4], [10800, 3], [21600, 6], [43200, 4], [86400, 4],
@@ -299,7 +295,7 @@ async function start() {
       tlNotches.innerHTML = tlRuler.innerHTML = '';
       return;
     }
-    const [step, minor] = STEPS.find(([st]) => (st / seconds) * px >= 90) ?? STEPS[STEPS.length - 1];
+    const [step, minor] = STEPS.find(([st]) => (st / seconds) * px >= 64) ?? STEPS[STEPS.length - 1];
     const decimals = step < 1 ? 1 : 0;
     const label = (t: number) => (t < 60 ? `${t.toFixed(decimals)} s` : clock(t, decimals).replace(/\.0$/, ''));
     let notches = '';
@@ -316,7 +312,7 @@ async function start() {
     tlRuler.innerHTML = labels;
   }
   function updateTimeline() {
-    const D = engine.overview.samples;
+    const D = engine.totalSamples;
     const rate = engine.sampleRate;
     const total = engine.totalSamples;
     const end = currentEnd();
@@ -332,7 +328,8 @@ async function start() {
     const v = engine.currentView;
     const res = $('tl-res');
     res.classList.toggle('coarse', !v.fullRate);
-    res.textContent = total === 0 ? '' : v.fullRate ? 'full rate' : `${ms(v.blockSize / rate)} blocks · no spectrum (full rate only for the last ${clock(engine.opts.capacity / rate)})`;
+    res.textContent = total === 0 ? '' : v.fullRate ? 'full rate' : `${ms(v.blockSize / rate)} blocks · no spectrum`;
+    res.title = v.fullRate ? '' : `Older than the last ${clock(engine.opts.capacity / rate)}: rebuilt from ${ms(v.blockSize / rate)} block summaries; the spectrum needs full-rate samples`;
     renderRuler(D / rate);
     tlTrack.setAttribute('aria-valuemax', (D / rate).toFixed(1));
     tlTrack.setAttribute('aria-valuenow', (Math.min(end, D) / rate).toFixed(1));
@@ -359,7 +356,6 @@ async function start() {
     if (e.type === 'active') {
       engine.setSampleRate(e.stream?.meta.sampleRate ?? DEFAULT_RATE);
       ingestedAt.length = 0;
-      overviewDirty = true;
       setFollow(true);
       updateSpectrumAxis();
       renderSourcePanel();
@@ -528,20 +524,6 @@ async function start() {
     // An old window has no full-rate samples left to transform: draw no bins (an empty chart), not a stale spectrum.
     const bins = engine.currentView.spectrum ? FFT_SIZE / 2 + 1 : 0;
     if (view === 'telemetry') renderer.drawSpectrum(enc, specCanvas, engine.fft.amp, bins, [-80, 20], hexToRgb(GROUP_COLORS.vibration));
-    if (overviewDirty || (now - lastOverview > 250 && !paused && hub.active)) {
-      lastOverview = now;
-      overviewDirty = false;
-      engine.analyzeOverview(enc, tlCanvas.width);
-      let mask = 0;
-      for (let ch = 0; ch < NUM_CH; ch++) if (!absent.has(ch)) mask |= 1 << ch;
-      renderer.drawOverview(enc, {
-        canvas: tlCanvas, envelope: engine.overviewEnvelope, exceed: engine.overviewExceed, results: engine.overviewFinal,
-        columns: engine.overview.columns, channels: NUM_CH,
-        trace: null, // the timeline shows events (valve, redlines) and a time ruler, not a waveform
-        firing: absent.has(CH.VALVE) ? null : { channel: CH.VALVE, threshold: 0.5, color: hexToRgb(GROUP_COLORS.thrust) },
-        alarmMask: hub.active ? mask : 0, alarmColor: hexToRgb('#dc3c3d'),
-      });
-    }
     if (!paused && hub.active) schem.tick(dt);
     ctx.submit(enc);
     engine.afterSubmit().catch((e) => console.error(e));

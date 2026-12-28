@@ -20,7 +20,7 @@
 //   summarize       ring samples   → one Stats per new block       (B samples each)
 //   compact         blocks 2j, 2j+1 → block j                        (B doubles)
 //   fromBlocks      a run of blocks → partials for stats.wgsl's mergePartials
-//   decimateBlocks  a run of blocks → (min, max) and exceedances per screen column
+//   decimateBlocks  a run of blocks → (min, max) per screen column
 //
 // When the store fills, the host compacts it: neighbouring pairs merge, the
 // block size doubles, and half the store is free again. History is never
@@ -56,7 +56,6 @@ struct Params {
 @group(0) @binding(4) var<storage, read_write> outBlocks : array<Stats>;
 @group(0) @binding(5) var<storage, read_write> partials  : array<Stats>;
 @group(0) @binding(6) var<storage, read_write> envelope  : array<vec2f>;
-@group(0) @binding(7) var<storage, read_write> exceedOut : array<u32>;
 
 var<workgroup> shared_ : array<Stats, WG>;
 
@@ -180,7 +179,7 @@ fn fromBlocks(@builtin(local_invocation_id) lid3 : vec3u,
 // Same bucket rule as decimate.wgsl, over blocks instead of samples:
 //   column b covers blocks [first + ⌊b·count/columns⌋, first + ⌊(b+1)·count/columns⌋), at least one.
 // The block min/max are exact, so a one-sample spike anywhere in history still
-// shows. Also counts the redline exceedances in each column (for the timeline's alarm marks).
+// shows when the playhead goes back to it.
 // Limit: columns · count must fit in u32.
 // Dispatch: (ceil(columns / 64), channels, 1)
 @compute @workgroup_size(64)
@@ -191,8 +190,7 @@ fn decimateBlocks(@builtin(global_invocation_id) gid : vec3u) {
   if (b >= columns) { return; }
   let o = ch * columns + b;
   if (p.count == 0u) {
-    envelope[o]  = vec2f(BIG, -BIG);
-    exceedOut[o] = 0u;
+    envelope[o] = vec2f(BIG, -BIG);
     return;
   }
   let lo = (b * p.count) / columns;
@@ -201,13 +199,10 @@ fn decimateBlocks(@builtin(global_invocation_id) gid : vec3u) {
 
   var mn = BIG;
   var mx = -BIG;
-  var ex = 0u;
   for (var i = lo; i < hi; i = i + 1u) {
     let s = blocks[(p.first + i) * p.channels + ch];
     mn = min(mn, s.mn);
     mx = max(mx, s.mx);
-    ex = ex + s.exceed;
   }
-  envelope[o]  = vec2f(mn, mx);
-  exceedOut[o] = ex;
+  envelope[o] = vec2f(mn, mx);
 }

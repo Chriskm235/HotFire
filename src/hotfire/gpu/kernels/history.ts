@@ -160,11 +160,8 @@ export class HistoryStore {
     });
   }
 
-  /**
-   * Min/max envelope of blocks [first, first + count) in `columns` columns (same layout as
-   * decimate.wgsl), plus the redline exceedances in each column if `exceed` is given.
-   */
-  envelope(enc: GPUCommandEncoder, first: number, count: number, columns: number, out: GPUBuffer, exceed?: GPUBuffer): void {
+  /** Min/max envelope of blocks [first, first + count) in `columns` columns (same layout as decimate.wgsl). */
+  envelope(enc: GPUCommandEncoder, first: number, count: number, columns: number, out: GPUBuffer): void {
     if (columns < 1 || columns > MAX_BUCKETS) throw new Error(`columns must be 1..${MAX_BUCKETS}`);
     if (columns * count >= 2 ** 32) throw new Error('too many blocks for u32 column math');
     const pass = enc.beginComputePass({ label: 'history:decimateBlocks' });
@@ -175,18 +172,11 @@ export class HistoryStore {
         { binding: 0, resource: this.params({ first, count, outStride: columns }) },
         { binding: 3, resource: { buffer: this.blocks } },
         { binding: 6, resource: { buffer: out } },
-        { binding: 7, resource: { buffer: exceed ?? this.dummyExceed(columns) } },
       ],
     }));
     pass.dispatchWorkgroups(ceilDiv(columns, 64), this.channels);
     pass.end();
   }
 
-  private dummyBuf: GPUBuffer | null = null;
-  /** Exceedance output nobody reads (the main window's charts only need the envelope). */
-  private dummyExceed(columns: number): GPUBuffer {
-    const bytes = columns * this.channels * 4;
-    if (!this.dummyBuf || this.dummyBuf.size < bytes) this.dummyBuf = this.ctx.storage('history-exceed-unused', MAX_BUCKETS * this.channels * 4);
-    return this.dummyBuf;
-  }
+
 }

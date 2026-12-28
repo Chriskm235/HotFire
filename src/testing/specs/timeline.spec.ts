@@ -198,34 +198,34 @@ export const timelineSuite = suite('11 · Timeline: the whole run as block summa
   ),
 
   test(
-    'A single 50 µs spike anywhere in the run shows on the timeline overview, and only its column is marked as over the redline',
-    'The overview squeezes the whole run into one row of pixels. Min/max per block keep every extreme, so a one-sample event is never averaged away, even after the store has merged blocks.',
+    'A single 50 µs spike from long ago still shows in the strip chart and the redline count when the playhead goes back to it',
+    'Old windows are drawn from block min/max, which keep every extreme, so a one-sample event is never averaged away, even after the store has merged blocks.',
     async (t) => {
       const engine = new TelemetryEngine(t.gpu.ctx, { sampleRate: FS, capacity: 1 << 15, maxChunk: 2000, fftSize: 4096, historyBlocks: 64, historyChunk: 8 });
       const n = 40_000;
       const data = synth(n, 4).map((c, ch) => (ch === CH.PC ? c.map(() => 140) : c)); // Pc flat at 140 psia …
-      const at = 23_456;
+      const at = 3_000;
       data[CH.PC][at] = 175; // … except one sample at 175 psia, over the 160 psia redline
       ingestAll(t.gpu.ctx, engine, data);
-      const columns = 20;
-      const enc = t.gpu.device.createCommandEncoder();
-      engine.analyzeOverview(enc, columns);
-      t.gpu.ctx.submit(enc);
-      const env = new Float32Array(await t.gpu.ctx.read(engine.overviewEnvelope, NUM_CH * columns * 8));
-      const ex = new Uint32Array(await t.gpu.ctx.read(engine.overviewExceed, NUM_CH * columns * 4));
       const bs = engine.history.blockSize;
-      const blocks = engine.history.count;
-      const block = Math.floor(at / bs);
-      let col = 0;
-      while (Math.floor(((col + 1) * blocks) / columns) <= block) col++; // the column whose blocks include the spike (decimate rule)
-      t.note(`${blocks} blocks of ${bs} samples in ${columns} columns; the spike at sample ${at.toLocaleString('en-US')} is in block ${block}, column ${col}.`);
+      const end = 20 * bs;
+      const columns = 10;
+      const enc = t.gpu.device.createCommandEncoder();
+      engine.analyze(enc, end, 1000, columns, end); // window = blocks 0 – 19, drawn in 10 columns
+      t.gpu.ctx.submit(enc);
+      await engine.afterSubmit();
+      const r = engine.latest!;
+      const env = new Float32Array(await t.gpu.ctx.read(engine.envelope, NUM_CH * columns * 8));
+      const col = Math.floor((Math.floor(at / bs) * columns) / 20); // two blocks per column
+      t.note(`After two merges, blocks hold ${bs} samples. The spike at sample ${at.toLocaleString('en-US')} left the ring long ago (it now starts at ${engine.oldestInRing.toLocaleString('en-US')}); it is in block ${Math.floor(at / bs)}, column ${col}.`);
+      t.equal('window rebuilt from history blocks', String(r.view.fullRate), 'false');
       const pcMax = Array.from({ length: columns }, (_, b) => env[(CH.PC * columns + b) * 2 + 1]);
       t.equal('Pc max in the spike’s column', pcMax[col], 175);
       t.equal('Pc max in every other column', Math.max(...pcMax.filter((_, b) => b !== col)), 140);
-      t.equal('Pc exceedances in the spike’s column', ex[CH.PC * columns + col], 1);
-      t.equal('Pc exceedances in all other columns', Array.from(ex.subarray(CH.PC * columns, (CH.PC + 1) * columns)).reduce((a, v) => a + v, 0) - ex[CH.PC * columns + col], 0);
-      const every = Array.from({ length: columns }, (_, b) => data[CH.PC][Math.floor((b * n) / columns)]);
-      t.isTrue('for contrast: one sample per column would miss it', Math.max(...every) === 140, `max of every ${n / columns}th sample = ${Math.max(...every)}`);
+      t.equal('Pc redline exceedances in the window', r.window[CH.PC].exceedances, 1);
+      t.equal('Pc first exceedance (window index = sample index here)', r.window[CH.PC].firstExceedance, at);
+      const every = Array.from({ length: columns }, (_, b) => data[CH.PC][Math.floor((b * end) / columns)]);
+      t.isTrue('for contrast: one sample per column would miss it', Math.max(...every) === 140, `max of every ${end / columns}th sample = ${Math.max(...every)}`);
     },
   ),
 

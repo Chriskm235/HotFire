@@ -65,14 +65,6 @@ export interface Readout {
   view: ReadoutView;
 }
 
-/** The timeline's overview of the whole run: one column per screen pixel. */
-export interface OverviewInfo {
-  /** Samples covered (whole blocks). */
-  samples: number;
-  columns: number;
-  blockSize: number;
-}
-
 /** Readback layout, bytes. */
 const RB = {
   window: 0,
@@ -95,13 +87,6 @@ export class TelemetryEngine {
   readonly envelope: GPUBuffer;
   readonly fft: FftKernel;
   readonly history: HistoryStore;
-  /** Overview of the whole run: envelope and exceedances per column, and axis ranges (Final) for drawing. */
-  readonly overviewEnvelope: GPUBuffer;
-  readonly overviewExceed: GPUBuffer;
-  readonly overviewFinal: GPUBuffer;
-  private readonly overviewStats: GPUBuffer;
-  overview: OverviewInfo = { samples: 0, columns: 1, blockSize: 1 };
-
   /** Ring slot that receives the next sample. */
   head = 0;
   /** Valid samples in the ring (≤ capacity). */
@@ -162,10 +147,6 @@ export class TelemetryEngine {
     this.fft = new FftKernel(ctx, opts.fftSize, opts.sampleRate);
     this.history = new HistoryStore(ctx, NUM_CH, opts.historyBlocks ?? 1 << 12, this.limits, opts.historyChunk);
     this.history.reset(baseBlockSize(opts.sampleRate));
-    this.overviewEnvelope = ctx.storage('overview-envelope', NUM_CH * MAX_BUCKETS * 8);
-    this.overviewExceed = ctx.storage('overview-exceed', NUM_CH * MAX_BUCKETS * 4);
-    this.overviewStats = ctx.storage('overview-stats', NUM_CH * STATS_BYTES);
-    this.overviewFinal = ctx.storage('overview-final', NUM_CH * FINAL_BYTES);
 
     this.readback = ctx.device.createBuffer({
       label: 'readback',
@@ -205,7 +186,6 @@ export class TelemetryEngine {
     this.totalSamples = 0;
     this.latest = null;
     this.history.reset(baseBlockSize(this.sampleRate));
-    this.overview = { samples: 0, columns: 1, blockSize: this.history.blockSize };
   }
 
   /** Change the sample rate. Data at the old rate is discarded, because the ring's time axis assumes one rate. */
@@ -257,19 +237,6 @@ export class TelemetryEngine {
     const last = Math.min(Math.floor(end / bs), this.history.count);
     const n = Math.min(last, Math.max(1, Math.round(count / bs)));
     return { first: last - n, n };
-  }
-
-  /**
-   * Overview of the whole run for the timeline: min/max and redline exceedances per column
-   * for every channel, and the axis range of each channel over the run.
-   */
-  analyzeOverview(enc: GPUCommandEncoder, columns: number): void {
-    const cols = Math.max(1, Math.min(MAX_BUCKETS, Math.round(columns)));
-    const n = this.history.count;
-    this.history.envelope(enc, 0, n, cols, this.overviewEnvelope, this.overviewExceed);
-    this.history.windowStats(enc, this.stats, 0, n, this.overviewStats);
-    this.finalize.encode(enc, { stats: this.overviewStats, limits: this.limits, minHalfSpan: this.minHalfSpan, channels: NUM_CH, sampleRate: this.sampleRate, out: this.overviewFinal });
-    this.overview = { samples: this.history.summarized, columns: cols, blockSize: this.history.blockSize };
   }
 
   /**

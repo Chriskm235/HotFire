@@ -42,22 +42,21 @@
             <button type="button" role="tab" id="tab-telemetry" aria-controls="view-telemetry" aria-selected="true">Telemetry</button>
             <button type="button" role="tab" id="tab-schematic" aria-controls="view-schematic" aria-selected="false" tabindex="-1">Engine schematic</button>
           </div>
-          <h2 class="tl-title">Timeline <span class="muted">whole run</span></h2>
           <span class="tl-state" id="tl-state">● Live</span>
           <button type="button" id="tl-play" aria-pressed="false" title="Play from the playhead at real time (Space)">▶ Play</button>
           <span class="tl-time" id="tl-time" aria-live="polite">—</span>
           <span class="tl-res" id="tl-res"></span>
-          <span class="tl-legend" aria-hidden="true"><i class="lg-fire"></i>valve open <i class="lg-alarm"></i>redline exceeded <i class="lg-ring"></i>full-rate samples held · ← → scrub (Shift: 10 s)</span>
+          <div class="tl-scrub" title="The whole run. Click or drag to go back; ← → anywhere on the page (Shift: 10 s). The blue rail marks the part still held at full rate.">
+            <div class="tl-track" id="tl-track" role="slider" tabindex="0" aria-label="Timeline: playhead position in the run (arrow keys move it anywhere on the page)" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+              <div class="tl-notches" id="tl-notches" aria-hidden="true"></div>
+              <div class="tl-window" id="tl-window"></div>
+              <div class="tl-playhead" id="tl-playhead"></div>
+              <div class="tl-hover" id="tl-hover" hidden></div>
+            </div>
+            <div class="tl-rail" aria-hidden="true"><div class="tl-ring" id="tl-ring"></div></div>
+            <div class="tl-ruler" id="tl-ruler" aria-hidden="true"></div>
+          </div>
         </div>
-        <div class="tl-track" id="tl-track" role="slider" tabindex="0" aria-label="Playhead position in the run (arrow keys move it anywhere on the page)" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
-          <canvas id="tl-canvas" aria-hidden="true"></canvas>
-          <div class="tl-notches" id="tl-notches" aria-hidden="true"></div>
-          <div class="tl-window" id="tl-window"></div>
-          <div class="tl-playhead" id="tl-playhead"></div>
-          <div class="tl-hover" id="tl-hover" hidden></div>
-        </div>
-        <div class="tl-rail" aria-hidden="true"><div class="tl-ring" id="tl-ring"></div></div>
-        <div class="tl-ruler" id="tl-ruler" aria-hidden="true"></div>
       </section>
     </div>
 

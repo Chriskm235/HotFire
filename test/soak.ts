@@ -71,7 +71,6 @@ it(`soak: ${MINUTES} simulated minutes at ${FPS} frames/s`, async () => {
       // Like an operator: every third 30 s, look 60 s back on the timeline (rebuilt from history blocks).
       const reviewing = Math.floor(frame / (30 * FPS)) % 3 === 2;
       engine.analyze(enc, 10 * FS, 1000, 1024, reviewing ? Math.max(0, engine.totalSamples - 60 * FS) : undefined);
-      if (frame % (FPS / 4) === 0) engine.analyzeOverview(enc, 1500); // the timeline overview, 4 times a second
       ctx.submit(enc);
       await engine.afterSubmit();
       const c2 = performance.now();
