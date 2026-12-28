@@ -107,6 +107,7 @@ HotFire's **Engine schematic** tab is a live P&ID-style drawing of the stand: he
 - **What flows where.** Oxidiser, fuel, helium, electrical power, sensor signals, exhaust and mechanical load paths each have their own colour *and* line style (validated as a colour-blind-safe set). Dashes move at the measured flow rate, so a closed valve, a starved line or a leak flowing with the valve shut is visible at a glance.
 - **Inspector.** Click any part or sensor and an inspector opens at the side (a slide-in drawer on narrow screens). It shows GPU strip charts and live values for every sensor on that part with μ, σ, min, max and redline status, what it is connected to (clickable), how it affects the other readings ("injector pressure = Pc + 38 psi × (flow/nominal)²"), and which failure modes can start there.
 - **Alarms.** A part or sensor over a redline turns red, and a status line names it, e.g. *Combustion chamber · O/F*.
+- **Stand state.** If the source reports the stand's discretes ([`state` messages](docs/API.md#state-the-stands-discretes-optional)), a badge shows the firing-control state and how long it has held (*ARMED · for 4.2 s*). The helium isolation, tank pressurisation and vent valves, the GN₂ injector purge and the vacuum pumps are drawn on their lines, filled when open, and a vent or purge line flows while its valve is open. The inspectors list them too. The states are kept sample by sample for the whole run, so scrubbing the timeline back shows the stand as it was at the playhead. A source that sends no discretes sees the drawing without them.
 
 ![Engine schematic during a held burn, with the combustion chamber's inspector open](docs/schematic.png)
 
@@ -153,6 +154,8 @@ SAFE ─ARM→ ARMED ─FIRE→ COUNTDOWN ─T−0→ FIRING ─end→ POST-FIRE
 - **Redlines**: the limits HotFire marks on its charts, plus low Pc once the valve has been open 0.3 s (no light or starvation). Each has a persistence: 0.5 ms for Pc high, 100 ms for temperatures. Any one can be inhibited, except during a firing. The controller acts on the DAQ readings, so a failed sensor trips a redline as it would on a real stand. A burnt-out throat thermocouple aborts a healthy burn.
 - **Event log**: every command, refusal and abort, with its reason.
 
+The console reports its state and every valve to HotFire as `state` messages, each placed on the exact sample it applies from, so the engine schematic shows the stand armed, firing, purging or aborted. In the automatic sequence it reports *AUTO SEQUENCE*.
+
 The fault library works alongside the console. Inject a hard start from the other tab while an operator fires, and the controller aborts 6 ms after T−0. HotFire receives the console's state as stream status (`OPERATOR · FIRING`, `T+1.25 s`).
 
 ## Testing: built to be audited
@@ -165,7 +168,7 @@ The tests are written to be read by an engineer who does not write WebGPU. Each 
 
 Expected values are either worked out by hand in the test file or come from a deliberately simple **float64 CPU reference** ([`src/testing/reference.ts`](src/testing/reference.ts)). The tests call the **production shaders**, with no mocks, through a thin wrapper ([`src/testing/gpu-kit.ts`](src/testing/gpu-kit.ts)).
 
-101 tests and 534 checks in 12 suites ([`src/testing/specs/`](src/testing/specs)). Highlights:
+106 tests and 597 checks in 13 suites ([`src/testing/specs/`](src/testing/specs)). Highlights:
 
 - **Numerical stability.** On a 10⁶ offset with σ = 1 noise, the naive float32 formula `E[x²] − E[x]²` returns a variance of 255,852,544. The shader's shifted Welford/Chan reduction matches float64 to 8 significant digits. The test shows both numbers.
 - **Parallel edge cases.** Window lengths of 1, 255, 256, 257, 4095, 4096, 4097 and 8193 (the workgroup and chunk boundaries). Ring buffers that wrap. Empty windows. Each of 4 channels in one dispatch must see only its own data.
@@ -177,6 +180,7 @@ Expected values are either worked out by hand in the test file or come from a de
 - **Engine schematic.** All 16 raw channels are drawn on a part whose inspector lists them; every connection and failure-mode link points at something real; every set point, pressure drop and redline quoted in the explanations matches the shared operating point; line speed is exactly measured flow ÷ nominal, 0 for noise on a closed line, capped for a failed sensor.
 - **Ingest API.** The same numbers sent as CSV, TSV, JSON columns, records, rows, NDJSON, interleaved float32, planar uint16 and hand-built WAV files give the same samples. Every Game Master recording format reads back as the data it was made from. Channel names match however they are written; gaps hold the last value; bad stream fields are refused with a message naming them; replays are paced at their sample rate and an over-full live queue drops the oldest samples and counts them. On the GPU, engineering units pass through unchanged and counts are calibrated. A last test reads every source file and fails if HotFire and the Game Master import each other.
 - **Operator console.** ARM is refused, naming what is missing, until every permissive is met, and the plumbing locks once armed. The valve opens exactly countdown × 20,000 samples after FIRE (plus any HOLD) and stays open exactly the loaded number of samples. HotFire's GPU sees Pc, thrust and O/F within 1–2 % of nominal. A 5-pulse train is 5 × 1,000 open samples, 3,000 apart. The post-fire purge reads 35 psia in both manifolds and the stand returns to SAFE after 3 s. A hard start aborts 0.5 ms after Pc first passes 160 psia, about 6 ms after T−0. No light aborts after exactly 0.35 s. A burnt-out thermocouple aborts after 100 ms, and with its redline inhibited the burn runs to the end. A vented tank falls to 14.7 + 235·e⁻⁴ psia in 6 s and refills at 60 psi/s. Losing the DAQ mid-countdown recycles it.
+- **Stand discretes.** A state change pushed between two batches of samples comes out of HotFire's queue on exactly the sample it applies from, whether the frame loop drains it in chunks of 1, 7, 300 or 4,096 samples, and still lands right after an over-full live queue drops samples. Running the Game Master through HotFire's hub, ARMED starts on the sample after the command, FIRING on the first sample FV-CMD is open, and ABORT (with the purge) on the first sample it is shut after a hard start. Bad state fields are refused with a message naming them, partial valve updates keep the rest, and the console, the drawing and the shared valve list name the same seven valves.
 - **Timeline.** Each 256-sample block summary matches a float64 reference over its samples; scrubbing back within the ring gives exactly the numbers shown live; a window rebuilt from blocks after its samples have left the ring matches the full-rate result on all 19 channels through a hard start (worst mean difference about 10⁻⁷); after the store fills and merges twice, every 1,024-sample block still matches the reference; a single 50 µs spike that left the ring long ago still shows in the chart column it belongs to, and counts as one redline exceedance, when the playhead goes back to it.
 
 The same spec files run in three places:
@@ -253,7 +257,8 @@ tests.html                   GPU unit tests in the browser
 src/shared/                  the contract: the only code both tools import
   channels.ts                channel map, calibrations, redlines, engine constants
   operating-point.ts         the stand's nominal operating point and feed-system model
-  ingest-protocol.ts         ingest protocol v1: stream / samples / status / end, heartbeat
+  stand.ts                   the stand's discretes: firing-control states and valve tags
+  ingest-protocol.ts         ingest protocol v1: stream / samples / status / state / end, heartbeat
   theme.css                  shared look
 
 src/hotfire/                 the viewer: reads data, never makes it
@@ -268,12 +273,14 @@ src/hotfire/                 the viewer: reads data, never makes it
   schematic-model.ts         engine schematic: parts, connections, sensor positions, the SVG drawing
   schematic.ts               schematic tab and inspector (places GPU readouts on the drawing)
   failure-modes.ts           failure-mode names the inspector shows
+  stand-log.ts               the stand's discretes over the run, by sample, for the schematic's timeline
 
 src/gamemaster/              the simulator: makes data, never displays it
   main.ts                    Game Master page: tabs, fault console, test mode, recordings
   console-ui.ts              Operator console tab: firing control, plumbing, sequence, readings, redlines, log
   worker.ts                  Web Worker: runs the simulator and streams over the ingest protocol
   worker-link.ts             messages between the page and its worker
+  stream-chunks.ts           splits each block of samples at the stand's state changes
   recording.ts               recording writer (CSV, TSV, NDJSON, JSON, WAV)
   sim/hotfire.ts             DAQ simulator (valve lag, chug, load-cell ringing, water hammer, resonances)
   sim/faults.ts              fault library: parameters, timing, operator clues

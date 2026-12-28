@@ -7,6 +7,7 @@
  * file only places text and moves the flow animation.
  */
 import { CH, CHANNELS } from '../shared/channels';
+import { STAND_STATES, STAND_VALVE_BY_TAG, type StandSnapshot } from '../shared/stand';
 import type { Readout } from './gpu/engine';
 import type { ChartSpec } from './gpu/charts';
 import { NOMINAL } from '../shared/operating-point';
@@ -26,6 +27,16 @@ interface SensorCard {
   axisLo?: HTMLElement;
   /** Compact (table) rows only. */
   cells?: HTMLElement[];
+}
+
+/** The stand's discretes for one readout: at its last sample, i.e. now, or at the timeline playhead. */
+export interface StandView {
+  /** The source has reported discretes at some point in this run. */
+  reported: boolean;
+  /** State in force at the readout's last sample; null if none had been reported by then. */
+  state: StandSnapshot | null;
+  /** Seconds the firing-control state had held by then. */
+  forSeconds: number | null;
 }
 
 export interface SchematicOptions {
@@ -58,14 +69,26 @@ export class Schematic {
   private cards: SensorCard[] = [];
   private windowLabel: HTMLElement | null = null;
   private lastAlarmHtml: string | null = null;
+  private valveRows: Array<{ tag: string; cell: HTMLElement }> = [];
+  private standCell: HTMLElement | null = null;
+  private stand: StandView = { reported: false, state: null, forSeconds: null };
 
-  constructor(host: HTMLElement, legend: HTMLElement, private readonly panel: HTMLElement, private readonly alarmBar: HTMLElement, private readonly opts: SchematicOptions) {
+  constructor(
+    host: HTMLElement,
+    legend: HTMLElement,
+    private readonly panel: HTMLElement,
+    private readonly alarmBar: HTMLElement,
+    private readonly opts: SchematicOptions,
+    private readonly badge?: HTMLElement,
+  ) {
+    badge?.addEventListener('click', () => this.select('daq'));
     alarmBar.addEventListener('click', (e) => {
       const go = (e.target as HTMLElement).closest<HTMLElement>('[data-goto]');
       if (go) this.select(go.dataset.goto as ComponentId);
     });
     host.innerHTML = `<svg class="schem" viewBox="${SCHEMATIC_VIEWBOX}" role="group" aria-label="Engine and test-stand schematic. Select a part to inspect its sensors.">${schematicSvg()}</svg>`;
     this.svg = host.querySelector('svg')!;
+    this.svg.classList.add('no-stand');
     this.svg.querySelectorAll<SVGPathElement>('path.flow').forEach((el) => this.flows.push({ el, key: el.dataset.rate! }));
 
     legend.innerHTML = RESOURCES.map(
@@ -160,6 +183,16 @@ export class Schematic {
           .join('');
 
     const faults = c.faults.map((k) => FAILURE_MODES[k]);
+    const valves = c.valves ?? [];
+    const standHtml =
+      this.stand.reported && (valves.length || c.standState)
+        ? `<section>
+        <h3>Stand state <span class="muted">· reported by the source</span></h3>
+        <table class="stats insp-table insp-valves"><tbody>${
+          c.standState ? '<tr data-stand><td><b>Firing control</b></td><td class="v"></td></tr>' : ''
+        }${valves.map((tag) => `<tr data-valve="${tag}"><td><b>${tag}</b> <span class="muted">${STAND_VALVE_BY_TAG[tag].name}</span></td><td class="v"></td></tr>`).join('')}</tbody></table>
+      </section>`
+        : '';
     this.panel.innerHTML = `
       <header class="insp-head">
         <div><span class="kicker">Inspector</span><h2>${c.name}</h2></div>
@@ -171,6 +204,7 @@ export class Schematic {
         ${c.sensorNote ? `<p class="note">${c.sensorNote}</p>` : ''}
         <div class="insp-sensors">${sensorsHtml}</div>
       </section>
+      ${standHtml}
       <section>
         <h3>Connections</h3>
         <div class="links"><span class="dir">In</span><div>${chips(inputs)}</div><span class="dir">Out</span><div>${chips(outputs)}</div></div>
@@ -181,6 +215,8 @@ export class Schematic {
       </section>
       ${faults.length ? `<details class="insp-faults"><summary>Failures that start or show up here (${faults.length})</summary><ul class="bullets">${faults.map((f) => `<li><b>${f.name}.</b> ${f.summary}</li>`).join('')}</ul></details>` : ''}`;
     this.windowLabel = this.panel.querySelector('[data-window]');
+    this.valveRows = Array.from(this.panel.querySelectorAll<HTMLElement>('tr[data-valve]')).map((row) => ({ tag: row.dataset.valve!, cell: row.querySelector('.v')! }));
+    this.standCell = this.panel.querySelector('tr[data-stand] .v');
 
     if (c.compact) {
       this.panel.querySelectorAll<HTMLTableRowElement>('tr[data-ch]').forEach((row) => {
@@ -205,8 +241,12 @@ export class Schematic {
     this.opts.onLayout();
   }
 
-  /** New GPU readout (≈10 Hz): live values on the drawing, flow speeds, inspector numbers. */
-  update(r: Readout): void {
+  /** New GPU readout (≈10 Hz): live values on the drawing, flow speeds, inspector numbers, the stand's discretes. */
+  update(r: Readout, stand: StandView = { reported: false, state: null, forSeconds: null }): void {
+    const rebuild = stand.reported !== this.stand.reported;
+    this.stand = stand;
+    if (rebuild && this.selected) this.build(); // the inspector gains (or loses) its stand-state section
+    const open = (tag: string): boolean | null => (stand.state && tag in stand.state.valves ? stand.state.valves[tag] : null);
     const now = (ch: number) => r.now[ch].mean;
     // Flow speeds come from the sensors, so a fault that fools a sensor fools the drawing too, as it would on a real stand.
     const ox = flowFraction(now(CH.MDOT_OX), NOMINAL.ox_gps);
@@ -223,10 +263,15 @@ export class Schematic {
       power: NOMINAL_SPEED.power * 0.5,
       'valve-power': cmd ? NOMINAL_SPEED.power : 0,
       signal: NOMINAL_SPEED.signal,
+      // reported discretes: purge gas and venting tanks flow while their valve is open
+      n2: open('PG-401') ? NOMINAL_SPEED.n2 : 0,
+      'vent-ox': open('VV-202') ? NOMINAL_SPEED.he : 0,
+      'vent-fu': open('VV-302') ? NOMINAL_SPEED.he : 0,
     });
     for (const f of this.flows) f.el.classList.toggle('idle', !(this.rates[f.key] > 0));
 
     if (!this.visible) return;
+    this.drawStand(stand, r.view.live);
     for (const m of SENSOR_MARKS) {
       const d = CHANNELS[m.ch];
       const el = this.svg.getElementById(`sv-${m.ch}`) as SVGTextElement;
@@ -254,6 +299,9 @@ export class Schematic {
     (this.svg.getElementById('nozzle-glow') as SVGElement).style.opacity = String(0.85 * clamp((now(CH.T_THROAT) - 100) / 1000, 0, 1));
     (this.svg.getElementById('plume') as SVGElement).style.opacity = String(clamp(now(CH.PC) / NOMINAL.pc_psia, 0, 1));
 
+    for (const row of this.valveRows) row.cell.textContent = this.valveText(row.tag, open(row.tag));
+    if (this.standCell) this.standCell.textContent = stand.state?.stand ? STAND_STATES[stand.state.stand].label : 'not reported';
+
     if (!this.cards.length) return;
     if (this.windowLabel) this.windowLabel.textContent = r.view.live ? `· now = last 50 ms · stats over ${r.window[0].windowSeconds.toFixed(1)} s` : `· at the timeline playhead: now = the 50 ms before it · stats over ${r.window[0].windowSeconds.toFixed(1)} s`;
     for (const card of this.cards) {
@@ -280,6 +328,36 @@ export class Schematic {
       card.axisLo!.textContent = nf(w.axisLo, d.decimals);
       card.stats.innerHTML = `μ ${nf(w.mean, d.decimals)} · σ ${nf(w.std, d.decimals + 1)} · min ${nf(w.min, d.decimals)} · max ${nf(w.max, d.decimals)}${red ? ` · redline ${red}` : ''} · ${status}`;
     }
+  }
+
+  private valveText(tag: string, open: boolean | null): string {
+    const v = STAND_VALVE_BY_TAG[tag];
+    return open === null ? 'not reported' : open ? v.on : v.off;
+  }
+
+  /** The stand-state badge and the valve symbols. Hidden entirely for a source that has never reported discretes. */
+  private drawStand(stand: StandView, live: boolean): void {
+    this.svg.classList.toggle('no-stand', !stand.reported);
+    this.svg.querySelectorAll<SVGGElement>('g.svalve').forEach((g) => {
+      const tag = g.dataset.valve!;
+      const open = stand.state && tag in stand.state.valves ? stand.state.valves[tag] : null;
+      g.classList.toggle('open', open === true);
+      g.classList.toggle('unknown', open === null);
+      g.querySelector('title')!.textContent = `${tag} ${STAND_VALVE_BY_TAG[tag].name}: ${this.valveText(tag, open)}`;
+      const st = g.querySelector('.v-state');
+      if (st) st.textContent = this.valveText(tag, open);
+    });
+    const b = this.badge;
+    if (!b) return;
+    b.hidden = !stand.reported;
+    if (!stand.reported) return;
+    const name = stand.state?.stand ?? null;
+    const def = name ? STAND_STATES[name] : null;
+    b.dataset.state = name ?? 'none';
+    const held = stand.forSeconds === null ? '' : ` · for ${stand.forSeconds < 60 ? stand.forSeconds.toFixed(1) + ' s' : Math.floor(stand.forSeconds / 60) + ' min ' + Math.floor(stand.forSeconds % 60) + ' s'}`;
+    const when = live ? '' : ' · at the playhead';
+    b.innerHTML = `<span class="sb-icon" aria-hidden="true">${def ? def.icon : '○'}</span><span class="sb-label">${def ? def.label : 'Not reported'}</span><span class="sb-detail">${def ? held + when : when || ' · the source has not reported a firing-control state'}</span>`;
+    b.title = def ? `${def.meaning} Click for the DAQ and sequencer inspector.` : 'No firing-control state at this point in the run.';
   }
 
   /** Every frame while visible: move the flow dashes. */

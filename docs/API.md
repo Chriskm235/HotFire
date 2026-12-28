@@ -4,7 +4,7 @@ HotFire only displays data. Anything can feed it: a DAQ gateway, a replay tool, 
 
 - [Channels](#channels)
 - [Ways in](#ways-in): WebSocket, `postMessage`, `BroadcastChannel`, `window.HotFire`, file or URL
-- [The protocol](#the-protocol): `stream`, `samples`, `status`, `end`
+- [The protocol](#the-protocol): `stream`, `samples`, `status`, `state`, `end`
 - [Formats](#formats): CSV / TSV, JSON, NDJSON, binary arrays, WAV
 - [Rules](#rules): missing values, sample rate, several sources, limits
 - [Examples](#examples)
@@ -131,6 +131,33 @@ Send blocks of 10–50 ms. One message per sample works, but costs more.
 
 Shown in the viewer's status pill, e.g. **Stand 3 DAQ · MAIN STAGE** `T+3.21 s`.
 
+### `state`: the stand's discretes (optional)
+
+```json
+{ "hotfire": 1, "type": "state", "stream": "stand3-…", "stand": "armed", "valves": { "HV-101": true, "PV-201": true, "VV-202": false } }
+```
+
+The firing-control state and the valve and pump commands, as a stand's DAQ records them beside its analog channels. HotFire keeps them for the whole run, sample by sample. The **Engine schematic** shows them: a state badge, and each valve drawn filled when open. When you scrub the timeline back, it shows them as they were at the playhead.
+
+- **`stand`**: one of `safe`, `armed`, `countdown`, `firing`, `postfire` (post-fire purge), `abort`, or `auto` (an automatic sequence is running the stand, with no operator arm state). `null` means the source has no firing-control state.
+- **`valves`**: `true` for open (pumps: on), `false` for closed, by tag. Unknown tags are ignored.
+
+| Tag | Item |
+|---|---|
+| `HV-101` | Helium isolation |
+| `PV-201` / `PV-301` | Ox / fuel tank pressurisation |
+| `VV-202` / `VV-302` | Ox / fuel tank vent |
+| `PG-401` | GN₂ injector purge |
+| `VP-501` | Cell vacuum pumps |
+
+The main propellant valve is not here: its command is the analog channel `FV-CMD`, recorded at the full sample rate.
+
+**Timing.** A `state` message applies from the **next sample** the source sends. To place a change exactly, send it between the `samples` message that ends before the change and the one that starts at it. HotFire keeps that position, however it batches the samples afterwards.
+
+**Partial updates.** Each field sent replaces what the viewer knew; a field left out keeps its last value. `valves` may name only the valves that changed.
+
+**Optional.** A source that never sends `state` sees the schematic without the badge or the stand valves. A viewer that starts showing a stream mid-run uses the state the stream last reported, from its first sample shown, so re-send the full state when you re-announce a stream.
+
 ### `end`: the stream is finished (optional)
 
 ```json
@@ -213,6 +240,7 @@ setInterval(() => {
   const PC = Array.from({ length: 50 }, () => 125 + 5 * Math.sin(k++ / 100));
   s.push({ columns: { PC, 'FM-OX': PC.map(() => 94), 'FM-FU': PC.map(() => 57) } });
 }, 50);
+s.state({ stand: 'safe', valves: { 'HV-101': true } }); // from the next sample pushed
 // later: s.end()
 HotFire.status(); // { source, sampleRate, health, received, dropped, missing, lastError }
 ```

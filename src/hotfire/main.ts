@@ -13,6 +13,7 @@ import { createApi } from './ingest/api';
 import type { StreamDefaults } from './ingest/adapter';
 import { DTYPES, type DType } from '../shared/ingest-protocol';
 import { Schematic } from './schematic';
+import { StandLog } from './stand-log';
 import { COMPONENT_BY_ID, type ComponentId } from './schematic-model';
 import { nf, hexToRgb } from './format';
 
@@ -125,7 +126,7 @@ async function start() {
       renderer.prune(); // free the GPU contexts of the inspector charts it just replaced
       resize();
     },
-  });
+  }, $('schem-stand'));
 
   // Keep canvas backing stores at device-pixel resolution.
   const resize = () => {
@@ -341,6 +342,8 @@ async function start() {
   const ingestedAt: Array<[number, number]> = [];
   // Everything arrives through the hub; HotFire does not know or care what produced it.
   const hub = new SourceHub();
+  /** The stand's discretes (arm state, valves) over the run, by sample, for the schematic and its timeline. */
+  const standLog = new StandLog();
   const viewerId = Math.random().toString(36).slice(2);
   listenLocal(hub, { viewerId, paused: () => paused });
   let socket: WebSocketSource | null = null;
@@ -354,6 +357,7 @@ async function start() {
   // A new stream may have a different sample rate; the ring's time axis assumes one rate, so start fresh.
   hub.on((e) => {
     if (e.type === 'active') {
+      standLog.clear();
       engine.setSampleRate(e.stream?.meta.sampleRate ?? DEFAULT_RATE);
       ingestedAt.length = 0;
       setFollow(true);
@@ -535,6 +539,8 @@ async function start() {
       while (n > 0) {
         const got = hub.queue.take(n, staging);
         if (got.count === 0) break;
+        // the stand's state changes travel with the samples, so each lands on the sample it applies from
+        for (const m of got.marks) standLog.record(engine.totalSamples + m.offset, m.state);
         engine.ingest(enc, staging.subarray(0, NUM_RAW * got.count), got.count, got.units);
         ingestedAt.push([now, got.count]);
         n -= got.count;
@@ -696,7 +702,10 @@ async function start() {
     });
     $('redline-window').textContent = v.live ? `· last ${windowS.toFixed(1)} s` : `· ${windowS.toFixed(1)} s to T+ ${clock(endT)}`;
     $('redlines').innerHTML = alarms.length ? alarms.join('') : '<li class="ok"><span class="icon" aria-hidden="true">✓</span>No exceedances in window</li>';
-    schem.update(r);
+    // the stand's discretes at the last sample of the readout: the playhead when reviewing
+    const at = r.view.end - 1;
+    const since = standLog.standSince(at);
+    schem.update(r, { reported: standLog.reported, state: standLog.stateAt(at), forSeconds: since === null ? null : (r.view.end - since) / engine.sampleRate });
   }
 
   /** No source: blank every readout rather than show zeros that look like measurements. */

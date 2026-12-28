@@ -1,8 +1,8 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-28T18:01:48.014Z
-- Result: **101 / 101 tests passed** (534 individual checks)
+- Date: 2026-12-28T19:00:37.351Z
+- Result: **106 / 106 tests passed** (597 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
 
@@ -1054,10 +1054,10 @@ _HotFire must work with any data source, and the Game Master must be replaceable
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| files found | true | 34 | — | PASS |
+| files found | true | 37 | — | PASS |
 | imports that cross between HotFire and the Game Master (shared may import only shared) | none | none | exact | PASS |
 
-> Read 34 files (22 HotFire, 9 Game Master, 3 shared) and 102 relative imports.
+> Read 37 files (23 HotFire, 10 Game Master, 4 shared) and 115 relative imports.
 
 ## 11 · Timeline: the whole run as block summaries, and scrubbing back through it
 
@@ -1310,3 +1310,105 @@ _A 2 s hold during a 3 s countdown moves T−0 2 s later. If the DAQ stops recor
 | state 4 s after ABORT | abort | abort | exact | PASS |
 | ARM refused while in ABORT | abort | abort | exact | PASS |
 | state after RESET | safe | safe | exact | PASS |
+
+## 13 · Stand discretes: arm state and valves, sample by sample
+
+Subject: `src/hotfire/ingest/sample-queue.ts · hub.ts · stand-log.ts · src/gamemaster/stream-chunks.ts`
+
+### ✅ A state change leaves the queue with the sample it applies from, whatever the batch sizes
+
+_Sources batch samples however they like and the frame loop takes them in other sizes. Pushing 1,000 samples, ARMED, 500 samples, FIRING, 2,000 samples, then draining in chunks of 300 must put ARMED on sample 1,000 and FIRING on sample 1,500._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| chunks of 300: state at sample 999 | safe | safe | exact | PASS |
+| chunks of 300: state at sample 1,000 | armed | armed | exact | PASS |
+| chunks of 300: state at sample 1,499 | armed | armed | exact | PASS |
+| chunks of 300: state at sample 1,500 | firing | firing | exact | PASS |
+| chunks of 300: FIRING began at | 1,500 | 1,500 | exact | PASS |
+| chunks of 1: state at sample 999 | safe | safe | exact | PASS |
+| chunks of 1: state at sample 1,000 | armed | armed | exact | PASS |
+| chunks of 1: state at sample 1,499 | armed | armed | exact | PASS |
+| chunks of 1: state at sample 1,500 | firing | firing | exact | PASS |
+| chunks of 1: FIRING began at | 1,500 | 1,500 | exact | PASS |
+| chunks of 7: state at sample 999 | safe | safe | exact | PASS |
+| chunks of 7: state at sample 1,000 | armed | armed | exact | PASS |
+| chunks of 7: state at sample 1,499 | armed | armed | exact | PASS |
+| chunks of 7: state at sample 1,500 | firing | firing | exact | PASS |
+| chunks of 7: FIRING began at | 1,500 | 1,500 | exact | PASS |
+| chunks of 4096: state at sample 999 | safe | safe | exact | PASS |
+| chunks of 4096: state at sample 1,000 | armed | armed | exact | PASS |
+| chunks of 4096: state at sample 1,499 | armed | armed | exact | PASS |
+| chunks of 4096: state at sample 1,500 | firing | firing | exact | PASS |
+| chunks of 4096: FIRING began at | 1,500 | 1,500 | exact | PASS |
+| samples dropped by the full queue | 600 | 600 | exact | PASS |
+| after the drop, ARMED lands on the 200th sample taken (after the 200 kept from before it) | 200 | 200 | exact | PASS |
+
+### ✅ The hub checks state messages, merges partial valve updates, and applies a stream’s state from its first sample shown
+
+_A bad state field is refused with a message naming it. A message naming one valve keeps the others. A stream that reported its state before it was shown starts with that state on sample 0._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| unknown stand state is refused, naming the field | true | state.stand must be one of safe, armed, countdown, firing, postfire, abort, auto or null, got "launch" | — | PASS |
+| non-boolean valve is refused, naming the valve | true | state.valves["HV-101"] must be true or false, got "open" | — | PASS |
+| stand kept from the first message | safe | safe | exact | PASS |
+| HV-101 kept from the first message | true | true | exact | PASS |
+| VV-202 updated by the second | true | true | exact | PASS |
+| unknown tag XV-999 ignored | false | false | exact | PASS |
+| re-shown stream: state on sample 0 | safe | safe | exact | PASS |
+| re-shown stream: VV-202 on sample 0 | true | true | exact | PASS |
+| a source that never sends state: nothing reported | null | null | exact | PASS |
+
+### ✅ The state log answers "what was the state at this sample" for the timeline
+
+_Changes are kept in sample order; a query before the first one is unknown; several changes before the same sample keep the last; a full log forgets its oldest changes and says so._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| nothing reported yet | false | false | exact | PASS |
+| state at sample 100 (the later of two changes there) | countdown | countdown | exact | PASS |
+| COUNTDOWN began at (valve changes do not restart it) | 100 | 100 | exact | PASS |
+| PG-401 at sample 199 | undefined | undefined | exact | PASS |
+| PG-401 at sample 200 | true | true | exact | PASS |
+| a full log (3 changes) forgets the oldest | 1 | 1 | exact | PASS |
+| state before the first kept change is unknown | null | null | exact | PASS |
+| still marked as reported | true | true | exact | PASS |
+
+### ✅ Game Master → hub: ARMED lands on the command’s sample, FIRING on the first open sample, ABORT on the first shut one
+
+_The simulator runs a console firing with a hard start, its worker’s splitting turns every 20 ms block into messages, and they go through HotFire’s hub and queue into the state log. The state must change on exactly the samples where FV-CMD changes._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| automatic sequence before the console takes control | auto | auto | exact | PASS |
+| state is ABORT after the hard start | abort | abort | exact | PASS |
+| ARMED applies from the first sample after the command | 190,000 | 190,000 | exact | PASS |
+| … and sample armAt−1 is still SAFE | safe | safe | exact | PASS |
+| FIRING begins on the first open FV-CMD sample | 250,000 | 250,000 | exact | PASS |
+| state on that sample | firing | firing | exact | PASS |
+| state on the last open sample | firing | firing | exact | PASS |
+| ABORT begins on the first shut FV-CMD sample | 250,131 | 250,131 | exact | PASS |
+| PG-401 (purge) open from the abort | true | true | exact | PASS |
+| PG-401 closed on the sample before | false | false | exact | PASS |
+| countdown length, FIRE to the first open sample (3 s) | 60,000 | 60,000 | exact | PASS |
+
+### ✅ The drawing, the Game Master and the protocol use the same valve tags
+
+_The Game Master’s console, HotFire’s schematic and the shared valve list must agree, or a reported valve would never be drawn. Every shared valve is drawn exactly once and listed by a part’s inspector._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| Game Master console valves = the shared list | HV-101, PG-401, PV-201, PV-301, VP-501, VV-202, VV-302 | HV-101, PG-401, PV-201, PV-301, VP-501, VV-202, VV-302 | exact | PASS |
+| HV-101 drawn once | 1 | 1 | exact | PASS |
+| PG-401 drawn once | 1 | 1 | exact | PASS |
+| PV-201 drawn once | 1 | 1 | exact | PASS |
+| PV-301 drawn once | 1 | 1 | exact | PASS |
+| VP-501 drawn once | 1 | 1 | exact | PASS |
+| VV-202 drawn once | 1 | 1 | exact | PASS |
+| VV-302 drawn once | 1 | 1 | exact | PASS |
+| valve marks naming unknown tags | none | none | exact | PASS |
+| shared valves no part lists | none | none | exact | PASS |
+| parts listing a valve that does not exist | none | none | exact | PASS |
+| the DAQ and sequencer part shows the firing-control state | true | daq | — | PASS |
+| new stand drawing is hidden for sources without discretes (class stand-only) | true | PG-401 markup | — | PASS |

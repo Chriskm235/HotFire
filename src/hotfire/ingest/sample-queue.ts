@@ -5,9 +5,20 @@
  * a WebSocket frame, a whole file); the frame loop takes what it needs each frame.
  * Blocks are channel-major: `count` values of channel 0, then channel 1, … for
  * all 16 measured channels.
+ *
+ * The queue also carries the stand's state changes (`mark`) at the sample they
+ * apply from, so they leave the queue together with that sample and land on the
+ * right sample in the viewer's history, however the samples are batched.
  */
 import { NUM_RAW } from '../../shared/channels';
 import type { Units } from '../../shared/ingest-protocol';
+import type { StandSnapshot } from '../../shared/stand';
+
+/** A state change, `offset` samples into what one `take` returned. */
+export interface TakenMark {
+  offset: number;
+  state: StandSnapshot;
+}
 
 export interface SampleBlock {
   data: Float32Array;
@@ -21,6 +32,9 @@ export class SampleQueue {
   queued = 0;
   /** Samples dropped because the queue was over `limit`. */
   dropped = 0;
+  /** Samples ever pushed; a mark at position p applies from the p-th sample pushed. */
+  private pushed = 0;
+  private marks: Array<{ at: number; state: StandSnapshot }> = [];
 
   /** `limit`: most samples to hold; older ones are dropped first. Infinity keeps everything (file replay). */
   constructor(public limit = Infinity) {}
@@ -29,6 +43,7 @@ export class SampleQueue {
     if (block.count <= 0) return;
     this.blocks.push({ ...block, used: 0 });
     this.queued += block.count;
+    this.pushed += block.count;
     while (this.queued > this.limit && this.blocks.length) {
       const b = this.blocks[0];
       const drop = Math.min(b.count - b.used, this.queued - this.limit);
@@ -37,6 +52,11 @@ export class SampleQueue {
       this.dropped += drop;
       if (b.used === b.count) this.blocks.shift();
     }
+  }
+
+  /** The stand's state from the next sample pushed on. */
+  mark(state: StandSnapshot): void {
+    this.marks.push({ at: this.pushed, state });
   }
 
   /** Units of the next sample, or null if empty. */
@@ -48,8 +68,9 @@ export class SampleQueue {
    * Copy up to `max` samples into `out` (channel-major, stride = the count returned), all in the
    * same units, and remove them from the queue. Returns how many samples per channel were copied.
    */
-  take(max: number, out: Float32Array): { count: number; units: Units } {
+  take(max: number, out: Float32Array): { count: number; units: Units; marks: TakenMark[] } {
     const units = this.nextUnits ?? 'eu';
+    const head = this.pushed - this.queued; // position of the next sample to leave
     let n = 0;
     const want = Math.min(max, this.queued, Math.floor(out.length / NUM_RAW));
     // First pass: how many samples, so the output stride is known.
@@ -69,11 +90,18 @@ export class SampleQueue {
       if (b.used === b.count) this.blocks.shift();
     }
     this.queued -= n;
-    return { count: n, units };
+    // marks for samples that have now left (or were dropped: those apply from the first sample taken)
+    const marks: TakenMark[] = [];
+    while (n > 0 && this.marks.length && this.marks[0].at < head + n) {
+      const m = this.marks.shift()!;
+      marks.push({ offset: Math.max(0, m.at - head), state: m.state });
+    }
+    return { count: n, units, marks };
   }
 
   clear(): void {
     this.blocks = [];
     this.queued = 0;
+    this.marks = [];
   }
 }

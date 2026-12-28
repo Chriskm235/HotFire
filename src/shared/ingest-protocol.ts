@@ -8,7 +8,8 @@
  *   1. one `stream` message: who it is, the sample rate, the units, and which
  *      channel each column of its data is;
  *   2. any number of `samples` messages;
- *   3. optionally `status` messages (a line of text the viewer shows), and `end`.
+ *   3. optionally `status` messages (a line of text the viewer shows), `state`
+ *      messages (the stand's discretes: firing-control state and valves), and `end`.
  *
  * The same messages travel over every transport HotFire listens on:
  * a same-origin BroadcastChannel, window.postMessage, a WebSocket, or the
@@ -18,6 +19,7 @@
  *
  * Messages are plain objects, so they survive structured cloning and JSON.
  */
+import type { StandStateName } from './stand';
 
 export const PROTOCOL_VERSION = 1;
 
@@ -99,6 +101,27 @@ export interface StatusMessage {
   detail?: string;
 }
 
+/**
+ * The stand's discretes (src/shared/stand.ts): its firing-control state and which
+ * valves are open. Optional; send one whenever something changes. Each field sent
+ * replaces what the viewer knew; fields left out keep their last value, and
+ * `valves` may name only the valves that changed.
+ *
+ * A state message takes effect at the next sample the source sends, so send it
+ * between the `samples` message that ends before the change and the one that
+ * starts at it. HotFire keeps the history, so its timeline shows the state at
+ * any moment of the run.
+ */
+export interface StateMessage {
+  hotfire: 1;
+  type: 'state';
+  stream: string;
+  /** Firing-control state; null if the source has none. */
+  stand?: StandStateName | null;
+  /** Open (true) or closed (false), by tag, e.g. { "HV-101": true, "VV-202": false }. Unknown tags are ignored. */
+  valves?: Record<string, boolean>;
+}
+
 export interface EndMessage {
   hotfire: 1;
   type: 'end';
@@ -106,7 +129,7 @@ export interface EndMessage {
   reason?: string;
 }
 
-export type SourceMessage = StreamMessage | SamplesMessage | StatusMessage | EndMessage;
+export type SourceMessage = StreamMessage | SamplesMessage | StatusMessage | StateMessage | EndMessage;
 
 /** What a viewer broadcasts so sources know someone is listening (and can re-announce their stream). */
 export interface ViewerMessage {

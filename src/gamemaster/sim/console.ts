@@ -23,17 +23,13 @@
  */
 import { CH, CHANNELS, ENGINE, NUM_RAW } from '../../shared/channels';
 import { FEED_MODEL, NOMINAL } from '../../shared/operating-point';
+import { STAND_STATES, STAND_VALVE_BY_TAG, type StandSnapshot, type StandStateName } from '../../shared/stand';
 
-export type StandState = 'safe' | 'armed' | 'countdown' | 'firing' | 'postfire' | 'abort';
+/** The controller's states: the stand's firing-control states (src/shared/stand.ts) except 'auto'. */
+export type StandState = Exclude<StandStateName, 'auto'>;
 
-export const STATE_LABEL: Record<StandState, string> = {
-  safe: 'SAFE',
-  armed: 'ARMED',
-  countdown: 'COUNTDOWN',
-  firing: 'FIRING',
-  postfire: 'POST-FIRE PURGE',
-  abort: 'ABORT',
-};
+export const STATE_LABEL = Object.fromEntries(Object.entries(STAND_STATES).map(([k, v]) => [k, v.label])) as Record<StandState, string>;
+const STATE_INDEX: Record<StandStateName, number> = { safe: 0, armed: 1, countdown: 2, firing: 3, postfire: 4, abort: 5, auto: 6 };
 
 /** The stand's remotely operated valves and the vacuum pumps. The main valve is not here: only the sequencer opens it. */
 export type ValveId = 'he-iso' | 'press-ox' | 'press-fu' | 'vent-ox' | 'vent-fu' | 'purge' | 'vac-pumps';
@@ -47,15 +43,20 @@ export interface ValveDef {
   off: string;
 }
 
-export const VALVES: ValveDef[] = [
-  { id: 'he-iso', tag: 'HV-101', name: 'Helium isolation', on: 'OPEN', off: 'CLOSED' },
-  { id: 'press-ox', tag: 'PV-201', name: 'Ox tank pressurisation', on: 'OPEN', off: 'CLOSED' },
-  { id: 'vent-ox', tag: 'VV-202', name: 'Ox tank vent', on: 'OPEN', off: 'CLOSED' },
-  { id: 'press-fu', tag: 'PV-301', name: 'Fuel tank pressurisation', on: 'OPEN', off: 'CLOSED' },
-  { id: 'vent-fu', tag: 'VV-302', name: 'Fuel tank vent', on: 'OPEN', off: 'CLOSED' },
-  { id: 'purge', tag: 'PG-401', name: 'GN₂ injector purge', on: 'OPEN', off: 'CLOSED' },
-  { id: 'vac-pumps', tag: 'VP-501', name: 'Cell vacuum pumps', on: 'ON', off: 'OFF' },
-];
+/** Tags, names and on/off words come from the stand's shared valve list, which HotFire draws. */
+const TAG_OF: Record<ValveId, string> = {
+  'he-iso': 'HV-101',
+  'press-ox': 'PV-201',
+  'vent-ox': 'VV-202',
+  'press-fu': 'PV-301',
+  'vent-fu': 'VV-302',
+  purge: 'PG-401',
+  'vac-pumps': 'VP-501',
+};
+export const VALVES: ValveDef[] = (Object.keys(TAG_OF) as ValveId[]).map((id) => ({ id, ...STAND_VALVE_BY_TAG[TAG_OF[id]] }));
+
+/** The plumbing the automatic sequence runs with (its physics assumes exactly this). */
+const AUTO_PLUMBING: Record<ValveId, boolean> = { 'he-iso': true, 'press-ox': true, 'press-fu': true, 'vent-ox': false, 'vent-fu': false, purge: false, 'vac-pumps': true };
 
 export type Profile = 'steady' | 'pulse';
 
@@ -273,7 +274,10 @@ export class StandConsole {
   areaClear = false;
   /** Set by the worker: a HotFire viewer is showing (and so recording) the stream. */
   daqLinked = true;
-  readonly valves: Record<ValveId, boolean> = { 'he-iso': true, 'press-ox': true, 'press-fu': true, 'vent-ox': false, 'vent-fu': false, purge: false, 'vac-pumps': true };
+  readonly valves: Record<ValveId, boolean> = { ...AUTO_PLUMBING };
+  /** Discretes changes not yet collected by the worker, with the simulation time they apply from. */
+  private changes: Array<{ t: number; state: StandSnapshot }> = [];
+  private lastKey = -1;
   purgeAuto = false;
   setpoint: [number, number] = [FEED_MODEL.tankSet[0], FEED_MODEL.tankSet[1]];
   seq: FireSequence = { ...DEFAULT_SEQUENCE };
@@ -321,13 +325,46 @@ export class StandConsole {
     this.trippedId = null;
     this.enter('safe');
     this.event('info', 'Operator took control of the stand. State SAFE.');
+    this.noteChange(t);
   }
 
+  /** The automatic sequence runs the stand with its standard plumbing, so the console's valves and setpoints go back to it. */
   releaseControl(t: number): void {
     if (!this.inControl) return;
     this.t = t;
     this.inControl = false;
+    Object.assign(this.valves, AUTO_PLUMBING);
+    this.purgeAuto = false;
+    this.setpoint = [FEED_MODEL.tankSet[0], FEED_MODEL.tankSet[1]];
     this.event('info', 'Control returned to the automatic sequence.');
+    this.noteChange(t);
+  }
+
+  // ── discretes, as the stand's DAQ records them ────────────────────────────
+
+  /** Firing-control state and valve positions now (purge counts as open while the controller purges). */
+  discretes(): StandSnapshot {
+    const valves: Record<string, boolean> = {};
+    for (const id of Object.keys(TAG_OF) as ValveId[]) valves[TAG_OF[id]] = id === 'purge' ? this.purgeOpen : this.valves[id];
+    return { stand: this.inControl ? this.state : 'auto', valves };
+  }
+
+  /** Record a change in the discretes, effective from simulation time t. Cheap enough to call every sample. */
+  private noteChange(t: number): void {
+    let key = STATE_INDEX[this.inControl ? this.state : 'auto'];
+    let bit = 8;
+    for (const id of Object.keys(TAG_OF) as ValveId[]) {
+      if (id === 'purge' ? this.purgeOpen : this.valves[id]) key |= bit;
+      bit <<= 1;
+    }
+    if (key === this.lastKey) return;
+    this.lastKey = key;
+    this.changes.push({ t, state: this.discretes() });
+  }
+
+  /** Changes since the last call, oldest first. */
+  takeChanges(): Array<{ t: number; state: StandSnapshot }> {
+    return this.changes.splice(0);
   }
 
   /** Effective valve states for the physics. */
@@ -430,6 +467,7 @@ export class StandConsole {
         }
         break;
     }
+    this.noteChange(t + this.dt); // a change decided at this sample takes effect at the next
   }
 
   private checkRedlines(t: number): void {
@@ -483,6 +521,11 @@ export class StandConsole {
   command(c: ConsoleCommand, t: number): void {
     this.t = t;
     if (!this.inControl) return;
+    this.apply(c);
+    this.noteChange(t);
+  }
+
+  private apply(c: ConsoleCommand): void {
     const locked = this.state !== 'safe' && this.state !== 'abort';
     const refuse = (why: string) => this.event('warn', `Refused: ${why}`);
     switch (c.cmd) {

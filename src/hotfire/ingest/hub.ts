@@ -18,9 +18,11 @@ import {
   type Layout,
   type Pacing,
   type SourceMessage,
+  type StateMessage,
   type StreamMessage,
   type Units,
 } from '../../shared/ingest-protocol';
+import { STAND_STATE_NAMES, STAND_VALVE_BY_TAG, sameSnapshot, type StandSnapshot } from '../../shared/stand';
 import { DEFAULT_COLUMNS, planColumns, type ColumnPlan } from './channel-map';
 import { binaryTable, columnsTable, DecodeError, rateFromTime, recordsTable, rowsTable, type Table } from './decoders';
 import { SampleQueue } from './sample-queue';
@@ -52,6 +54,8 @@ export interface StreamState {
   startedAt: number;
   lastDataAt: number;
   status: { text: string; detail: string } | null;
+  /** The stand's discretes as last reported, or null if the source never sent a `state` message. */
+  stand: StandSnapshot | null;
   ended: string | null;
   /** Per channel, last value received (held while a channel is absent or a value is not a number). */
   last: Float64Array;
@@ -105,6 +109,11 @@ export class SourceHub {
           if (s) s.status = { text: String(msg.text ?? ''), detail: String(msg.detail ?? '') };
           return;
         }
+        case 'state': {
+          const s = this.streams.get(msg.stream);
+          if (!s) throw new DecodeError(`state for unknown stream "${msg.stream}"; send a "stream" message first`);
+          return this.state(s, msg);
+        }
         case 'end': {
           const s = this.streams.get(msg.stream);
           if (s) s.ended = msg.reason ?? 'ended';
@@ -134,6 +143,7 @@ export class SourceHub {
       startedAt: this.now(),
       lastDataAt: -Infinity,
       status: null,
+      stand: null,
       ended: null,
       last: new Float64Array(NUM_RAW),
     };
@@ -148,7 +158,30 @@ export class SourceHub {
     this.active = state;
     this.queue = new SampleQueue(state?.meta.pacing === 'replay' ? Infinity : LIVE_QUEUE_LIMIT);
     this.carry = 0;
+    // the stream's discretes as they are now hold from its first sample shown
+    if (state?.stand) this.queue.mark(state.stand);
     this.emit({ type: 'active', stream: state });
+  }
+
+  /** A `state` message: check it, merge it into what the stream reported before, and queue the change. */
+  private state(s: StreamState, msg: StateMessage): void {
+    const next: StandSnapshot = { stand: s.stand?.stand ?? null, valves: { ...s.stand?.valves } };
+    if (msg.stand !== undefined) {
+      if (msg.stand !== null && !STAND_STATE_NAMES.includes(msg.stand)) {
+        throw new DecodeError(`state.stand must be one of ${STAND_STATE_NAMES.join(', ')} or null, got "${msg.stand}"`);
+      }
+      next.stand = msg.stand;
+    }
+    if (msg.valves !== undefined) {
+      if (typeof msg.valves !== 'object' || msg.valves === null || Array.isArray(msg.valves)) throw new DecodeError('state.valves must be an object of tag → true/false');
+      for (const [tag, open] of Object.entries(msg.valves)) {
+        if (typeof open !== 'boolean') throw new DecodeError(`state.valves["${tag}"] must be true or false, got ${JSON.stringify(open)}`);
+        if (tag in STAND_VALVE_BY_TAG) next.valves[tag] = open;
+      }
+    }
+    if (s.stand && sameSnapshot(s.stand, next)) return;
+    s.stand = next;
+    if (s === this.active) this.queue.mark(next);
   }
 
   private planFor(names: string[]): ColumnPlan {

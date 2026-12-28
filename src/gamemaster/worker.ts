@@ -4,8 +4,9 @@
  *
  * To HotFire this is just another data source. It announces a stream (20 kHz,
  * 16 channels of uint16 ADC counts, planar) on the same-origin BroadcastChannel,
- * then sends a `samples` message every 20 ms and a `status` line with the test
- * phase. Nothing here reaches into HotFire, and HotFire has no simulator code.
+ * then sends a `samples` message every 20 ms, a `status` line with the test
+ * phase, and a `state` message whenever the stand's discretes change (the
+ * console's arm state and valves), placed at the exact sample they change on. Nothing here reaches into HotFire, and HotFire has no simulator code.
  */
 import { NUM_RAW } from '../shared/channels';
 import {
@@ -17,8 +18,10 @@ import {
   type ViewerMessage,
 } from '../shared/ingest-protocol';
 import { CHANNELS } from '../shared/channels';
+import type { StandSnapshot } from '../shared/stand';
 import { HotFireSimulator, SEQUENCE_PERIOD_S } from './sim/hotfire';
 import { writeRecording, RECORDING_FORMATS } from './recording';
+import { blockMessages } from './stream-chunks';
 import { STATE_MS, type PageToWorker, type SimState, type WorkerToPage } from './worker-link';
 
 const RATE = 20_000;
@@ -59,7 +62,10 @@ bc.onmessage = (e: MessageEvent) => {
 function announce() {
   lastAnnounce = performance.now();
   post(STREAM);
+  postState(sim.stand.discretes()); // a viewer joining now learns the stand's state from the next sample
 }
+const postState = (st: StandSnapshot) => post({ hotfire: 1, type: 'state', stream: streamId, stand: st.stand, valves: st.valves });
+
 announce();
 
 // ── real-time loop ──────────────────────────────────────────────────────────
@@ -77,8 +83,10 @@ setInterval(() => {
   const n = Math.floor(carry);
   carry -= n;
   if (n > 0) {
+    const t0 = sim.t;
     const counts = sim.generate(n); // channel-major uint32 holding 16-bit counts
-    post({ hotfire: 1, type: 'samples', stream: streamId, data: Uint16Array.from(counts) });
+    // split at each change of the stand's discretes, so each state message lands on its sample
+    for (const m of blockMessages(streamId, counts, n, t0, RATE, sim.stand.takeChanges())) post(m);
   }
   if (now - lastStatus > 100) {
     lastStatus = now;

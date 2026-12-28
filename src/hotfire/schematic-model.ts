@@ -7,16 +7,18 @@
  */
 import { CH, NUM_RAW } from '../shared/channels';
 import { NOMINAL } from '../shared/operating-point';
+import { STAND_VALVES } from '../shared/stand';
 import type { FailureModeId } from './failure-modes';
 
 /** What travels along a line in the drawing. */
-export type Resource = 'ox' | 'fu' | 'signal' | 'he' | 'power' | 'exhaust' | 'mech';
+export type Resource = 'ox' | 'fu' | 'signal' | 'he' | 'power' | 'exhaust' | 'mech' | 'n2';
 
 /**
  * Line colours. The first six are a categorical set validated for dark mode in this
  * order (lightness band, chroma floor, colour-blind separation of neighbours, contrast).
  * Each also has its own line style, so colour is never the only cue.
- * 'mech' (mechanical links) is neutral grey.
+ * 'mech' (mechanical links) and 'n2' (the GN₂ purge, a utility gas) are neutral greys,
+ * told apart by line style.
  */
 export const RESOURCES: Array<{ id: Resource; name: string; color: string; style: string }> = [
   { id: 'ox', name: 'Oxidiser (MON-3)', color: '#338ced', style: 'thick pipe' },
@@ -26,13 +28,14 @@ export const RESOURCES: Array<{ id: Resource; name: string; color: string; style
   { id: 'power', name: 'Electrical power (28 VDC)', color: '#d28e05', style: 'dashed' },
   { id: 'exhaust', name: 'Exhaust gas', color: '#e24d8b', style: 'wide band' },
   { id: 'mech', name: 'Mechanical link / load path', color: '#9c9c9c', style: 'thin solid' },
+  { id: 'n2', name: 'Nitrogen purge (GN₂)', color: '#c4c4c4', style: 'thin pipe, short dashes' },
 ];
 export const RESOURCE_BY_ID = Object.fromEntries(RESOURCES.map((r) => [r.id, r])) as Record<Resource, (typeof RESOURCES)[number]>;
 
 export type ComponentId =
   | 'he' | 'reg-ox' | 'reg-fu' | 'tank-ox' | 'tank-fu' | 'feed-ox' | 'feed-fu'
   | 'valve' | 'injector' | 'chamber' | 'nozzle' | 'stand' | 'cell' | 'pump'
-  | 'power' | 'driver' | 'daq' | 'gpu';
+  | 'power' | 'driver' | 'daq' | 'gpu' | 'purge';
 
 export interface Component {
   id: ComponentId;
@@ -51,6 +54,10 @@ export interface Component {
   interactions: string[];
   /** Failure modes that start at, or show up at, this part (see failure-modes.ts). */
   faults: FailureModeId[];
+  /** Stand valves (src/shared/stand.ts) on this part, shown in the inspector when the source reports them. */
+  valves?: string[];
+  /** The inspector shows the stand's firing-control state. */
+  standState?: boolean;
 }
 
 const SENSOR_FAULTS: FailureModeId[] = ['sensor-open', 'sensor-stuck', 'sensor-drift', 'sensor-bias', 'sensor-noise', 'sensor-intermittent'];
@@ -61,11 +68,13 @@ export const COMPONENTS: Component[] = [
     what: 'High-pressure helium bottle. Helium fills the run tanks as propellant leaves, so the tanks stay at constant pressure.',
     sensors: [CH.PTANK_OX, CH.PTANK_FU],
     sensorNote: 'There is no sensor on the bottle. The run-tank pressures show what it delivers.',
+    valves: ['HV-101'],
     inputs: [],
     interactions: [
       'Helium only flows while propellant flows: it replaces the volume of propellant that left the tank.',
       'Each side has its own regulator, so a problem on one side shows on one tank pressure only.',
       'A little helium dissolves in the propellant at tank pressure. If it comes out of solution, or ullage gas is drawn into a tank outlet, that line carries gas to the engine.',
+      'HV-101 isolates the bottle. With it closed the tanks are locked up: they lose pressure as they feed the engine.',
     ],
     faults: ['regulator', 'gas-ingestion'],
   },
@@ -74,12 +83,14 @@ export const COMPONENTS: Component[] = [
     what: `Drops bottle pressure to the ${s === 'ox' ? 'oxidiser' : 'fuel'} run-tank set point.`,
     sensors: s === 'ox' ? [CH.PTANK_OX, CH.MDOT_OX] : [CH.PTANK_FU, CH.MDOT_FU],
     sensorNote: `The regulator's output is read by ${s === 'ox' ? 'PT-OX' : 'PT-FU'} on the run tank.`,
+    valves: [s === 'ox' ? 'PV-201' : 'PV-301'],
     inputs: [{ from: 'he', via: 'he' }],
     interactions: [
       s === 'ox'
         ? 'Holds the ox tank at 250 psia with no flow. It droops about 7 psi at full flow, so the tank reads about 243 psia while firing.'
         : 'Holds the fuel tank at 248 psia with no flow. It droops about 5 psi at full flow, so the tank reads about 243 psia while firing.',
       `If it creeps open or droops, the tank pressure walks away from 243 psia. Flow follows √ΔP, so ${s === 'ox' ? 'FM-OX' : 'FM-FU'}, O/F and Pc move with it.`,
+      `${s === 'ox' ? 'PV-201' : 'PV-301'} connects it to the tank. Closed, the tank is locked up and blows down as it feeds the engine.`,
     ],
     faults: ['regulator'],
   })),
@@ -87,11 +98,13 @@ export const COMPONENTS: Component[] = [
     id: `tank-${s}`, name: s === 'ox' ? 'Oxidiser run tank (MON-3)' : 'Fuel run tank (MMH)',
     what: `Holds the ${s === 'ox' ? 'MON-3 oxidiser' : 'MMH fuel'} at regulated pressure.`,
     sensors: s === 'ox' ? [CH.PTANK_OX] : [CH.PTANK_FU],
+    valves: s === 'ox' ? ['PV-201', 'VV-202'] : ['PV-301', 'VV-302'],
     inputs: [{ from: `reg-${s}`, via: 'he' }],
     interactions: [
       `Tank pressure drives the whole ${s === 'ox' ? 'oxidiser' : 'fuel'} side. Flow ∝ √(tank pressure − chamber pressure), so every pressure and flow downstream follows it.`,
       'Redlines: 200 psia low and 300 psia high.',
       'A feed-line leak drains the tank: it reads about 0.8 psi lower for every g/s leaking.',
+      `${s === 'ox' ? 'VV-202' : 'VV-302'} vents the ullage. Open, the tank falls toward 14.7 psia and there is no pressure left to drive flow.`,
     ],
     faults: ['regulator', 'leak', 'gas-ingestion'],
   })),
@@ -127,12 +140,13 @@ export const COMPONENTS: Component[] = [
     id: 'injector', name: 'Injector',
     what: 'Two manifolds feeding rows of orifices that spray and mix the propellants in the chamber.',
     sensors: [CH.PINJ_OX, CH.PINJ_FU, CH.ACC_X, CH.ACC_Y],
-    inputs: [{ from: 'valve', via: 'ox' }, { from: 'valve', via: 'fu' }],
+    inputs: [{ from: 'valve', via: 'ox' }, { from: 'valve', via: 'fu' }, { from: 'purge', via: 'n2' }],
     interactions: [
       'Injector pressure = Pc + the orifice drop: 38 psi (oxidiser) and 31 psi (fuel) at nominal flow, growing with flow².',
       'Clogged orifices raise the manifold pressure toward tank pressure, the opposite of a filter clog.',
       'When an injector pressure swings against Pc, the feed system and chamber are coupled (chugging).',
       'ACC-X and ACC-Y are bolted to the injector. The spectrum on the Telemetry tab is ACC-X.',
+      'With the main valve shut and the GN₂ purge open, both manifolds read the purge pressure (35 psia on this stand) instead of about 0.',
     ],
     faults: ['clog', 'leak', 'chug', 'hard-start', 'cavitation'],
   },
@@ -187,8 +201,12 @@ export const COMPONENTS: Component[] = [
     id: 'pump', name: 'Vacuum pump',
     what: 'Removes exhaust gas from the cell continuously.',
     sensors: [CH.P_CELL],
+    valves: ['VP-501'],
     inputs: [{ from: 'cell', via: 'exhaust' }, { from: 'power', via: 'power' }],
-    interactions: ['If the pump trips, P-CELL stops recovering and climbs while firing, and thrust drops with it.'],
+    interactions: [
+      'If the pump trips, P-CELL stops recovering and climbs while firing, and thrust drops with it.',
+      'VP-501 is the pumps\' command. A pump that trips while commanded ON is a fault: P-CELL climbs although VP-501 reads ON.',
+    ],
     faults: ['vacuum-pump'],
   },
   {
@@ -213,6 +231,8 @@ export const COMPONENTS: Component[] = [
     what: '16 channels × 16-bit ADC × 20 kHz = 320,000 samples/s. The sequencer runs the test and commands the valve.',
     sensors: Array.from({ length: NUM_RAW }, (_, i) => i),
     compact: true,
+    standState: true,
+    valves: STAND_VALVES.map((v) => v.tag),
     inputs: [
       { from: 'power', via: 'power' },
       ...(['tank-ox', 'tank-fu', 'feed-ox', 'feed-fu', 'injector', 'chamber', 'nozzle', 'stand', 'cell'] as const).map((from) => ({ from, via: 'signal' as const })),
@@ -220,8 +240,23 @@ export const COMPONENTS: Component[] = [
     interactions: [
       'The DAQ sends raw ADC counts. Calibration to engineering units happens on the GPU.',
       'A sensor failure changes what one channel reports, not the physics. Compare it with the channels that should agree with it.',
+      'If the source reports them, the DAQ also records the stand\'s discretes: the firing-control state (SAFE, ARMED, FIRING, ABORT…) and every valve and pump command. They are kept for the whole run, so the timeline shows them as they were at the playhead.',
     ],
     faults: SENSOR_FAULTS,
+  },
+  {
+    id: 'purge', name: 'GN₂ injector purge',
+    what: 'Dry nitrogen blown through both injector manifolds after a firing or an abort, to clear propellant and keep the orifices dry.',
+    sensors: [CH.PINJ_OX, CH.PINJ_FU, CH.P_CELL],
+    sensorNote: 'There is no sensor on the purge line. The injector pressures read the purge pressure while it flows.',
+    valves: ['PG-401'],
+    inputs: [],
+    interactions: [
+      'PG-401 opens the purge. With the main valve shut, both injector manifolds read the purge pressure, 35 psia, instead of about 0.',
+      'The purge gas goes into the vacuum cell, so P-CELL sits a little higher while it flows.',
+      'A stand controller opens it on its own after every firing and after an abort.',
+    ],
+    faults: [],
   },
   {
     id: 'gpu', name: 'GPU viewer (this page)',
@@ -258,7 +293,7 @@ export function flowFraction(reading: number, nominal: number): number {
 }
 
 /** Animation speed of a line at nominal rate, in drawing units per second. */
-export const NOMINAL_SPEED = { ox: 70, fu: 70, he: 35, exhaust: 90, power: 45, signal: 30 } as const;
+export const NOMINAL_SPEED = { ox: 70, fu: 70, he: 35, exhaust: 90, power: 45, signal: 30, n2: 30 } as const;
 
 // ── drawing ───────────────────────────────────────────────────────────────────
 
@@ -335,6 +370,40 @@ function wire(m: SensorMark): string {
   return `<path class="wire r-signal" data-comp="${m.comp}" data-ch="${m.ch}" d="M${m.x},${y0} V${y1}"/>`;
 }
 
+/**
+ * A stand valve (src/shared/stand.ts): a bowtie on its line plus its tag. Drawn only when the
+ * source reports discretes (class stand-only); filled when open, like the main valve.
+ */
+export interface StandValveMark {
+  tag: string;
+  x: number;
+  y: number;
+  /** Along a horizontal line ('h') or a vertical one ('v'). */
+  dir: 'h' | 'v';
+  /** Where the tag text goes. */
+  tx: number;
+  ty: number;
+}
+
+export const STAND_VALVE_MARKS: StandValveMark[] = [
+  { tag: 'HV-101', x: 125, y: 270, dir: 'h', tx: 126, ty: 258 },
+  { tag: 'PV-201', x: 205, y: 150, dir: 'h', tx: 203, ty: 139 },
+  { tag: 'VV-202', x: 232, y: 128, dir: 'v', tx: 232, ty: 103 },
+  { tag: 'PV-301', x: 205, y: 390, dir: 'h', tx: 203, ty: 409 },
+  { tag: 'VV-302', x: 232, y: 412, dir: 'v', tx: 232, ty: 445 },
+  { tag: 'PG-401', x: 723, y: 311, dir: 'h', tx: 714, ty: 300 },
+];
+
+const bowtie = (m: StandValveMark) =>
+  m.dir === 'h'
+    ? `M${m.x - 10},${m.y - 7} L${m.x},${m.y} L${m.x - 10},${m.y + 7} Z M${m.x + 10},${m.y - 7} L${m.x},${m.y} L${m.x + 10},${m.y + 7} Z`
+    : `M${m.x - 7},${m.y - 10} L${m.x},${m.y} L${m.x + 7},${m.y - 10} Z M${m.x - 7},${m.y + 10} L${m.x},${m.y} L${m.x + 7},${m.y + 10} Z`;
+
+function standValve(m: StandValveMark): string {
+  return `<g class="stand-only svalve" data-valve="${m.tag}"><title>${m.tag}</title><path class="bowtie" d="${bowtie(m)}"/><text class="v-tag" x="${m.tx}" y="${m.ty}" text-anchor="middle">${m.tag}</text></g>`;
+}
+const sv = (tag: string) => standValve(STAND_VALVE_MARKS.find((m) => m.tag === tag)!);
+
 const label = (x: number, y: number, t: string, cls = 'c-label', anchor = 'middle') => `<text class="${cls}" x="${x}" y="${y}" text-anchor="${anchor}">${t}</text>`;
 
 export const SCHEMATIC_VIEWBOX = '0 0 1200 660';
@@ -366,13 +435,16 @@ export function schematicSvg(): string {
   ${line('M140,270 V390 H160', 'he', 'he-fu')}
   ${line('M190,150 H240', 'he', 'he-ox')}
   ${line('M190,390 H240', 'he', 'he-fu')}
-  ${part('he', `<rect class="vessel" x="40" y="215" width="70" height="110" rx="30"/>${label(75, 266, 'GHe', 'v-big')}${label(75, 282, 'bottle', 'v-small')}${label(75, 345, 'Helium supply')}`)}
+  ${part('he', `<rect class="vessel" x="40" y="215" width="70" height="110" rx="30"/>${label(75, 266, 'GHe', 'v-big')}${label(75, 282, 'bottle', 'v-small')}${label(75, 345, 'Helium supply')}${sv('HV-101')}`)}
   ${part('reg-ox', `<rect class="box" x="160" y="135" width="30" height="30" rx="4"/><path class="reg-sym" d="M166,159 L184,141 M184,141 h-7 M184,141 v7"/>${label(175, 124, 'Regulator')}`)}
   ${part('reg-fu', `<rect class="box" x="160" y="375" width="30" height="30" rx="4"/><path class="reg-sym" d="M166,399 L184,381 M184,381 h-7 M184,381 v7"/>${label(175, 422, 'Regulator')}`)}
 
   <!-- run tanks -->
-  ${part('tank-ox', `<rect class="vessel tank-ox" x="240" y="100" width="70" height="100" rx="28"/>${label(275, 148, 'OX', 'v-big')}${label(275, 164, 'MON-3', 'v-small')}${label(275, 218, 'Ox run tank')}`)}
-  ${part('tank-fu', `<rect class="vessel tank-fu" x="240" y="340" width="70" height="100" rx="28"/>${label(275, 388, 'FUEL', 'v-big')}${label(275, 404, 'MMH', 'v-small')}${label(275, 330, 'Fuel run tank')}`)}
+  <g class="stand-only">${line('M232,150 V110', 'he', 'vent-ox')}${line('M232,390 V430', 'he', 'vent-fu')}</g>
+  ${part('reg-ox', sv('PV-201'))}
+  ${part('reg-fu', sv('PV-301'))}
+  ${part('tank-ox', `${sv('VV-202')}<rect class="vessel tank-ox" x="240" y="100" width="70" height="100" rx="28"/>${label(275, 148, 'OX', 'v-big')}${label(275, 164, 'MON-3', 'v-small')}${label(275, 218, 'Ox run tank')}`)}
+  ${part('tank-fu', `${sv('VV-302')}<rect class="vessel tank-fu" x="240" y="340" width="70" height="100" rx="28"/>${label(275, 388, 'FUEL', 'v-big')}${label(275, 404, 'MMH', 'v-small')}${label(275, 330, 'Fuel run tank')}`)}
 
   <!-- feed lines: tank → filter → flowmeter → feed TC → main valve -->
   ${part('feed-ox', `<rect class="hit" x="315" y="132" width="305" height="36"/>${line('M310,150 H625', 'ox', 'ox')}<path class="filter" d="M360,138 L372,150 L360,162 L348,150 Z M354,144 L366,156"/><rect class="meter" x="428" y="141" width="24" height="18" rx="3"/><path class="meter-sym" d="M432,150 h16 M440,144 v12"/><circle class="tap-dot" cx="540" cy="150" r="3"/>${label(470, 186, 'Ox feed line · filter · flowmeter')}`)}
@@ -381,6 +453,14 @@ export function schematicSvg(): string {
   <!-- valve → injector -->
   ${line('M655,150 H760 V240 H770', 'ox', 'ox')}
   ${line('M655,390 H760 V300 H770', 'fu', 'fu')}
+
+  <!-- GN₂ purge into both injector manifolds (drawn when the source reports discretes) -->
+  <g class="stand-only">
+    ${line('M708,311 H738', 'n2', 'n2')}
+    ${line('M738,311 V152', 'n2', 'n2')}
+    ${line('M738,311 V388', 'n2', 'n2')}
+    ${part('purge', `<rect class="box" x="672" y="300" width="36" height="22" rx="4"/>${label(690, 315, 'GN₂', 'v-small')}${label(690, 340, 'Purge')}${sv('PG-401')}`)}
+  </g>
 
   <!-- electrical -->
   ${line('M95,610 V625 H590 V600', 'power', 'power')}
@@ -393,13 +473,13 @@ export function schematicSvg(): string {
 
   ${part('valve', `<path class="mech" d="M600,270 H640 M640,162 V378"/><path class="bowtie" id="valve-ox" d="M625,138 L640,150 L625,162 Z M655,138 L640,150 L655,162 Z"/><path class="bowtie" id="valve-fu" d="M625,378 L640,390 L625,402 Z M655,378 L640,390 L655,402 Z"/><rect class="box" x="560" y="255" width="40" height="30" rx="4"/>${label(580, 274, 'SOL', 'v-small')}${label(580, 246, 'Main valve')}`)}
 
-  ${part('injector', `<rect class="injector" x="770" y="225" width="20" height="90" rx="3"/>${label(754, 274, 'Injector', 'c-label', 'end')}`)}
+  ${part('injector', `<rect class="injector" x="770" y="225" width="20" height="90" rx="3"/>${label(764, 334, 'Injector', 'c-label', 'start')}`)}
   ${part('chamber', `<path class="engine" d="M790,230 H880 L905,258 V282 L880,310 H790 Z"/><path class="glow" id="chamber-glow" d="M792,232 H879 L903,259 V281 L879,308 H792 Z"/>${label(840, 274, 'Chamber', 'c-label on-engine')}`)}
   ${part('nozzle', `<path class="engine" d="M905,258 L1000,205 V335 L905,282 Z"/><path class="glow" id="nozzle-glow" d="M907,259 L998,208 V332 L907,281 Z"/>${label(960, 266, 'Throat', 'c-label on-engine')}${label(960, 280, '+ nozzle', 'c-label on-engine')}`)}
   <path class="plume" id="plume" d="M1000,205 L1070,255 V285 L1000,335 Z"/>
   ${line('M1070,270 H1110 V520', 'exhaust', 'exhaust')}
   ${part('stand', `<path class="mech heavy" d="M815,310 V420 H805"/><rect class="box" x="775" y="410" width="30" height="20" rx="3"/>${label(790, 424, 'LC', 'v-small')}<rect class="ground" x="755" y="405" width="20" height="30"/>${label(880, 424, 'Thrust stand', 'c-label', 'start')}`)}
-  ${part('pump', `<circle class="box" cx="1110" cy="540" r="20"/><path class="pump-sym" d="M1100,528 L1124,540 L1100,552 Z"/>${label(1110, 582, 'Vacuum pump')}`)}
+  ${part('pump', `<circle class="box" cx="1110" cy="540" r="20"/><path class="pump-sym" d="M1100,528 L1124,540 L1100,552 Z"/>${label(1110, 582, 'Vacuum pump')}<g class="stand-only svalve pump-state" data-valve="VP-501"><title>VP-501</title><text class="v-tag" x="1110" y="598" text-anchor="middle">VP-501 <tspan class="v-state">—</tspan></text></g>`)}
   ${line('M1130,540 H1185', 'exhaust', 'exhaust')}
   ${label(1188, 528, 'to atm.', 'v-small', 'end')}
 

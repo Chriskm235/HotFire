@@ -8,12 +8,13 @@
  *   const s = HotFire.openStream({ source: 'My rig', sampleRate: 1000 });
  *   s.push({ columns: { PC: [125.1, 125.3], 'PINJ-OX': [163.0, 163.2] } });
  *   s.status('BURN', 'T+1.2 s');
+ *   s.state({ stand: 'armed', valves: { 'HV-101': true } });
  *   s.end();
  *
  * See docs/API.md for every format and transport.
  */
 import { CHANNELS, NUM_RAW } from '../../shared/channels';
-import { PROTOCOL_VERSION, type SamplesPayload, type SourceMessage } from '../../shared/ingest-protocol';
+import { PROTOCOL_VERSION, type SamplesPayload, type SourceMessage, type StateMessage } from '../../shared/ingest-protocol';
 import { Adapter, type StreamDefaults } from './adapter';
 import type { SourceHub } from './hub';
 import { loadRecording, WebSocketSource } from './transports';
@@ -23,6 +24,8 @@ export interface StreamHandle {
   /** A payload object ({ columns } / { rows } / { records } / { data }), a typed array or ArrayBuffer, or CSV / NDJSON text. */
   push(samples: SamplesPayload | ArrayBuffer | ArrayBufferView | string): void;
   status(text: string, detail?: string): void;
+  /** The stand's discretes from the next sample pushed: firing-control state and/or valves (see docs/API.md). */
+  state(state: Pick<StateMessage, 'stand' | 'valves'>): void;
   end(reason?: string): void;
 }
 
@@ -63,6 +66,9 @@ export function createApi(hub: SourceHub, hooks: { onConnect?: (ws: WebSocketSou
         },
         status(text, detail) {
           hub.handle({ hotfire: 1, type: 'status', stream: id, text, detail }, 'JavaScript API');
+        },
+        state(st) {
+          hub.handle({ hotfire: 1, type: 'state', stream: id, ...st }, 'JavaScript API');
         },
         end(reason) {
           hub.handle({ hotfire: 1, type: 'end', stream: id, reason }, 'JavaScript API');

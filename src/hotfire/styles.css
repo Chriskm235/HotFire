@@ -329,3 +329,28 @@ body.reviewing .tl-state { color: var(--warning); }
 .tl-hover { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(255, 255, 255, 0.4); pointer-events: none; }
 body.reviewing .kpi { border-color: rgba(251, 179, 21, 0.45); }
 body.reviewing .tl-time { color: var(--warning); }
+
+/* ── stand discretes: firing-control badge, stand valves, purge ───────── */
+.schem-status { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
+.schem-status .schem-alarms { margin-top: 0; flex: 1; min-width: 0; }
+.stand-badge {
+  --c: var(--text-secondary);
+  display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px; border-radius: 6px;
+  border: 1.5px solid var(--c); color: var(--c); background: var(--surface-2); font-weight: 700; letter-spacing: 0.05em; font-size: 12px;
+}
+.stand-badge .sb-detail { color: var(--text-secondary); font-weight: 400; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.stand-badge[data-state='safe'] { --c: var(--good); }
+.stand-badge[data-state='armed'], .stand-badge[data-state='countdown'] { --c: var(--warning); }
+.stand-badge[data-state='firing'] { --c: #e76624; background: #2b1708; }
+.stand-badge[data-state='postfire'] { --c: var(--accent); }
+.stand-badge[data-state='abort'] { --c: var(--critical); background: #2b0f0f; }
+.stand-badge[data-state='auto'] { --c: #c9c0f7; }
+.schem.no-stand .stand-only { display: none; }
+.r-n2 { stroke: #c4c4c4; --c: #c4c4c4; }
+.pipe.r-n2 { stroke-width: 3; }
+.flow.r-n2 { stroke-width: 1.5; stroke-dasharray: 3 6; }
+.schem .svalve .bowtie { fill: var(--surface-2); }
+.schem .svalve.open .bowtie { fill: #cfcfcf; }
+.schem .svalve.unknown .bowtie { stroke-dasharray: 2 2; opacity: 0.6; }
+.schem .v-tag { font-size: 9px; font-family: var(--mono); fill: var(--text-secondary); }
+.schem .pump-state .v-state { font-weight: 700; fill: var(--text-primary); }
