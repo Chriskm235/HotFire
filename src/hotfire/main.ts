@@ -364,16 +364,41 @@ async function start() {
   });
 
   const dialog = $<HTMLDialogElement>('src-dialog');
-  const openGm = () => window.open('./gamemaster.html', 'hotfire-gm', 'popup,width=1100,height=900');
+  const isGm = (w: Window | null): boolean => {
+    try {
+      return !!w && !w.closed && w.location.pathname.endsWith('/gamemaster.html');
+    } catch {
+      return false; // another origin
+    }
+  };
+  /**
+   * Open the Game Master in its own window, or bring it forward if it is already open.
+   * Asking for the console only changes the page's #hash, so an open Game Master switches
+   * tabs without reloading and the test in progress keeps running.
+   */
+  const openGm = (tab: 'faults' | 'console' = 'faults') => {
+    // the Game Master that opened this viewer (its "Open HotFire" button), else our own named window
+    const w = isGm(window.opener) ? (window.opener as Window) : window.open('', 'hotfire-gm', 'popup,width=1600,height=1000');
+    if (!w) return;
+    if (isGm(w)) {
+      if (tab === 'console') w.location.hash = 'console';
+    } else w.location.href = `./gamemaster.html${tab === 'console' ? '#console' : ''}`;
+    w.focus();
+  };
   const openDialog = () => {
     renderSourcePanel();
     dialog.showModal();
   };
   $('btn-source').addEventListener('click', openDialog);
   $('empty-source').addEventListener('click', openDialog);
-  $('empty-gm').addEventListener('click', openGm);
+  $('empty-gm').addEventListener('click', () => openGm());
+  $('btn-console').addEventListener('click', () => openGm('console'));
   $('src-gm').addEventListener('click', () => {
     openGm();
+    dialog.close();
+  });
+  $('src-console').addEventListener('click', () => {
+    openGm('console');
     dialog.close();
   });
   $<HTMLInputElement>('src-file').addEventListener('change', (e) => {

@@ -136,7 +136,7 @@ The faults change the simulator's physics or what one sensor reports ([`faults.t
 
 ### Operator console
 
-The **Operator console** tab is the screen a test-stand operator fires the engine from. No one opens the main valve by hand. The operator sets the stand up while it is SAFE, turns the arm key, and arms once every permissive is met. Then they press FIRE, and the controller ([`sim/console.ts`](src/gamemaster/sim/console.ts)) runs the countdown and the loaded sequence. It shuts the engine down on its own if a redline is exceeded.
+The **Operator console** tab is the screen a test-stand operator fires the engine from. HotFire's top bar links to it (**Operator console ↗**). If the Game Master is already open, the link switches it to this tab without reloading it. No one opens the main valve by hand. The operator sets the stand up while it is SAFE, turns the arm key, and arms once every permissive is met. Then they press FIRE, and the controller ([`sim/console.ts`](src/gamemaster/sim/console.ts)) runs the countdown and the loaded sequence. It shuts the engine down on its own if a redline is exceeded.
 
 ![The operator console 2 s into a 3 s burn: every redline watched, the main valve open, HotFire recording](docs/console.png)
 

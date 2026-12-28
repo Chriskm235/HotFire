@@ -32,6 +32,7 @@
           <button type="button" data-window="10" aria-pressed="true">10 s</button>
           <button type="button" data-window="20">20 s</button>
         </div>
+        <button type="button" id="btn-console" title="Open the Game Master's operator console: arm and fire the simulated stand, then watch the firing here">Operator console ↗</button>
         <button type="button" id="btn-source" title="Choose where HotFire reads data from">Data source</button>
         <a class="link" href="./tests.html">Run GPU unit tests →</a>
       </nav>
@@ -76,7 +77,7 @@
         <section>
           <h3>Simulated test</h3>
           <p class="muted">The Game Master simulates the stand and its failures, and streams the data here.</p>
-          <button type="button" class="primary" id="src-gm">Open the Game Master ↗</button>
+          <div class="inline-row"><button type="button" class="primary" id="src-gm">Open the Game Master ↗</button><button type="button" id="src-console">Operator console ↗</button></div>
         </section>
         <section>
           <h3>Recording</h3>

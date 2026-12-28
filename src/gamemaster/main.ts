@@ -100,6 +100,8 @@ $('gm-tab-faults').previousElementSibling!.addEventListener('keydown', (e) => {
   showTab(tabs[(cur + (k === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length], true);
 });
 if (location.hash === '#console') showTab('console');
+// HotFire's "Operator console" link sets #console on an already-open Game Master
+addEventListener('hashchange', () => location.hash === '#console' && showTab('console'));
 const operatorConsole = initConsole((command) => send({ type: 'console', command }), setMode);
 // ?mode=burn (or prefire, coast, pulse, purge) starts with the stand held in that phase; ?mode=console hands it to the operator console.
 const startMode = new URLSearchParams(location.search).get('mode');
