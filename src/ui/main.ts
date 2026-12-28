@@ -4,6 +4,8 @@ import { TelemetryEngine, type Readout } from '../gpu/engine';
 import { ChartRenderer, type ChartSpec } from '../gpu/charts';
 import { HotFireSimulator, PHASES, SEQUENCE_PERIOD_S, type TestMode } from '../sim/hotfire';
 import { GM_CHANNEL, HEARTBEAT_MS, TIMEOUT_MS, type GmToViewer, type ViewerToGm } from './gm-link';
+import { Schematic } from './schematic';
+import { nf, hexToRgb } from './format';
 
 const SAMPLE_RATE = 20_000; // per channel
 const CAPACITY = 1 << 19; // ring: 524,288 samples per channel ≈ 26 s
@@ -32,12 +34,6 @@ const GROUP_TITLES: Array<[Group, string]> = [
 ];
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const hexToRgb = (hex: string): [number, number, number] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number];
-const nf = (x: number, d: number) => {
-  if (!Number.isFinite(x)) return "—";
-  const v = Math.abs(x) < 0.5 * 10 ** -d ? 0 : x; // never show "-0.0"
-  return v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
-};
 
 async function start() {
   if (!('gpu' in navigator)) return unsupported('navigator.gpu is undefined.');
@@ -108,9 +104,15 @@ async function start() {
   }
   const specCanvas = $<HTMLCanvasElement>('spectrum');
 
+  // Engine schematic tab: live drawing + inspector with GPU strip charts.
+  const schem = new Schematic($('schem-host'), $('schem-legend'), $('inspector'), $('schem-alarms'), {
+    colorOf: (ch) => GROUP_COLORS[CHANNELS[ch].group],
+    onLayout: () => resize(),
+  });
+
   // Keep canvas backing stores at device-pixel resolution.
   const resize = () => {
-    for (const c of [...cards.map((k) => k.spec.canvas), specCanvas]) {
+    for (const c of [...cards.map((k) => k.spec.canvas), specCanvas, ...schem.charts.map((s) => s.canvas)]) {
       const r = c.getBoundingClientRect();
       const w = Math.max(1, Math.round(r.width * devicePixelRatio));
       const hh = Math.max(1, Math.round(r.height * devicePixelRatio));
@@ -122,6 +124,31 @@ async function start() {
   };
   new ResizeObserver(resize).observe(document.body);
   resize();
+
+  // ── view tabs ─────────────────────────────────────────────────────────────
+  type View = 'telemetry' | 'schematic';
+  const tabs: Record<View, HTMLElement> = { telemetry: $('tab-telemetry'), schematic: $('tab-schematic') };
+  let view: View = 'telemetry';
+  const showView = (v: View, focus = false) => {
+    view = v;
+    for (const k of Object.keys(tabs) as View[]) {
+      const on = k === v;
+      tabs[k].setAttribute('aria-selected', String(on));
+      tabs[k].tabIndex = on ? 0 : -1;
+      $(`view-${k}`).hidden = !on;
+    }
+    if (focus) tabs[v].focus();
+    schem.visible = v === 'schematic';
+    history.replaceState(null, '', v === 'schematic' ? '#schematic' : location.pathname + location.search);
+    resize();
+  };
+  for (const k of Object.keys(tabs) as View[]) {
+    tabs[k].addEventListener('click', () => showView(k));
+    tabs[k].addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') showView(k === 'telemetry' ? 'schematic' : 'telemetry', true);
+    });
+  }
+  if (location.hash === '#schematic') showView('schematic');
 
   // ── controls ──────────────────────────────────────────────────────────────
   let paused = false;
@@ -234,11 +261,14 @@ async function start() {
       carry -= n;
       if (n > 0) engine.ingest(enc, sim.generate(n), n);
     }
-    const buckets = Math.max(...cards.map((c) => c.spec.canvas.width));
+    // Draw only the charts on the visible tab; the GPU still reduces every channel either way.
+    const strips = view === 'telemetry' ? cards.map((c) => c.spec) : schem.charts;
+    const buckets = Math.max(1, ...strips.map((s) => s.canvas.width));
     if (hover) engine.probe = { channel: hover.card.spec.channel, position: hover.frac };
     engine.analyze(enc, Math.round(windowSeconds * SAMPLE_RATE), NOW_SAMPLES, buckets);
-    for (const c of cards) renderer.drawStrip(enc, c.spec, engine.envelope, engine.windowFinal, engine.buckets);
-    renderer.drawSpectrum(enc, specCanvas, engine.fft.amp, FFT_SIZE / 2 + 1, [-80, 20], hexToRgb(GROUP_COLORS.vibration));
+    for (const s of strips) renderer.drawStrip(enc, s, engine.envelope, engine.windowFinal, engine.buckets);
+    if (view === 'telemetry') renderer.drawSpectrum(enc, specCanvas, engine.fft.amp, FFT_SIZE / 2 + 1, [-80, 20], hexToRgb(GROUP_COLORS.vibration));
+    if (!paused) schem.tick(dt);
     ctx.submit(enc);
     engine.afterSubmit().catch((e) => console.error(e));
 
@@ -315,6 +345,7 @@ async function start() {
     });
     $('redline-window').textContent = `· last ${windowS.toFixed(1)} s`;
     $('redlines').innerHTML = alarms.length ? alarms.join('') : '<li class="ok"><span class="icon" aria-hidden="true">✓</span>No exceedances in window</li>';
+    schem.update(r);
   }
 
   function updateTooltip(r: Readout) {

@@ -1,8 +1,8 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-28T00:17:09.435Z
-- Result: **65 / 65 tests passed** (236 individual checks)
+- Date: 2026-12-28T02:02:17.767Z
+- Result: **71 / 71 tests passed** (281 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
 
@@ -732,3 +732,94 @@ _Normal cell pressure while firing is 0.3 + 7 × flow/151 torr. Back-pressure ab
 | P-CELL over its 20 torr redline | true | mean 30.0 torr | — | PASS |
 | LC-F (N) | 410.12282 | 410.12485 | ± 1 % | PASS |
 | thrust loss > 20 N | true | 33.9 N | — | PASS |
+
+## 9 · Engine schematic: sensor map and flow display
+
+Subject: `ui/schematic-model.ts`
+
+### ✅ Every raw DAQ channel is drawn, on a part that lists it
+
+_An operator clicking a part must see every sensor that sits on it. A channel missing from the drawing, or drawn on a part whose inspector omits it, would hide a reading._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| raw channels with no sensor bubble | none | none | exact | PASS |
+| sensor bubbles drawn (ACC-X and ACC-Y share one) | 15 | 15 | exact | PASS |
+| bubbles whose part does not list the channel | none | none | exact | PASS |
+| bubbles with no live-value label | none | none | exact | PASS |
+| DAQ inspector lists all raw channels | 16 | 16 | exact | PASS |
+
+### ✅ Every GPU-derived value has a home part
+
+_O/F, Isp and c* are not sensors; the inspector must still show them where they mean something (chamber, nozzle, GPU)._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| O/F is shown on at least one part | true | chamber, gpu | — | PASS |
+| ISP is shown on at least one part | true | nozzle, stand, gpu | — | PASS |
+| C* is shown on at least one part | true | chamber, gpu | — | PASS |
+| O/F is shown on the chamber | true | true | — | PASS |
+| Isp is shown on the nozzle | true | true | — | PASS |
+
+### ✅ Every part is drawn and clickable, and every connection is real
+
+_A part in the model with no shape on the drawing could never be inspected; a connection to a part that does not exist would be a dead link in the inspector._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| parts with no clickable shape | none | none | exact | PASS |
+| connections from unknown parts | none | none | exact | PASS |
+| parts connected to nothing | none | none | exact | PASS |
+| oxidiser path: helium → regulator → tank → feed line → valve → injector → chamber | true | true | — | PASS |
+| outputs are inputs reversed: the valve feeds the injector with ox and fuel | true | [{"to":"injector","via":"ox"},{"to":"injector","via":"fu"}] | — | PASS |
+
+### ✅ Failure modes in the inspector are real Game Master faults, and every fault shows up somewhere
+
+_The inspector tells the operator which failures can start at a part. Each must exist in the Game Master, and no fault should be left with no part to look at._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| fault kinds the Game Master does not have | none | none | exact | PASS |
+| Game Master faults with no part | none | none | exact | PASS |
+
+### ✅ Explanations quote the simulator’s own numbers
+
+_The inspector text states set points and pressure drops. If the model changes and the text does not, the explanation would teach the wrong thing; this test reads the constants from the simulator._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| ox regulator set point: “250 psia” | true | found | — | PASS |
+| ox regulator droop: “7 psi” | true | found | — | PASS |
+| ox tank while firing: “243 psia” | true | found | — | PASS |
+| fuel regulator set point: “248 psia” | true | found | — | PASS |
+| fuel regulator droop: “5 psi” | true | found | — | PASS |
+| fuel tank while firing: “243 psia” | true | found | — | PASS |
+| ox feed-line drop: “80 psi” | true | found | — | PASS |
+| fuel feed-line drop: “87 psi” | true | found | — | PASS |
+| ox nominal flow: “94 g/s” | true | found | — | PASS |
+| fuel nominal flow: “57 g/s” | true | found | — | PASS |
+| ox injector drop: “38 psi (oxidiser)” | true | found | — | PASS |
+| fuel injector drop: “31 psi (fuel)” | true | found | — | PASS |
+| leak sag: “0.8 psi” | true | found | — | PASS |
+| nominal Pc: “125 psia” | true | found | — | PASS |
+| thrust coefficient: “Cf ≈ 1.84” | true | found | — | PASS |
+| O/F redline: “redline 2.1” | true | found | — | PASS |
+| Pc and wall redlines: “TC-WALL redline: 1000 °C. Pc redline: 160 psia” | true | found | — | PASS |
+| throat redline: “TC-THR redline: 1250 °C” | true | found | — | PASS |
+| cell redline: “P-CELL redline: 20 torr” | true | found | — | PASS |
+
+### ✅ Flow animation speed is the measured flow as a fraction of nominal
+
+_Line speed is the one number the schematic computes itself. It must be proportional to the GPU-measured flow, stop for a closed line despite sensor noise, and never run away on a bad reading._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| nominal ox flow (94 g/s) → 1 | 1 | 1 | ± 1.0000e-12 | PASS |
+| half fuel flow (28.5 g/s) → 0.5 | 0.5 | 0.5 | ± 1.0000e-12 | PASS |
+| starved fuel, 72 % of nominal (41.04 g/s) → 0.72 | 0.72 | 0.72 | ± 1.0000e-12 | PASS |
+| 4 % of nominal (3.76 g/s) still moves → 0.04 | 0.04 | 0.04 | ± 1.0000e-12 | PASS |
+| noise on a closed line (2.0 g/s, 2.1 %) → 0 | 0 | 0 | exact | PASS |
+| negative reading (−0.6 g/s) → 0 | 0 | 0 | exact | PASS |
+| open-circuit sensor at full scale (200 g/s) → capped at 1.5 | 1.5 | 1.5 | exact | PASS |
+| NaN → 0 | 0 | 0 | exact | PASS |
+| +∞ → 0 | 0 | 0 | exact | PASS |

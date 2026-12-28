@@ -5,6 +5,7 @@ A browser-based, real-time viewer for rocket-engine **hot-fire test data**. All 
 **▶ Live demo:** `https://<your-github-user>.github.io/<repo>/` (needs a WebGPU browser: current Chrome or Edge, Safari 26+, or Firefox 141+ on Windows)
 **▶ Run the GPU unit tests on your own GPU:** `…/tests.html`
 **▶ Game Master (failure injection):** `…/gamemaster.html`, opened next to the viewer
+**▶ Engine schematic with component inspector:** `…/#schematic`
 
 ![Dashboard](docs/screenshot.jpg)
 
@@ -38,6 +39,16 @@ About 2.4 KB of finished, display-ready numbers comes back to the CPU each frame
           KPIs, redline monitor, table      strip-chart vertex shader   spectrum
 ```
 
+## Engine schematic
+
+The viewer's **Engine schematic** tab is a live P&ID-style drawing of the stand: helium pressurant → regulators → run tanks → feed lines (filter, flowmeter, feed thermocouple) → main valve → injector → chamber → nozzle, inside the vacuum cell with its pump, plus the thrust stand, 28 VDC power, valve driver, DAQ and this GPU viewer. Every sensor sits where it is mounted, with its live value beside it.
+
+- **What flows where.** Oxidiser, fuel, helium, electrical power, sensor signals, exhaust and mechanical load paths each have their own colour *and* line style (validated as a colour-blind-safe set). Dashes move at the measured flow rate, so a closed valve, a starved line or a leak flowing with the valve shut is visible at a glance.
+- **Inspector.** Click any part or sensor and an inspector opens at the side (a slide-in drawer on narrow screens). It shows GPU strip charts and live values for every sensor on that part with μ, σ, min, max and redline status, what it is connected to (clickable), how it affects the other readings ("injector pressure = Pc + 38 psi × (flow/nominal)²"), and which Game Master failures can start there.
+- **Alarms.** A part or sensor over a redline turns red, and a status line names it, e.g. *Combustion chamber · O/F*.
+
+The drawing only places GPU readouts; its one calculation (line speed = measured flow ÷ nominal) is tested, as is the map itself: every channel drawn on the right part, every connection real, and every set point quoted in an explanation read from the simulator's own constants.
+
 ## Game Master: failure injection
 
 Open **Game Master ↗** from the viewer (or `gamemaster.html` directly). It opens in its own window and links to the viewer over a browser `BroadcastChannel`, so the site stays fully static. Pick a failure, tune it, choose when it starts (immediately or at the next ignition, after an optional delay), how fast it grows, and when it ends (when cleared, after a set time, or at shutdown). **Random fault** picks one with random settings and a 2–10 s delay. The viewer shows only a "GM linked" chip, never which faults are active, so it works as an operator training drill. Each fault card lists the clues the operator should find.
@@ -62,7 +73,7 @@ The tests are written to be read by an engineer who does not write WebGPU. Each 
 
 Expected values are either worked out by hand in the test file or come from a deliberately simple **float64 CPU reference** ([`src/testing/reference.ts`](src/testing/reference.ts)). The tests call the **production shaders**, with no mocks, through a thin wrapper ([`src/testing/gpu-kit.ts`](src/testing/gpu-kit.ts)).
 
-65 tests and 236 checks in 8 suites ([`src/testing/specs/`](src/testing/specs)). Highlights:
+71 tests and 281 checks in 9 suites ([`src/testing/specs/`](src/testing/specs)). Highlights:
 
 - **Numerical stability.** On a 10⁶ offset with σ = 1 noise, the naive float32 formula `E[x²] − E[x]²` returns a variance of 255,852,544. The shader's shifted Welford/Chan reduction matches float64 to 8 significant digits. The test shows both numbers.
 - **Parallel edge cases.** Window lengths of 1, 255, 256, 257, 4095, 4096, 4097 and 8193 (the workgroup and chunk boundaries). Ring buffers that wrap. Empty windows. Each of 4 channels in one dispatch must see only its own data.
@@ -71,6 +82,7 @@ Expected values are either worked out by hand in the test file or come from a de
 - **FFT.** On-bin sine amplitudes in physical units (g). The Hann neighbouring-bin = ½ property. DC scaling. Every bin against a textbook O(N²) DFT.
 - **End to end.** Simulator → GPU steady-state thrust, O/F, Isp and c\* are within 1 % of ground truth, and an injected hard start trips the Pc redline at the right time. Holding pulse mode gives a valve duty cycle of exactly 1/3. Fuel starvation injected during a held burn trips the O/F redline within 50 ms and clears after 3 s.
 - **Game Master faults.** 18 of the 20 faults have a test (all but loose mount and lost film cooling). Each checks that the operator's clue really appears in the GPU's numbers, with the expected value worked out from the model's equations: e.g. a 781.25 Hz, 6 g tone gives an FFT peak of exactly 781.25 Hz at 6.00 g; a 30 % fuel clog at the filter lowers the injector pressure to Pc + 31·r², at the orifices it raises it to tank − 87·r²; throat erosion drops Pc by 1 / 1.10 while thrust stays put.
+- **Engine schematic.** All 16 raw channels are drawn on a part whose inspector lists them; every connection and fault link points at something real; every set point, pressure drop and redline quoted in the explanations matches the simulator's constants; line speed is exactly measured flow ÷ nominal, 0 for noise on a closed line, capped for a failed sensor.
 
 The same spec files run in three places:
 
@@ -97,7 +109,7 @@ All calculation on the data happens on the GPU, from raw ADC counts to the exact
 - **The simulator and the Game Master's faults** (`src/sim/`): they stand in for the DAQ and the hardware, so they produce data rather than process it.
 - **One-time setup tables**: calibration coefficients, and the FFT twiddle and window tables. The FFT tables are computed in float64 on purpose, because WGSL `sin`/`cos` only guarantee ~2⁻¹¹ accuracy.
 - **Scheduling**: how many samples to pull each frame, and where the ring-buffer write head is.
-- **Presentation**: formatting numbers as text, choosing which labels to show, and the frame-rate counter.
+- **Presentation**: formatting numbers as text, choosing which labels to show, the frame-rate counter, and the schematic's line-animation speed (measured flow ÷ nominal, tested).
 
 ## Run it
 
@@ -125,6 +137,8 @@ src/config/channels.ts     channel map, calibrations, redlines, engine constants
 src/sim/hotfire.ts         DAQ simulator (valve lag, chug, load-cell ringing, water hammer, resonances)
 src/sim/faults.ts          Game Master fault library: parameters, timing, operator clues
 src/ui/gamemaster.ts       Game Master page; src/ui/gm-link.ts is the message format between the pages
+src/ui/schematic-model.ts  engine schematic: parts, connections, sensor positions, the SVG drawing
+src/ui/schematic.ts        schematic tab and inspector (places GPU readouts on the drawing)
 src/gpu/shaders/*.wgsl     compute + render shaders (each with a header comment stating the math)
 src/gpu/kernels/*.ts       thin TypeScript wrappers that encode each kernel
 src/gpu/engine.ts          per-frame orchestration and readback

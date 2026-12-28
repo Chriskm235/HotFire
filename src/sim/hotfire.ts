@@ -86,6 +86,8 @@ const INJ_DROP = [38, 31];
 const FEED_DROP = [0, 1].map((s) => TANK_FIRING[s] - NOMINAL.pc_psia - INJ_DROP[s]);
 /** Tank pressure lost per g/s of a feed-line leak, psi. */
 const LEAK_SAG_PSI_PER_GPS = 0.8;
+/** The feed-system constants, [oxidiser, fuel], for the schematic's explanations and their tests. */
+export const FEED_MODEL = { tankSet: TANK_SET, droop: TANK_DROOP, tankFiring: TANK_FIRING, injDrop: INJ_DROP, feedDrop: FEED_DROP, leakSagPsiPerGps: LEAK_SAG_PSI_PER_GPS } as const;
 /** Nozzle exit area (area ratio 40), m². Cell back-pressure above normal pushes on it. */
 const EXIT_AREA_M2 = 40 * ENGINE.throatArea_m2;
 const TORR_TO_PA = 133.322;

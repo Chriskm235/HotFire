@@ -17,6 +17,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { margin: 0; background: var(--bg); color: var(--text-primary); font: 13px/1.4 var(--font); }
 h1, h2, p { margin: 0; }
 a { color: var(--accent); text-decoration: none; }
@@ -175,3 +176,156 @@ table.stats tr.alarm td:first-child { color: var(--critical); }
   font-size: 11px; font-weight: 700; letter-spacing: 0.06em; color: #c9c0f7; border: 1px solid #9887ef;
   border-radius: 999px; padding: 2px 8px; background: #221d3a;
 }
+
+/* ── view tabs ───────────────────────────────────────── */
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); margin: 0 0 14px; }
+.tabs [role='tab'] {
+  background: none; border: none; border-bottom: 2px solid transparent; border-radius: 0; padding: 8px 14px;
+  color: var(--text-secondary); font-weight: 600; margin-bottom: -1px;
+}
+.tabs [role='tab']:hover { color: var(--text-primary); }
+.tabs [role='tab'][aria-selected='true'] { color: var(--text-primary); border-bottom-color: var(--accent); }
+
+/* ── engine schematic ────────────────────────────────── */
+.schem-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.schem-view.inspecting { grid-template-columns: minmax(0, 1fr) 420px; }
+.schem-view[hidden] { display: none; }
+.schem-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 20px; justify-content: space-between; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--text-secondary); }
+.lg-item { display: inline-flex; align-items: center; gap: 6px; }
+.lg-bubble { fill: var(--surface-2); stroke: #cfcfcf; stroke-width: 1.4; }
+.schem-host { margin-top: 10px; }
+.schem-foot { font-size: 12px; margin-top: 6px; }
+svg.schem { width: 100%; height: auto; display: block; user-select: none; }
+
+/* lines: a faint pipe underneath, a moving dash on top (speed = measured flow) */
+.schem .pipe, .legend .pipe { fill: none; stroke-linecap: round; stroke-linejoin: round; opacity: 0.35; }
+.schem .flow, .legend .flow { fill: none; stroke-linecap: butt; stroke-linejoin: round; }
+.schem .flow.idle { opacity: 0; }
+.r-ox { stroke: #338ced; --c: #338ced; }
+.r-fu { stroke: #e76624; --c: #e76624; }
+.r-signal { stroke: #00a888; --c: #00a888; }
+.r-he { stroke: #9887ef; --c: #9887ef; }
+.r-power { stroke: #d28e05; --c: #d28e05; }
+.r-exhaust { stroke: #e24d8b; --c: #e24d8b; }
+.r-mech { stroke: #9c9c9c; --c: #9c9c9c; }
+.pipe.r-ox, .pipe.r-fu { stroke-width: 7; }
+.flow.r-ox, .flow.r-fu { stroke-width: 3; stroke-dasharray: 8 12; }
+.pipe.r-he { stroke-width: 4; }
+.flow.r-he { stroke-width: 2; stroke-dasharray: 6 14; }
+.pipe.r-power { stroke-width: 2; stroke-dasharray: 12 8; opacity: 0.5; }
+.flow.r-power { stroke-width: 2; stroke-dasharray: 12 8; }
+.pipe.r-signal { stroke-width: 1.5; stroke-dasharray: 2 4; opacity: 0.4; }
+.flow.r-signal { stroke-width: 2; stroke-dasharray: 2 8; }
+.pipe.r-exhaust { stroke-width: 14; opacity: 0.2; }
+.flow.r-exhaust { stroke-width: 6; stroke-dasharray: 10 10; opacity: 0.8; }
+.pipe.r-mech { stroke-width: 2; opacity: 0.8; }
+.flow.r-mech { display: none; }
+.legend .flow.still { stroke-dashoffset: 0; }
+.schem .wire { fill: none; stroke-width: 1.2; stroke-dasharray: 2 4; opacity: 0.35; }
+.schem .wire.bus { stroke-width: 1.5; }
+.schem .wire.lit { opacity: 1; stroke-width: 2; }
+
+/* parts */
+.schem .comp { cursor: pointer; outline: none; }
+.schem .comp .vessel, .schem .comp .box, .schem .comp .injector, .schem .comp .engine, .schem .comp .meter {
+  fill: var(--surface-2); stroke: #6f6f6f; stroke-width: 1.5; transition: stroke 0.15s;
+}
+.schem .vessel.tank-ox { stroke: #338ced; }
+.schem .vessel.tank-fu { stroke: #e76624; }
+.schem .box.gpu { stroke: #00a888; }
+.schem .engine { fill: #2a2b2d; }
+.schem .glow { fill: url(#glow-grad); opacity: 0; pointer-events: none; transition: opacity 0.15s; }
+.schem .plume { fill: url(#plume-grad); opacity: 0; pointer-events: none; transition: opacity 0.15s; }
+.schem .hit { fill: transparent; }
+.schem .filter { fill: var(--surface-2); stroke: #cfcfcf; stroke-width: 1.3; }
+.schem .meter-sym, .schem .reg-sym { fill: none; stroke: #cfcfcf; stroke-width: 1.5; }
+.schem .pump-sym { fill: #cfcfcf; }
+.schem .tap-dot { fill: #cfcfcf; }
+.schem .ground { fill: url(#hatch); stroke: #6f6f6f; }
+.schem .mech { fill: none; stroke: #9c9c9c; stroke-width: 2; }
+.schem .mech.heavy { stroke-width: 4; }
+.schem .bowtie { fill: var(--surface-2); stroke: #cfcfcf; stroke-width: 1.5; }
+.schem .bowtie.open { fill: #cfcfcf; }
+.schem .cell-wall { fill: rgba(255, 255, 255, 0.015); stroke: #4a4b4e; stroke-width: 1.5; stroke-dasharray: 6 5; }
+.schem .comp:hover .vessel, .schem .comp:hover .box, .schem .comp:hover .injector, .schem .comp:hover .engine,
+.schem .comp:hover .meter, .schem .comp:hover .cell-wall, .schem .comp:focus-visible .vessel, .schem .comp:focus-visible .box,
+.schem .comp:focus-visible .engine, .schem .comp:focus-visible .injector { stroke: var(--text-primary); }
+.schem .comp.lit .vessel, .schem .comp.lit .box, .schem .comp.lit .injector, .schem .comp.lit .engine,
+.schem .comp.lit .meter, .schem .comp.lit .bowtie, .schem .comp.lit .filter { stroke: var(--accent); stroke-width: 2.5; }
+.schem .comp.lit .cell-wall { stroke: var(--accent); }
+.schem .comp.lit .hit { fill: rgba(51, 140, 237, 0.1); }
+
+/* text */
+.schem text { font-family: var(--font); pointer-events: none; }
+.schem .c-label { fill: var(--text-secondary); font-size: 12px; }
+.schem .c-label.caps { font-size: 11px; letter-spacing: 0.1em; fill: var(--text-tertiary); }
+.schem .c-label.on-engine { fill: #d8d8d8; font-size: 11px; }
+.schem .v-big { fill: var(--text-primary); font-size: 13px; font-weight: 600; }
+.schem .v-small { fill: var(--text-secondary); font-size: 10px; }
+
+/* sensors */
+.schem .sensor { cursor: pointer; outline: none; }
+.schem .sensor circle { fill: var(--surface-1); stroke: #cfcfcf; stroke-width: 1.4; }
+.schem .sensor:hover circle, .schem .sensor:focus-visible circle { stroke: var(--text-primary); stroke-width: 2; }
+.schem .sensor.lit circle { stroke: var(--accent); stroke-width: 2.5; }
+.schem .sensor.alarm circle { stroke: var(--critical); stroke-width: 2.5; fill: #3a1718; }
+.schem .s-tag { fill: var(--text-primary); font: 600 8.5px var(--mono); text-anchor: middle; }
+.schem .s-tag.big { font-size: 11px; }
+.schem .s-val { fill: var(--text-primary); font: 600 11.5px var(--mono); font-variant-numeric: tabular-nums; }
+.schem .s-val.alarm { fill: #ff8d8d; }
+.schem .stem { stroke: #8a8a8a; stroke-width: 1.2; }
+
+/* inspector */
+.inspector { position: sticky; top: 76px; max-height: calc(100vh - 92px); overflow: auto; padding: 14px 16px; }
+.inspector[hidden] { display: none; }
+.insp-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.insp-head h2 { font-size: 16px; margin: 2px 0 0; }
+.kicker { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); font-weight: 700; }
+.insp-close { padding: 2px 8px; line-height: 1.4; }
+.inspector .what { color: var(--text-secondary); margin: 6px 0 4px; }
+.inspector section { margin-top: 14px; }
+.inspector h3 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-secondary); margin: 0 0 8px; }
+.inspector h3 .muted { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.inspector .note { color: var(--text-secondary); font-size: 12px; margin-bottom: 8px; padding: 6px 8px; border-left: 2px solid var(--border); }
+.insp-sensors { display: flex; flex-direction: column; gap: 8px; }
+.is-card { background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px 6px; }
+.is-card.alarm { border-color: var(--critical); }
+.is-card.flash { animation: flash 1.2s ease-out; }
+@keyframes flash { from { box-shadow: 0 0 0 3px var(--accent); } to { box-shadow: 0 0 0 3px transparent; } }
+.is-chart { height: 70px; }
+.is-stats { font: 10.5px var(--mono); color: var(--text-secondary); margin-top: 4px; line-height: 1.5; }
+.is-stats .ok, .insp-table .ok { color: var(--good); }
+.pill { font-size: 10px; color: #e9a8c4; border: 1px solid #6b3550; border-radius: 999px; padding: 0 6px; white-space: nowrap; }
+.insp-table td { white-space: normal; vertical-align: top; }
+.insp-table td:first-child { font-family: var(--font); }
+.insp-table tr.alarm td:first-child b { color: var(--critical); }
+.links { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: start; }
+.links .dir { color: var(--text-tertiary); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; padding-top: 5px; }
+.links > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 3px 8px; border-radius: 999px; }
+.chip .via { color: var(--text-tertiary); font-size: 11px; }
+.chip .sw { width: 12px; height: 4px; border-radius: 2px; background: var(--c); margin-right: -2px; }
+.bullets { margin: 0; padding-left: 18px; color: var(--text-secondary); font-size: 12.5px; display: flex; flex-direction: column; gap: 5px; }
+.bullets b { color: var(--text-primary); font-weight: 600; }
+.insp-faults { margin-top: 14px; }
+.insp-faults summary { cursor: pointer; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-secondary); margin-bottom: 8px; }
+
+@media (max-width: 1300px) {
+  /* narrow screens: the inspector slides in over the right edge instead of taking a column */
+  .schem-view.inspecting { grid-template-columns: 1fr; }
+  .inspector {
+    position: fixed; top: 0; right: 0; bottom: 0; width: min(420px, 92vw); max-height: none; z-index: 30;
+    border-radius: 0; border-width: 0 0 0 1px; box-shadow: -12px 0 32px rgba(0, 0, 0, 0.5); animation: slide-in 0.18s ease-out;
+  }
+}
+@keyframes slide-in { from { transform: translateX(40px); opacity: 0; } }
+.schem .comp.alarm .vessel, .schem .comp.alarm .box, .schem .comp.alarm .injector, .schem .comp.alarm .engine,
+.schem .comp.alarm .meter { stroke: var(--critical); stroke-width: 3; }
+.schem .comp.alarm .hit { fill: rgba(220, 60, 61, 0.12); }
+.schem .comp.alarm { filter: drop-shadow(0 0 5px rgba(220, 60, 61, 0.9)); }
+.schem-alarms { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 10px; font-size: 12px; color: var(--text-secondary); min-height: 26px; }
+.schem-alarms.active { color: var(--text-primary); }
+.schem-alarms .icon { font-weight: 700; color: var(--critical); }
+.schem-alarms .icon.ok { color: var(--good); }
+.chip.alarm { border-color: var(--critical); }

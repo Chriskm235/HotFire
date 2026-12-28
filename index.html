@@ -67,7 +67,12 @@
         <span class="muted" id="tp-adapter"></span>
       </section>
 
-      <div class="layout">
+      <div class="tabs" role="tablist" aria-label="Views">
+        <button type="button" role="tab" id="tab-telemetry" aria-controls="view-telemetry" aria-selected="true">Telemetry</button>
+        <button type="button" role="tab" id="tab-schematic" aria-controls="view-schematic" aria-selected="false" tabindex="-1">Engine schematic</button>
+      </div>
+
+      <div class="layout" id="view-telemetry" role="tabpanel" aria-labelledby="tab-telemetry">
         <section class="charts" id="charts" aria-label="Strip charts"></section>
 
         <aside class="side">
@@ -111,6 +116,19 @@
             <p>Charts draw straight from GPU buffers. About 2.4 KB of finished numbers comes back each frame, and JavaScript only formats them as text. <a href="./tests.html">Every kernel is unit-tested →</a></p>
           </section>
         </aside>
+      </div>
+
+      <div class="schem-view" id="view-schematic" role="tabpanel" aria-labelledby="tab-schematic" hidden>
+        <section class="panel schem-panel">
+          <div class="schem-top">
+            <h2>Engine and test stand <span class="muted">· live · select any part or sensor to inspect it</span></h2>
+            <div class="legend" id="schem-legend" aria-label="Legend"></div>
+          </div>
+          <div class="schem-alarms" id="schem-alarms" role="status" aria-live="polite"></div>
+          <div class="schem-host" id="schem-host"></div>
+          <p class="schem-foot muted">Line speed follows the measured flows and Pc. A part or sensor outlined in red is over a redline in the current window. Every value is a GPU readout, the same numbers as the Telemetry tab.</p>
+        </section>
+        <aside class="panel inspector" id="inspector" aria-label="Component inspector" hidden></aside>
       </div>
     </main>
 
