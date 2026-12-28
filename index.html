@@ -26,8 +26,7 @@
       </div>
       <nav class="controls" aria-label="Controls">
         <button type="button" class="go-live" id="btn-go-live" hidden title="Back to the newest data (End)">● Go Live</button>
-        <button id="btn-pause" type="button" aria-pressed="false">Pause</button>
-        <div class="seg" role="group" aria-label="Window length" id="window-seg">
+        <div class="seg" role="group" aria-label="Window length (or drag the timeframe handles on the timeline)" id="window-seg">
           <button type="button" data-window="1">1 s</button>
           <button type="button" data-window="5">5 s</button>
           <button type="button" data-window="10" aria-pressed="true">10 s</button>
@@ -49,11 +48,13 @@
           <span class="tl-time" id="tl-time" aria-live="polite">—</span>
           <span class="tl-res" id="tl-res"></span>
         </div>
-        <div class="tl-scrub" title="The whole run. Click or drag to go back; ← → anywhere on the page (Shift: 10 s). The blue rail marks the part still held at full rate.">
+        <div class="tl-scrub" title="The whole run. Click or drag to go back; ← → anywhere on the page (Shift: 10 s). Drag the handles at either end of the shaded timeframe to set its start and end. The blue rail marks the part still held at full rate.">
           <div class="tl-track" id="tl-track" role="slider" tabindex="0" aria-label="Timeline: playhead position in the run (arrow keys move it anywhere on the page)" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
             <div class="tl-notches" id="tl-notches" aria-hidden="true"></div>
             <div class="tl-window" id="tl-window"></div>
             <div class="tl-playhead" id="tl-playhead"></div>
+            <div class="tl-handle start" id="tl-start" role="slider" tabindex="0" aria-label="Start of the timeframe (← → move it; Shift: 1 s)" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"></div>
+            <div class="tl-handle end" id="tl-end" role="slider" tabindex="0" aria-label="End of the timeframe, the playhead (← → move it; Shift: 1 s)" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"></div>
             <div class="tl-hover" id="tl-hover" hidden></div>
           </div>
           <div class="tl-rail" aria-hidden="true"><div class="tl-ring" id="tl-ring"></div></div>

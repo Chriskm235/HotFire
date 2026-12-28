@@ -327,6 +327,15 @@ body.reviewing .tl-state { color: var(--warning); }
 .tl-window { position: absolute; top: 0; bottom: 0; background: rgba(255, 255, 255, 0.12); border-left: 1px solid rgba(255, 255, 255, 0.3); pointer-events: none; }
 .tl-playhead { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--text-primary); border-radius: 1px; pointer-events: none; }
 .tl-hover { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(255, 255, 255, 0.4); pointer-events: none; }
+/* The timeframe's handles: grips like [ ] outside each edge of the shaded window, so they never cover each other. */
+.tl-handle { position: absolute; top: -4px; bottom: -4px; width: 7px; z-index: 2; cursor: ew-resize; touch-action: none; background: var(--text-secondary); border: 1px solid var(--bg); outline: none; }
+.tl-handle.start { margin-left: -7px; border-radius: 3px 0 0 3px; }
+.tl-handle.end { border-radius: 0 3px 3px 0; }
+.tl-handle::before { content: ''; position: absolute; left: -4px; right: -4px; top: -3px; bottom: -3px; } /* a wider hit area than the grip */
+.tl-handle::after { content: ''; position: absolute; left: 2px; top: 4px; bottom: 4px; width: 1px; background: var(--bg); opacity: 0.6; }
+.tl-handle:hover, .tl-handle.dragging { background: var(--text-primary); }
+.tl-handle:focus-visible { background: var(--accent); }
+.tl-handle[hidden] { display: none; }
 body.reviewing .kpi { border-color: rgba(251, 179, 21, 0.45); }
 body.reviewing .tl-time { color: var(--warning); }
 

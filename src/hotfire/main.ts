@@ -182,20 +182,21 @@ async function start() {
   }
 
   // ── controls ──────────────────────────────────────────────────────────────
-  let paused = false;
+  /** The timeframe's length. A preset button sets it; dragging a timeframe handle on the timeline makes it custom. */
   let windowSeconds = 10;
-  const pauseBtn = $('btn-pause');
-  pauseBtn.addEventListener('click', () => {
-    paused = !paused;
-    pauseBtn.textContent = paused ? 'Resume' : 'Pause';
-    pauseBtn.setAttribute('aria-pressed', String(paused));
-  });
-  $('window-seg').querySelectorAll<HTMLButtonElement>('button').forEach((b) =>
-    b.addEventListener('click', () => {
-      windowSeconds = Number(b.dataset.window);
-      $('window-seg').querySelectorAll('button').forEach((o) => o.setAttribute('aria-pressed', String(o === b)));
-    }),
-  );
+  /** True when the timeframe came from the timeline's handles, not a preset button. */
+  let customWindow = false;
+  /** Shortest timeframe the handles can make. */
+  const MIN_WINDOW_SECONDS = 0.1;
+  const windowBtns = $('window-seg').querySelectorAll<HTMLButtonElement>('button');
+  /** Set the timeframe's length; `preset` is the button that chose it, or null for a custom timeframe (no button selected). */
+  const setWindow = (seconds: number, preset: HTMLButtonElement | null) => {
+    windowSeconds = seconds;
+    customWindow = !preset;
+    windowBtns.forEach((o) => o.setAttribute('aria-pressed', String(o === preset)));
+    updateTimeline();
+  };
+  windowBtns.forEach((b) => b.addEventListener('click', () => setWindow(Number(b.dataset.window), b)));
   // ── timeline: scrub through the whole run ────────────────────────────────
   // The playhead is a stream sample index. Following = always the newest sample. Positions
   // are bookkeeping (where in the run to look); every number shown is still computed on the GPU.
@@ -248,11 +249,70 @@ async function start() {
     if (!engine.totalSamples) return;
     tlHover.hidden = false;
     tlHover.style.left = `${f * 100}%`;
-    tooltip.innerHTML = `<div class="t-head">Timeline</div>T+ ${clock((f * engine.totalSamples) / engine.sampleRate)}`;
+    tooltip.innerHTML = handleDrag
+      ? `<div class="t-head">Timeframe</div>T+ ${clock(windowStart() / engine.sampleRate)} → ${follow ? 'live' : `T+ ${clock(currentEnd() / engine.sampleRate)}`} · ${clock(windowSeconds)}`
+      : `<div class="t-head">Timeline</div>T+ ${clock((f * engine.totalSamples) / engine.sampleRate)}`;
     tooltip.hidden = false;
     tooltip.style.left = `${e.clientX + 14}px`;
     tooltip.style.top = `${e.clientY + 14}px`;
   });
+  // ── the timeframe's handles: drag either end of the shaded window ──────────
+  // Start handle: moves the start, the end (playhead) stays. End handle: moves the end, the start stays;
+  // to the right end of the track it follows live. Either makes the timeframe custom.
+  const startHandle = $('tl-start');
+  const endHandle = $('tl-end');
+  const minWindow = () => Math.max(1, Math.round(MIN_WINDOW_SECONDS * engine.sampleRate));
+  /** Stream sample where the timeframe starts. */
+  const windowStart = () => Math.max(0, currentEnd() - Math.round(windowSeconds * engine.sampleRate));
+  const moveStart = (sample: number) => {
+    const end = currentEnd();
+    const start = Math.max(0, Math.min(Math.round(sample), end - minWindow()));
+    setWindow(Math.max(MIN_WINDOW_SECONDS, (end - start) / engine.sampleRate), null);
+  };
+  /** Move the end to `sample`, keeping the start at `start`; at the end of the run it follows live. */
+  const moveEnd = (sample: number, start: number) => {
+    const total = engine.totalSamples;
+    const end = Math.min(total, Math.max(Math.round(sample), start + minWindow()));
+    if (end >= total) setFollow(true);
+    else {
+      if (playing) playing = false;
+      seek(end);
+    }
+    setWindow(Math.max(MIN_WINDOW_SECONDS, (end - start) / engine.sampleRate), null);
+  };
+  let handleDrag: { which: 'start' | 'end'; anchor: number } | null = null;
+  for (const [el, which] of [[startHandle, 'start'], [endHandle, 'end']] as const) {
+    el.addEventListener('pointerdown', (e) => {
+      e.stopPropagation(); // not a scrub of the whole window
+      if (!engine.totalSamples) return;
+      el.setPointerCapture(e.pointerId);
+      el.focus({ preventScroll: true });
+      handleDrag = { which, anchor: windowStart() };
+      el.classList.add('dragging');
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!handleDrag || handleDrag.which !== which) return;
+      const f = fracAt(e);
+      // the last bit of the track means "now", as with the scrub
+      const sample = f >= 0.998 ? engine.totalSamples : f * engine.totalSamples;
+      if (which === 'start') moveStart(sample);
+      else moveEnd(sample, handleDrag.anchor);
+    });
+    const done = () => {
+      handleDrag = null;
+      el.classList.remove('dragging');
+    };
+    el.addEventListener('pointerup', done);
+    el.addEventListener('pointercancel', done);
+    el.addEventListener('keydown', (e) => {
+      if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || !engine.totalSamples) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const step = (e.shiftKey ? 1 : 0.1) * engine.sampleRate * (e.key === 'ArrowLeft' ? -1 : 1);
+      if (which === 'start') moveStart(windowStart() + step);
+      else moveEnd(currentEnd() + step, windowStart());
+    });
+  }
   const endDrag = () => (dragging = false);
   tlTrack.addEventListener('pointerup', endDrag);
   tlTrack.addEventListener('pointercancel', endDrag);
@@ -271,6 +331,7 @@ async function start() {
     (e) => {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
       if (e.ctrlKey || e.altKey || e.metaKey || editsText(e.target) || dialog.open || !engine.totalSamples) return;
+      if (e.target === startHandle || e.target === endHandle) return; // they move their own edge
       e.preventDefault();
       e.stopPropagation();
       const step = (e.shiftKey ? 10 : 1) * engine.sampleRate;
@@ -330,9 +391,18 @@ async function start() {
     $('tl-playhead').style.left = `${pct(end)}%`;
     $('tl-window').style.left = `${pct(end - w)}%`;
     $('tl-window').style.width = `${pct(end) - pct(end - w)}%`;
+    startHandle.style.left = `${pct(end - w)}%`;
+    endHandle.style.left = `${pct(end)}%`;
+    startHandle.hidden = endHandle.hidden = total === 0;
+    for (const [el, at] of [[startHandle, end - w], [endHandle, end]] as const) {
+      el.setAttribute('aria-valuemax', (D / rate).toFixed(1));
+      el.setAttribute('aria-valuenow', (at / rate).toFixed(1));
+      el.setAttribute('aria-valuetext', `T+ ${clock(at / rate)}`);
+    }
     $('tl-ring').style.left = `${pct(engine.oldestInRing)}%`;
     $('tl-ring').hidden = total === 0;
-    const timeText = total === 0 ? '—' : follow ? `T+ ${clock(total / rate)}` : `T+ ${clock(end / rate)} · ${clock((total - end) / rate)} behind live`;
+    const custom = customWindow ? ` · ${clock(w / rate)} timeframe` : '';
+    const timeText = total === 0 ? '—' : (follow ? `T+ ${clock(total / rate)}` : `T+ ${clock(end / rate)} · ${clock((total - end) / rate)} behind live`) + custom;
     $('tl-time').textContent = timeText;
     const v = engine.currentView;
     const res = $('tl-res');
@@ -353,7 +423,7 @@ async function start() {
   /** The stand's discretes (arm state, valves) over the run, by sample, for the schematic and its timeline. */
   const standLog = new StandLog();
   const viewerId = Math.random().toString(36).slice(2);
-  listenLocal(hub, { viewerId, paused: () => paused });
+  listenLocal(hub, { viewerId, paused: () => false });
   let socket: WebSocketSource | null = null;
   const useSocket = (ws: WebSocketSource | null) => {
     if (socket && socket !== ws) socket.close();
@@ -541,7 +611,7 @@ async function start() {
       if (playhead >= engine.totalSamples) setFollow(true);
     }
     const enc = device.createCommandEncoder();
-    if (!paused) {
+    {
       // live sources: everything that has arrived; recordings: dt × sample rate
       let n = hub.budget(dt, MAX_CHUNK);
       while (n > 0) {
@@ -563,7 +633,7 @@ async function start() {
     // An old window has no full-rate samples left to transform: draw no bins (an empty chart), not a stale spectrum.
     const bins = engine.currentView.spectrum ? FFT_SIZE / 2 + 1 : 0;
     if (view === 'telemetry') renderer.drawSpectrum(enc, specCanvas, engine.fft.amp, bins, [-80, 20], hexToRgb(GROUP_COLORS.vibration));
-    if (!paused && hub.active) schem.tick(dt);
+    if (hub.active) schem.tick(dt);
     ctx.submit(enc);
     engine.afterSubmit().catch((e) => console.error(e));
 
@@ -612,7 +682,7 @@ async function start() {
       pill.classList.remove('firing');
     } else {
       const text = s.status?.text ? `${s.meta.source} · ${s.status.text}` : s.meta.source;
-      $('phase-name').textContent = paused ? `PAUSED · ${text}` : text;
+      $('phase-name').textContent = text;
       const quiet = (performance.now() - s.lastDataAt) / 1000;
       $('phase-time').textContent =
         health === 'ended' ? `ended · ${s.ended}` : health === 'stalled' ? `no data for ${quiet.toFixed(0)} s` : (s.status?.detail ?? '');
