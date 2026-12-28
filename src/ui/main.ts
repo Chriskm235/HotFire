@@ -5,6 +5,7 @@ import { ChartRenderer, type ChartSpec } from '../gpu/charts';
 import { HotFireSimulator, PHASES, SEQUENCE_PERIOD_S, type TestMode } from '../sim/hotfire';
 import { GM_CHANNEL, HEARTBEAT_MS, TIMEOUT_MS, type GmToViewer, type ViewerToGm } from './gm-link';
 import { Schematic } from './schematic';
+import { COMPONENT_BY_ID, type ComponentId } from './schematic-model';
 import { nf, hexToRgb } from './format';
 
 const SAMPLE_RATE = 20_000; // per channel
@@ -151,7 +152,12 @@ async function start() {
       if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') showView(k === 'telemetry' ? 'schematic' : 'telemetry', true);
     });
   }
-  if (location.hash === '#schematic') showView('schematic');
+  // Deep links: #schematic opens the schematic tab; #schematic/<part> also opens that part's inspector.
+  if (location.hash.startsWith('#schematic')) {
+    const part = location.hash.split('/')[1];
+    showView('schematic');
+    if (part && part in COMPONENT_BY_ID) schem.select(part as ComponentId);
+  }
 
   // ── controls ──────────────────────────────────────────────────────────────
   let paused = false;
@@ -186,6 +192,9 @@ async function start() {
     modeSelect.classList.toggle('held', mode !== 'auto');
   };
   modeSelect.addEventListener('change', () => applyMode(modeSelect.value as TestMode));
+  // ?mode=burn (or prefire, coast, pulse, purge) starts with the stand held in that phase.
+  const startMode = new URLSearchParams(location.search).get('mode');
+  if (startMode && PHASES.some((p) => p.id === startMode)) applyMode(startMode as TestMode);
 
   // Game Master: a second page that injects faults over a BroadcastChannel. The viewer
   // reports state back but never shows which faults are active; that is the operator's job.

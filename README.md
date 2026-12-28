@@ -2,12 +2,14 @@
 
 A browser-based, real-time viewer for rocket-engine **hot-fire test data**. All data processing runs in **WebGPU compute shaders**, and every kernel has **human-readable, auditable unit tests** that run on a real GPU.
 
-**▶ Live demo:** `https://<your-github-user>.github.io/<repo>/` (needs a WebGPU browser: current Chrome or Edge, Safari 26+, or Firefox 141+ on Windows)
-**▶ Run the GPU unit tests on your own GPU:** `…/tests.html`
-**▶ Game Master (failure injection):** `…/gamemaster.html`, opened next to the viewer
-**▶ Engine schematic with component inspector:** `…/#schematic`
+Built to explore GPU-side reduction of high-rate hot-fire telemetry, and test design that a test engineer can audit line by line.
 
-![Dashboard](docs/screenshot.jpg)
+**▶ [Live demo](https://chriskm235.github.io/HotFire/)** (needs a WebGPU browser; see [Browser notes](#browser-notes))
+**▶ [Run the GPU unit tests on your own GPU](https://chriskm235.github.io/HotFire/tests.html)**
+**▶ [Game Master (failure injection)](https://chriskm235.github.io/HotFire/gamemaster.html)**, opened next to the viewer
+**▶ [Engine schematic with component inspector](https://chriskm235.github.io/HotFire/?mode=burn#schematic/chamber)**
+
+![Telemetry view during the pulse train, 8.5 s into the sequence](docs/telemetry.png)
 
 ## What it does
 
@@ -46,6 +48,10 @@ The viewer's **Engine schematic** tab is a live P&ID-style drawing of the stand:
 - **What flows where.** Oxidiser, fuel, helium, electrical power, sensor signals, exhaust and mechanical load paths each have their own colour *and* line style (validated as a colour-blind-safe set). Dashes move at the measured flow rate, so a closed valve, a starved line or a leak flowing with the valve shut is visible at a glance.
 - **Inspector.** Click any part or sensor and an inspector opens at the side (a slide-in drawer on narrow screens). It shows GPU strip charts and live values for every sensor on that part with μ, σ, min, max and redline status, what it is connected to (clickable), how it affects the other readings ("injector pressure = Pc + 38 psi × (flow/nominal)²"), and which Game Master failures can start there.
 - **Alarms.** A part or sensor over a redline turns red, and a status line names it, e.g. *Combustion chamber · O/F*.
+
+![Engine schematic during a held burn, with the combustion chamber's inspector open](docs/schematic.png)
+
+**Links into the viewer.** `?mode=burn` (or `prefire`, `coast`, `pulse`, `purge`) starts with the stand held in that phase. `#schematic` opens this tab, and `#schematic/chamber` also opens that part's inspector (part ids are in [`schematic-model.ts`](src/ui/schematic-model.ts), e.g. `injector`, `tank-ox`, `feed-fu`, `valve`).
 
 The drawing only places GPU readouts; its one calculation (line speed = measured flow ÷ nominal) is tested, as is the map itself: every channel drawn on the right part, every connection real, and every set point quoted in an explanation read from the simulator's own constants.
 
@@ -94,6 +100,8 @@ The same spec files run in three places:
 
 A sample report from an NVIDIA GPU is in [`docs/TEST_REPORT.md`](docs/TEST_REPORT.md).
 
+**Soak test.** [`test/soak.ts`](test/soak.ts) runs the simulator and the full GPU pipeline frame after frame, with Game Master faults starting and ending at random, and fails if memory grows or frames get slower over time. In a 60-minute run on an RTX 5070 Ti, memory stayed flat: JavaScript heap 9.9 → 10.2 MB, with the fault history held at its 40-entry cap. Frame time rose once, from about 1.3 ms to 4.3 ms, when other programs started using the GPU (a fresh run started at the higher figure), then held steady, still far under the 16.7 ms a frame gets at 60 frames/s.
+
 ## Numerical design notes
 
 - **Variance in float32.** Each thread uses Welford updates; partials are combined with Chan's parallel merge in a workgroup tree reduction, then across workgroups. Samples are accumulated as `x − K`, where K is the window's first sample, so the accumulators stay small on large offsets. `finalize.wgsl` adds K back; that one float32 rounding (relative error ≤ 6·10⁻⁸) is far below sensor resolution.
@@ -118,12 +126,19 @@ npm install
 npm run dev        # http://localhost:5173
 npm test           # GPU unit tests in Node, writes TEST_REPORT.md
 npm run build      # static site in dist/
+npm run soak       # long-run memory and frame-time check (20 min; SOAK_MINUTES=60 for longer)
 ```
 
-### Publish on GitHub Pages
+### Browser notes
 
-1. Create a GitHub repository and push this project to `main`.
-2. In the repo, go to **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+- **WebGPU is required.** Current Chrome or Edge on desktop is the safest choice. Safari 26+ and Firefox 141+ (on Windows) also have WebGPU. Without it the page says so instead of drawing.
+- **Game Master and viewer must be in the same browser**, because they talk over a `BroadcastChannel`. Keep both windows visible side by side: browsers pause or throttle hidden tabs, and a paused viewer stops reporting to the Game Master.
+- **One viewer at a time.** Several viewers open at once all run the full pipeline on the same GPU, which lowers the frame rate of each.
+
+### Deploy your own copy
+
+1. Fork the repository (or push this project to a new one on `main`).
+2. Go to **Settings → Pages → Build and deployment → Source: GitHub Actions**.
 3. The [`deploy.yml`](.github/workflows/deploy.yml) workflow builds and publishes on every push. The site is served from a relative base, so any repo name works.
 
 ## Data
@@ -145,6 +160,7 @@ src/gpu/engine.ts          per-frame orchestration and readback
 src/gpu/charts.ts          WebGPU strip charts and spectrum
 src/testing/               harness, CPU reference, GPU test kit, specs
 test/gpu.test.ts           Vitest entry point (Node + Dawn)
+test/soak.ts               long-run soak test (npm run soak)
 ```
 
 ## Possible next steps
@@ -154,3 +170,7 @@ test/gpu.test.ts           Vitest entry point (Node + Dawn)
 - GPU timestamp queries to report per-kernel cost.
 - Server-side reuse: the same WGSL kernels run headless under Dawn in Node, the same way the tests run.
 
+
+## License
+
+[MIT](LICENSE)
