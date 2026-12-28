@@ -2,7 +2,7 @@
 
 **HotFire** is a browser-based, real-time viewer for rocket-engine **hot-fire test data**. All data processing runs in **WebGPU compute shaders**, and every kernel has **human-readable, auditable unit tests** that run on a real GPU. It only reads data: anything that speaks its [ingest API](docs/API.md) can feed it, in CSV, TSV, JSON, NDJSON, binary arrays or WAV, over a WebSocket, `postMessage`, a `BroadcastChannel`, a JavaScript call or a dropped file.
 
-The **Game Master** is a separate tool that generates the data: a simulated test stand with a failure-injection console, used to test HotFire and to train operators. It talks to HotFire through the same public API as any other source.
+The **Game Master** is a separate tool that generates the data: a simulated test stand with a failure-injection console and an operator console for firing it, used to test HotFire and to train operators. It talks to HotFire through the same public API as any other source.
 
 Built to explore GPU-side reduction of high-rate hot-fire telemetry, and test design that a test engineer can audit line by line.
 
@@ -116,7 +116,7 @@ The drawing only places GPU readouts; its one calculation (line speed = measured
 
 ## Game Master: simulator and failure injection
 
-Open [`gamemaster.html`](https://chriskm235.github.io/HotFire/gamemaster.html), or **Data source → Open the Game Master** in HotFire. A Web Worker runs the simulated DAQ: **16 channels at 20 kHz** of 16-bit ADC counts from a ~100 lbf MMH/MON-3 thruster on a vacuum stand. The test sequence is pre-fire, a 3 s steady-state burn, coast, a 50 ms / 100 ms pulse train, then purge. **Test mode** loops the full sequence or holds the stand in any one phase (`?mode=burn`, `prefire`, `coast`, `pulse` or `purge`). A chip shows how many HotFire viewers are listening; a viewer opened later picks up the stream on its own.
+Open [`gamemaster.html`](https://chriskm235.github.io/HotFire/gamemaster.html), or **Data source → Open the Game Master** in HotFire. A Web Worker runs the simulated DAQ: **16 channels at 20 kHz** of 16-bit ADC counts from a ~100 lbf MMH/MON-3 thruster on a vacuum stand. The test sequence is pre-fire, a 3 s steady-state burn, coast, a 50 ms / 100 ms pulse train, then purge. **Test mode** loops the full sequence, holds the stand in any one phase (`?mode=burn`, `prefire`, `coast`, `pulse` or `purge`), or hands it to the **Operator console** (`?mode=console`). A chip shows how many HotFire viewers are listening; a viewer opened later picks up the stream on its own.
 
 Pick a failure, tune it, choose when it starts (immediately or at the next ignition, after an optional delay), how fast it grows, and when it ends (when cleared, after a set time, or at shutdown). **Hard start** and **Fuel starvation** are one-click anomalies that trip the Pc and O/F redlines on the next firing. **Random fault** picks one with random settings and a 2–10 s delay. HotFire shows only that its data comes from the Game Master, never which faults are active, so it works as an operator training drill. Each fault card lists the clues the operator should find.
 
@@ -134,6 +134,27 @@ The faults change the simulator's physics or what one sensor reports ([`faults.t
 
 **Download a recording** simulates a fresh run in the current test mode, with the faults that are live, and saves it as CSV, TSV, NDJSON, JSON or WAV, in ADC counts or engineering units. Load it in HotFire with **Data source → Recording** to try the file formats.
 
+### Operator console
+
+The **Operator console** tab is the screen a test-stand operator fires the engine from. No one opens the main valve by hand. The operator sets the stand up while it is SAFE, turns the arm key, and arms once every permissive is met. Then they press FIRE, and the controller ([`sim/console.ts`](src/gamemaster/sim/console.ts)) runs the countdown and the loaded sequence. It shuts the engine down on its own if a redline is exceeded.
+
+![The operator console 2 s into a 3 s burn: every redline watched, the main valve open, HotFire recording](docs/console.png)
+
+```
+SAFE ─ARM→ ARMED ─FIRE→ COUNTDOWN ─T−0→ FIRING ─end→ POST-FIRE PURGE (3 s) → SAFE
+              │  DISARM      │ HOLD / RESUME   │ redline, ABORT (Esc) or key off
+              └→ SAFE        └→ SAFE if a        └→ ABORT: valve shut, purge 3 s, stays until RESET
+                                permissive is lost
+```
+
+- **Permissives** to arm: arm key ON, test cell confirmed clear, DAQ recording (a HotFire viewer is showing the stream), cell vacuum below 1 torr, helium isolation open, each run tank within ±10 psi of its regulator setpoint, vents closed, purge closed. They are checked until T−0. If one is lost during a countdown, the stand is safed and the countdown recycled.
+- **Stand plumbing**, locked unless SAFE or ABORT: helium isolation HV-101; tank pressurisation PV-201/301 and vents VV-202/302; GN₂ injector purge PG-401; vacuum pumps VP-501; and the ox and fuel regulator setpoints (150–290 psia). These change the simulator's physics. A vented tank blows down to 14.7 psia. A pressurised one refills through a self-relieving regulator at up to 60 psi/s. A tank with no helium is locked up and blows down as it feeds the engine. The purge holds the injector manifolds at 35 psia. With the pumps off, the cell pressure climbs.
+- **Fire sequence**: one steady burn (0.1–30 s) or a pulse train (on/off times and count), with a 3–30 s countdown. The sequencer counts samples, so a 2 s burn at 20 kHz is exactly 40,000 open samples.
+- **Redlines**: the limits HotFire marks on its charts, plus low Pc once the valve has been open 0.3 s (no light or starvation). Each has a persistence: 0.5 ms for Pc high, 100 ms for temperatures. Any one can be inhibited, except during a firing. The controller acts on the DAQ readings, so a failed sensor trips a redline as it would on a real stand. A burnt-out throat thermocouple aborts a healthy burn.
+- **Event log**: every command, refusal and abort, with its reason.
+
+The fault library works alongside the console. Inject a hard start from the other tab while an operator fires, and the controller aborts 6 ms after T−0. HotFire receives the console's state as stream status (`OPERATOR · FIRING`, `T+1.25 s`).
+
 ## Testing: built to be audited
 
 The tests are written to be read by an engineer who does not write WebGPU. Each test has:
@@ -144,7 +165,7 @@ The tests are written to be read by an engineer who does not write WebGPU. Each 
 
 Expected values are either worked out by hand in the test file or come from a deliberately simple **float64 CPU reference** ([`src/testing/reference.ts`](src/testing/reference.ts)). The tests call the **production shaders**, with no mocks, through a thin wrapper ([`src/testing/gpu-kit.ts`](src/testing/gpu-kit.ts)).
 
-92 tests and 475 checks in 11 suites ([`src/testing/specs/`](src/testing/specs)). Highlights:
+101 tests and 534 checks in 12 suites ([`src/testing/specs/`](src/testing/specs)). Highlights:
 
 - **Numerical stability.** On a 10⁶ offset with σ = 1 noise, the naive float32 formula `E[x²] − E[x]²` returns a variance of 255,852,544. The shader's shifted Welford/Chan reduction matches float64 to 8 significant digits. The test shows both numbers.
 - **Parallel edge cases.** Window lengths of 1, 255, 256, 257, 4095, 4096, 4097 and 8193 (the workgroup and chunk boundaries). Ring buffers that wrap. Empty windows. Each of 4 channels in one dispatch must see only its own data.
@@ -155,6 +176,7 @@ Expected values are either worked out by hand in the test file or come from a de
 - **Game Master faults.** 19 of the 21 faults have a test (all but loose mount and lost film cooling). Each checks that the operator's clue really appears in the GPU's numbers, with the expected value worked out from the model's equations: e.g. a 781.25 Hz, 6 g tone gives an FFT peak of exactly 781.25 Hz at 6.00 g; a 30 % fuel clog at the filter lowers the injector pressure to Pc + 31·r², at the orifices it raises it to tank − 87·r²; throat erosion drops Pc by 1 / 1.10 while thrust stays put; 20 % helium in the ox line leaves the flowmeter reading about nominal (liquid ÷ 0.8) while Pc falls to 125 × liquid flow ÷ 151.
 - **Engine schematic.** All 16 raw channels are drawn on a part whose inspector lists them; every connection and failure-mode link points at something real; every set point, pressure drop and redline quoted in the explanations matches the shared operating point; line speed is exactly measured flow ÷ nominal, 0 for noise on a closed line, capped for a failed sensor.
 - **Ingest API.** The same numbers sent as CSV, TSV, JSON columns, records, rows, NDJSON, interleaved float32, planar uint16 and hand-built WAV files give the same samples. Every Game Master recording format reads back as the data it was made from. Channel names match however they are written; gaps hold the last value; bad stream fields are refused with a message naming them; replays are paced at their sample rate and an over-full live queue drops the oldest samples and counts them. On the GPU, engineering units pass through unchanged and counts are calibrated. A last test reads every source file and fails if HotFire and the Game Master import each other.
+- **Operator console.** ARM is refused, naming what is missing, until every permissive is met, and the plumbing locks once armed. The valve opens exactly countdown × 20,000 samples after FIRE (plus any HOLD) and stays open exactly the loaded number of samples. HotFire's GPU sees Pc, thrust and O/F within 1–2 % of nominal. A 5-pulse train is 5 × 1,000 open samples, 3,000 apart. The post-fire purge reads 35 psia in both manifolds and the stand returns to SAFE after 3 s. A hard start aborts 0.5 ms after Pc first passes 160 psia, about 6 ms after T−0. No light aborts after exactly 0.35 s. A burnt-out thermocouple aborts after 100 ms, and with its redline inhibited the burn runs to the end. A vented tank falls to 14.7 + 235·e⁻⁴ psia in 6 s and refills at 60 psi/s. Losing the DAQ mid-countdown recycles it.
 - **Timeline.** Each 256-sample block summary matches a float64 reference over its samples; scrubbing back within the ring gives exactly the numbers shown live; a window rebuilt from blocks after its samples have left the ring matches the full-rate result on all 19 channels through a hard start (worst mean difference about 10⁻⁷); after the store fills and merges twice, every 1,024-sample block still matches the reference; a single 50 µs spike that left the ring long ago still shows in the chart column it belongs to, and counts as one redline exceedance, when the playhead goes back to it.
 
 The same spec files run in three places:
@@ -248,12 +270,14 @@ src/hotfire/                 the viewer: reads data, never makes it
   failure-modes.ts           failure-mode names the inspector shows
 
 src/gamemaster/              the simulator: makes data, never displays it
-  main.ts                    Game Master page: fault console, test mode, recordings
+  main.ts                    Game Master page: tabs, fault console, test mode, recordings
+  console-ui.ts              Operator console tab: firing control, plumbing, sequence, readings, redlines, log
   worker.ts                  Web Worker: runs the simulator and streams over the ingest protocol
   worker-link.ts             messages between the page and its worker
   recording.ts               recording writer (CSV, TSV, NDJSON, JSON, WAV)
   sim/hotfire.ts             DAQ simulator (valve lag, chug, load-cell ringing, water hammer, resonances)
   sim/faults.ts              fault library: parameters, timing, operator clues
+  sim/console.ts             stand controller: state machine, permissives, sequencer, redline aborts
 
 examples/                    a WebSocket source (Node) and a postMessage source (page)
 docs/API.md                  ingest API reference

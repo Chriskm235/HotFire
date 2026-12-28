@@ -1,8 +1,8 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-28T17:24:31.354Z
-- Result: **92 / 92 tests passed** (476 individual checks)
+- Date: 2026-12-28T18:01:48.014Z
+- Result: **101 / 101 tests passed** (534 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
 
@@ -1054,10 +1054,10 @@ _HotFire must work with any data source, and the Game Master must be replaceable
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| files found | true | 32 | — | PASS |
+| files found | true | 34 | — | PASS |
 | imports that cross between HotFire and the Game Master (shared may import only shared) | none | none | exact | PASS |
 
-> Read 32 files (22 HotFire, 7 Game Master, 3 shared) and 94 relative imports.
+> Read 34 files (22 HotFire, 9 Game Master, 3 shared) and 102 relative imports.
 
 ## 11 · Timeline: the whole run as block summaries, and scrubbing back through it
 
@@ -1185,3 +1185,128 @@ _The screen has to say so when it is showing the past, or when an old window is 
 | 2 s back (left the ring): live / full rate / spectrum | false / false / false | false / false / false | exact | PASS |
 | 2 s back: window size = whole blocks covering 4,000 samples (16 × 256) | 4,096 | 4,096 | exact | PASS |
 | a playhead past the newest sample is held at it | 60,000 | 60,000 | exact | PASS |
+
+## 12 · Game Master operator console
+
+Subject: `src/gamemaster/sim/console.ts · src/gamemaster/sim/hotfire.ts`
+
+### ✅ ARM is refused until every permissive is met, and the plumbing locks while armed
+
+_An operator must not be able to arm a stand that is not ready. The console lists what is missing, refuses, and once armed it will not move a valve._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| state after taking control | safe | safe | exact | PASS |
+| state after ARM with key off and cell not cleared | safe | safe | exact | PASS |
+| refusal names both missing permissives | true | Refused: ARM. Permissives not met: Arm key switch ON; Test cell clear of personnel. | — | PASS |
+| state after ARM with no HotFire viewer recording | safe | safe | exact | PASS |
+| refusal names the DAQ | true | Refused: ARM. Permissives not met: DAQ recording. | — | PASS |
+| state after ARM with every permissive met | armed | armed | exact | PASS |
+| ox vent after an OPEN command while armed | false | false | exact | PASS |
+| refusal says valves are locked out | true | Refused: valves are locked out while the stand is ARMED. | — | PASS |
+| state after DISARM | safe | safe | exact | PASS |
+| main valve open samples in all of this | 0 | 0 | exact | PASS |
+
+### ✅ Steady burn: the valve opens on the exact sample at T−0, stays open for the loaded 2 s, and HotFire sees a nominal burn
+
+_FIRE starts a 3 s countdown counted in samples: 3 × 20,000 = 60,000 samples after FIRE the valve opens, and a 2 s burn is 40,000 open samples. The data goes through the GPU pipeline as HotFire would receive it._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| state after FIRE | countdown | countdown | exact | PASS |
+| first open sample − FIRE sample | 60,000 | 60,000 | exact | PASS |
+| state 1.5 s into the burn | firing | firing | exact | PASS |
+| GPU: PC mean over 0.5–1.5 s of the burn (psia) | 125 | 125.00275 | ± 1 % | PASS |
+| GPU: thrust mean (N) | 444.02237 | 444.03159 | ± 2 % | PASS |
+| GPU: O/F mean | 1.6491228 | 1.6491266 | ± 1 % | PASS |
+| open samples in the whole run = 2 s × 20,000 | 40,000 | 40,000 | exact | PASS |
+| valve openings | 1 | 1 | exact | PASS |
+| state after the burn | postfire | postfire | exact | PASS |
+
+### ✅ After the burn the controller purges the injector for 3 s, then returns the stand to SAFE
+
+_With the main valve shut and the GN₂ purge open, the injector manifolds read the purge pressure, 35 psia. After POST_PURGE_S the purge closes and they fall back to 0._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| state 0.5 s after shutdown | postfire | postfire | exact | PASS |
+| purge commanded by the controller | true | true | exact | PASS |
+| PINJ-OX mean, 1–2.5 s after shutdown (psia) | 35 | 35.000691 | ± 0.5 | PASS |
+| PINJ-FU mean, 1–2.5 s after shutdown (psia) | 35 | 34.998194 | ± 0.5 | PASS |
+| state 3.5 s after shutdown | safe | safe | exact | PASS |
+| PINJ-OX mean once SAFE, purge closed (psia) | 0 | 0.12285992 | ± 0.5 | PASS |
+
+### ✅ Pulse sequence: 5 pulses of 50 ms every 150 ms
+
+_A pulse train is counted in samples: each pulse 0.050 × 20,000 = 1,000 samples open, each start 0.150 × 20,000 = 3,000 samples after the last._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| valve openings | 5 | 5 | exact | PASS |
+| open samples in total = 5 × 1,000 | 5,000 | 5,000 | exact | PASS |
+| samples between the first and last opening = 4 × 3,000 | 12,000 | 12,000 | exact | PASS |
+| state after the train | postfire | postfire | exact | PASS |
+
+### ✅ Hard start: the Pc redline (160 psia, 0.5 ms) aborts the firing and shuts the valve within milliseconds
+
+_A hard-start fault puts a 140 psi spike on Pc 6 ms after the valve opens. The spike is over within a few milliseconds, so the Pc redline needs only 0.5 ms (10 samples) over 160 psia to abort and close the valve on the next sample._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| state | abort | abort | exact | PASS |
+| abort reason is the PC HI redline | true | REDLINE PC > 160 psia: Chamber over-pressure (hard start) (161.2 psia for 0.5 ms) | — | PASS |
+| first sample over 160 psia, ms after the valve opened | 6 | 6.05 | ± 1 | PASS |
+| samples from the first over-limit sample to the valve shutting = 0.5 ms persistence | 10 | 10 | exact | PASS |
+| open samples in total (the 3 s burn was cut short) | 131 | 131 | exact | PASS |
+| redline marked as the one that tripped | true | true | exact | PASS |
+
+### ✅ No ignition: the low-Pc redline aborts 0.3 s + 50 ms after the valve opens
+
+_With no light Pc stays near 7 % of nominal. Low Pc is watched only once the valve has been open 0.3 s (start-up is not a failure), and must persist 50 ms: 6,000 + 1,000 = 7,000 open samples._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| state | abort | abort | exact | PASS |
+| abort reason is the low-PC redline | true | REDLINE PC < 62.5 psia: Chamber pressure low (no light or starvation) (8.7 psia for 50 ms) | — | PASS |
+| open samples before the abort | 7,000 | 7,001 | ± 2 | PASS |
+
+### ✅ A burnt-out throat thermocouple aborts a healthy firing after 100 ms, until its redline is inhibited
+
+_The controller only knows what the DAQ reports. TC-THR failed open reads full scale, 1,400 °C, over its 1,250 °C redline: the firing aborts after the 100 ms persistence (2,000 samples). With that redline inhibited the same firing runs to the end._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| state | abort | abort | exact | PASS |
+| abort reason is the TC-THR redline | true | REDLINE TC-THR > 1250 °C: Throat over-temperature (1400.0 °C for 100 ms) | — | PASS |
+| open samples before the abort | 2,000 | 2,000 | ± 1 | PASS |
+| state with the redline inhibited | postfire | postfire | exact | PASS |
+| open samples in the second firing = the full 1 s | 20,000 | 20,000 | exact | PASS |
+
+### ✅ Venting a tank drops it to atmosphere and blocks ARM; closing the vent lets the regulator refill it at 60 psi/s
+
+_The ox vent blows the tank down toward 14.7 psia with a 1.5 s time constant: after 6 s, 14.7 + (250 − 14.7)·e^−4 = 19.0 psia. The regulator then fills it at its 60 psi/s limit._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| PT-OX after 6 s venting (psia) | 19.00967 | 19.003433 | ± 0.5 | PASS |
+| state after ARM with the tank vented | safe | safe | exact | PASS |
+| refusal names the ox tank and the vent | true | Refused: ARM. Permissives not met: Ox tank at setpoint ±10 psi; Tank vents closed. | — | PASS |
+| PT-OX rise from 1 s to 2 s after closing the vent (psi) | 60 | 59.986725 | ± 0.5 | PASS |
+| PT-OX once refilled (psia) | 250 | 250.00853 | ± 0.2 | PASS |
+| state after ARM with the tank back at setpoint | armed | armed | exact | PASS |
+
+### ✅ HOLD stops the countdown clock; losing a permissive recycles the countdown; ABORT and RESET
+
+_A 2 s hold during a 3 s countdown moves T−0 2 s later. If the DAQ stops recording during a countdown the stand is safed at once. ABORT before T−0 means the valve never opens, and the stand stays in ABORT until RESET._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| clock while held | T−2.0 s | T−2.0 s | exact | PASS |
+| first open sample − FIRE sample = (3 s + 2 s hold) × 20,000 | 100,000 | 100,000 | exact | PASS |
+| state after the burn and purge | safe | safe | exact | PASS |
+| state once the DAQ stops recording mid-countdown | safe | safe | exact | PASS |
+| event explains the recycle | true | Permissive lost: DAQ recording (no HotFire viewer is showing the stream). Countdown recycled. | — | PASS |
+| open samples since the first of these countdowns | 0 | 0 | exact | PASS |
+| state 4 s after ABORT | abort | abort | exact | PASS |
+| ARM refused while in ABORT | abort | abort | exact | PASS |
+| state after RESET | safe | safe | exact | PASS |

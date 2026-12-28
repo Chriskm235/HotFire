@@ -14,7 +14,7 @@
         <span class="brand-mark gm-mark" aria-hidden="true"></span>
         <div>
           <h1>Game Master</h1>
-          <p class="sub">Simulated hot-fire data for HotFire · failure injection · the operator sees only the telemetry</p>
+          <p class="sub">Simulated hot-fire data for HotFire · failure injection · operator console</p>
         </div>
       </div>
       <div class="phase gm-link" id="gm-link" role="status" aria-live="polite">
@@ -43,7 +43,12 @@
       The simulator is running, but no HotFire viewer is listening. <button type="button" id="gm-banner-open">Open HotFire</button> in its own window (a hidden tab pauses its display), then inject faults here and watch them there.
     </div>
 
-    <main class="gm-layout">
+    <nav class="gm-tabs" role="tablist" aria-label="Game Master views">
+      <button type="button" role="tab" id="tab-faults" aria-controls="gm-tab-faults" aria-selected="true">Failure injection</button>
+      <button type="button" role="tab" id="tab-console" aria-controls="gm-tab-console" aria-selected="false" tabindex="-1">Operator console</button>
+    </nav>
+
+    <main class="gm-layout" id="gm-tab-faults" role="tabpanel" aria-labelledby="tab-faults">
       <section class="gm-library" id="gm-library" aria-label="Fault library"></section>
       <aside class="gm-side">
         <section class="panel" aria-labelledby="gm-active-h">
@@ -73,6 +78,82 @@
           <p>HotFire does not say which faults are active. Use it as a training drill: inject something, then ask the operator what went wrong.</p>
         </section>
       </aside>
+    </main>
+
+    <main class="op" id="gm-tab-console" role="tabpanel" aria-labelledby="tab-console" hidden>
+      <section class="op-annunciator" aria-label="Stand state">
+        <div class="op-state" id="op-state" role="status" aria-live="assertive"><span class="op-state-icon" id="op-state-icon" aria-hidden="true">●</span><span id="op-state-text">SAFE</span></div>
+        <div class="op-clock mono" id="op-clock" aria-label="Countdown clock"></div>
+        <div class="op-loaded"><span class="muted">Loaded sequence</span><b id="op-loaded"></b></div>
+        <div class="op-control" id="op-control">
+          <span id="op-control-text"></span>
+          <button type="button" id="op-take">Take control</button>
+        </div>
+      </section>
+      <p class="op-abort-reason" id="op-abort-reason" role="alert" hidden></p>
+
+      <div class="op-grid">
+        <div class="op-col">
+          <section class="panel op-fire" aria-labelledby="op-fire-h">
+            <h2 id="op-fire-h">Firing control</h2>
+            <div class="op-switches">
+              <button type="button" class="op-key" id="op-key" role="switch" aria-checked="false"><span class="op-key-knob" aria-hidden="true"></span><span><b>Arm key</b><span class="muted" id="op-key-text">OFF</span></span></button>
+              <button type="button" class="op-key" id="op-area" role="switch" aria-checked="false"><span class="op-key-knob" aria-hidden="true"></span><span><b>Test cell clear</b><span class="muted" id="op-area-text">not confirmed</span></span></button>
+            </div>
+            <div class="op-buttons">
+              <button type="button" id="op-arm">ARM</button>
+              <button type="button" id="op-disarm">DISARM</button>
+              <button type="button" id="op-fire-btn" class="op-fire-btn">FIRE</button>
+              <button type="button" id="op-hold">HOLD</button>
+            </div>
+            <button type="button" id="op-abort" class="op-abort">ABORT <span class="op-kbd">Esc</span></button>
+            <button type="button" id="op-reset" class="op-reset">RESET after abort</button>
+          </section>
+          <section class="panel" aria-labelledby="op-perm-h">
+            <h2 id="op-perm-h">Arming permissives <span class="muted" id="op-perm-count"></span></h2>
+            <ul class="op-perms" id="op-perms"></ul>
+          </section>
+        </div>
+
+        <div class="op-col">
+          <section class="panel" aria-labelledby="op-plumb-h">
+            <h2 id="op-plumb-h">Stand plumbing <span class="muted">locked unless SAFE or ABORT</span></h2>
+            <table class="op-valves" id="op-valves"><thead><tr><th scope="col">Tag</th><th scope="col">Item</th><th scope="col">State</th><th scope="col"><span class="sr-only">Command</span></th></tr></thead><tbody></tbody></table>
+            <div class="op-setpoints" id="op-setpoints"></div>
+          </section>
+          <section class="panel" aria-labelledby="op-seq-h">
+            <h2 id="op-seq-h">Fire sequence</h2>
+            <form class="op-seq" id="op-seq">
+              <fieldset class="op-profile"><legend class="sr-only">Profile</legend>
+                <label><input type="radio" name="profile" value="steady" checked> Steady burn</label>
+                <label><input type="radio" name="profile" value="pulse"> Pulse train</label>
+              </fieldset>
+              <label data-for="steady">Burn duration<span class="op-in"><input type="number" name="burnS" min="0.1" max="30" step="0.1"><span class="unit">s</span></span></label>
+              <label data-for="pulse">Pulse on<span class="op-in"><input type="number" name="pulseOnMs" min="10" max="1000" step="10"><span class="unit">ms</span></span></label>
+              <label data-for="pulse">Pulse off<span class="op-in"><input type="number" name="pulseOffMs" min="10" max="2000" step="10"><span class="unit">ms</span></span></label>
+              <label data-for="pulse">Pulses<span class="op-in"><input type="number" name="pulses" min="1" max="200" step="1"><span class="unit">×</span></span></label>
+              <label>Countdown<span class="op-in"><input type="number" name="countdownS" min="3" max="30" step="1"><span class="unit">s</span></span></label>
+              <div class="op-seq-foot"><span class="muted" id="op-seq-len"></span><button type="submit" id="op-seq-load">Load sequence</button></div>
+            </form>
+          </section>
+        </div>
+
+        <div class="op-col">
+          <section class="panel" aria-labelledby="op-read-h">
+            <h2 id="op-read-h">Stand readings <span class="muted">100 ms average · vibration RMS</span></h2>
+            <div class="op-readouts" id="op-readouts"></div>
+          </section>
+          <section class="panel" aria-labelledby="op-rl-h">
+            <h2 id="op-rl-h">Redlines <span class="muted">watched while firing; any one aborts</span></h2>
+            <table class="op-redlines" id="op-redlines"><thead><tr><th scope="col">Channel</th><th scope="col">Limit</th><th scope="col">Live</th><th scope="col">Status</th><th scope="col">Armed</th></tr></thead><tbody></tbody></table>
+          </section>
+        </div>
+      </div>
+
+      <section class="panel op-log-panel" aria-labelledby="op-log-h">
+        <h2 id="op-log-h">Event log</h2>
+        <ol class="op-log" id="op-log" aria-live="polite"></ol>
+      </section>
     </main>
     <script type="module" src="./src/gamemaster/main.ts"></script>
   </body>

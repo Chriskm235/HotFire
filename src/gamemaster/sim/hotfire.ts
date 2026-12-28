@@ -17,12 +17,16 @@ import { ADC_MAX, CH, CHANNELS, ENGINE, NUM_RAW, euToCounts, evalCal } from '../
 import { FEED_MODEL, NOMINAL } from '../../shared/operating-point';
 import { FAULT_BY_KIND, defaultSpec, param, type FaultSnapshot, type FaultSpec, type FaultState, type ParamValue } from './faults';
 import { Rng } from './random';
+import { STATE_LABEL, StandConsole, type ConsoleCommand } from './console';
 
 export type Anomaly = 'hard-start' | 'fuel-starvation';
 
 export type PhaseId = 'prefire' | 'burn' | 'coast' | 'pulse' | 'purge';
-/** 'auto' runs the full sequence on a loop; a phase id holds the stand in that phase. */
-export type TestMode = 'auto' | PhaseId;
+/**
+ * 'auto' runs the full sequence on a loop; a phase id holds the stand in that phase;
+ * 'console' hands the stand to the operator console (console.ts).
+ */
+export type TestMode = 'auto' | PhaseId | 'console';
 
 export interface Phase {
   id: PhaseId;
@@ -57,6 +61,16 @@ const { tankSet: TANK_SET, droop: TANK_DROOP, tankFiring: TANK_FIRING, injDrop: 
 /** Nozzle exit area (area ratio 40), m². Cell back-pressure above normal pushes on it. */
 const EXIT_AREA_M2 = 40 * ENGINE.throatArea_m2;
 const TORR_TO_PA = 133.322;
+/** Atmospheric pressure: where a vented run tank ends up, psia. */
+const ATM_PSIA = 14.7;
+/** Helium fill rate through the regulator, and its self-relief rate, psi/s. */
+const REG_FILL_PSI_S = 60;
+const REG_RELIEF_PSI_S = 100;
+/** Locked-up tank (no helium feed): pressure falls by this fraction per second at nominal flow as the ullage expands. */
+const BLOWDOWN_PER_S = 0.04;
+/** GN₂ purge pressure in the injector manifolds with the main valve shut, psia, and the gas it adds to the cell (fraction of nominal engine flow). */
+const PURGE_PSIA = 35;
+const PURGE_GAS = 0.03;
 /** Full-scale span of each raw channel in engineering units, for sensor-noise amplitudes. */
 const SPAN = CHANNELS.map((c) => evalCal(c.cal, ADC_MAX) - evalCal(c.cal, 0));
 
@@ -186,10 +200,15 @@ export class HotFireSimulator {
   // test mode
   private mode: TestMode = 'auto';
   private modeT0 = 0;
+  /** The stand controller the operator console drives. It watches the readings in every mode. */
+  readonly stand: StandConsole;
+  /** This sample's calibrated readings, exactly as the DAQ reports them. */
+  private readonly daq = new Float64Array(NUM_RAW);
 
   constructor(readonly sampleRate: number, seed = 42) {
     this.dt = 1 / sampleRate;
     this.rng = new Rng(seed);
+    this.stand = new StandConsole(sampleRate);
     this.vib = [0, 1].map(() => [
       new BandPass(2100, 12, sampleRate),
       new BandPass(3650, 18, sampleRate),
@@ -458,35 +477,71 @@ export class HotFireSimulator {
 
   /** Run the full sequence ('auto'), or hold the stand in one phase from now on. */
   setMode(mode: TestMode): void {
+    if (mode === 'console' && this.mode !== 'console') this.stand.takeControl(this.t);
+    if (mode !== 'console') this.stand.releaseControl(this.t);
     this.mode = mode;
     this.modeT0 = this.t;
+  }
+
+  /** An operator command for the stand controller. Ignored unless the console has control. */
+  console(c: ConsoleCommand): void {
+    this.stand.command(c, this.t);
+  }
+
+  /** The main valve is commanded open. */
+  get firing(): boolean {
+    return this.lastCmd === 1;
   }
 
   get testMode(): TestMode {
     return this.mode;
   }
 
-  /** The phase at time t, seconds since it began, and whether it is being held. */
-  status(t = this.t): { phase: Phase; tPhase: number; held: boolean } {
+  /**
+   * The phase at time t, seconds since it began, and whether it is being held.
+   * Under the operator console there is no phase: `phase` is null and `name` is the stand state.
+   */
+  status(t = this.t): { phase: Phase | null; name: string; tPhase: number; held: boolean } {
     if (this.mode === 'auto') {
       const tm = t % SEQUENCE_PERIOD_S;
       const phase = PHASES.find((p) => tm < p.until)!;
-      return { phase, tPhase: tm - phase.start, held: false };
+      return { phase, name: phase.name, tPhase: tm - phase.start, held: false };
     }
-    return { phase: PHASES.find((p) => p.id === this.mode)!, tPhase: t - this.modeT0, held: true };
+    if (this.mode === 'console') {
+      const c = this.stand;
+      const name = `OPERATOR · ${STATE_LABEL[c.state]}${c.held ? ' · HOLD' : ''}`;
+      return { phase: null, name, tPhase: t - this.modeT0, held: false };
+    }
+    const phase = PHASES.find((p) => p.id === this.mode)!;
+    return { phase, name: phase.name, tPhase: t - this.modeT0, held: true };
   }
 
   phase(t = this.t): string {
     const s = this.status(t);
-    return s.held ? `${s.phase.name} · held` : s.phase.name;
+    return s.held ? `${s.name} · held` : s.name;
   }
 
   private valveCmd(t: number): 0 | 1 {
+    if (this.mode === 'console') return this.stand.valveCmd(t);
     const s = this.status(t);
-    return s.phase.valve(s.tPhase);
+    return s.phase!.valve(s.tPhase);
   }
 
   // ── physics ───────────────────────────────────────────────────────────────
+
+  /**
+   * One run tank under the operator console. A vent valve wins: the tank blows down to
+   * atmosphere. With helium reaching it, the self-relieving regulator drives it to the
+   * setpoint (filling at most REG_FILL_PSI_S, relieving at most REG_RELIEF_PSI_S). With
+   * no helium the tank is locked up and loses pressure as propellant leaves it.
+   */
+  private operatedTank(s: 0 | 1, op: StandConsole, set: number, lag: (x: number, target: number, tau: number) => number): number {
+    const p = this.pTank[s];
+    const dt = this.dt;
+    if (op.vented(s)) return lag(p, ATM_PSIA, 1.5);
+    if (op.pressurised(s)) return Math.min(p + REG_FILL_PSI_S * dt, Math.max(p - REG_RELIEF_PSI_S * dt, lag(p, set, 0.08)));
+    return Math.max(ATM_PSIA, p - (BLOWDOWN_PER_S * p * (this.flow[s] / NOM_FLOW[s]) + LEAK_SAG_PSI_PER_GPS * this.fx.leakFeed[s]) * dt);
+  }
 
   /**
    * Advance `n` samples. Returns raw ADC counts, channel-major:
@@ -500,8 +555,11 @@ export class HotFireSimulator {
     const write = (ch: number, i: number, eu: number) => {
       const sensorFaults = this.sensorByCh[ch];
       if (sensorFaults.length) eu = this.applySensors(sensorFaults, ch, eu, this.t);
-      out[ch * n + i] = euToCounts(CHANNELS[ch].cal, eu);
+      const counts = euToCounts(CHANNELS[ch].cal, eu);
+      out[ch * n + i] = counts;
+      this.daq[ch] = evalCal(CHANNELS[ch].cal, counts);
     };
+    const op = this.mode === 'console' ? this.stand : null;
     const PC = NOMINAL.pc_psia;
 
     for (let i = 0; i < n; i++) {
@@ -525,8 +583,9 @@ export class HotFireSimulator {
       // with any feed-line leak; flow follows √ΔP between tank and chamber. Meters lag 4 ms.
       const cavLf = [0, 0];
       for (const s of [0, 1]) {
-        const set = TANK_SET[s] - TANK_DROOP[s] * this.meterFrac + fx.regOffset[s] - LEAK_SAG_PSI_PER_GPS * fx.leakFeed[s];
-        this.pTank[s] = lag(this.pTank[s], set, 0.08);
+        const set = (op ? op.setpoint[s] : TANK_SET[s]) - TANK_DROOP[s] * this.meterFrac + fx.regOffset[s] - LEAK_SAG_PSI_PER_GPS * fx.leakFeed[s];
+        if (!op) this.pTank[s] = lag(this.pTank[s], set, 0.08);
+        else this.pTank[s] = this.operatedTank(s as 0 | 1, op, set, lag);
         const drive = Math.sqrt(Math.max(0, this.pTank[s] - PC) / (TANK_FIRING[s] - PC));
         if (fx.cav[s] > 0) cavLf[s] = this.cavLf[s].step(g()) * this.cavLf[s].norm;
         const flicker = 1 + 0.08 * fx.cav[s] * cavLf[s];
@@ -557,9 +616,10 @@ export class HotFireSimulator {
       const hardStartKick = this.hardStartT0 >= 0 ? Math.exp(-(t - this.hardStartT0) / 0.004) : 0;
 
       // vacuum cell: exhaust and leaks fill it, the pumps hold it near 0.3 torr (unless tripped)
-      const gas = flowFrac + (fx.leakFeed[0] + fx.leakFeed[1] + (fx.leakManifold[0] + fx.leakManifold[1]) * v) / NOM_TOTAL;
+      const purging = op !== null && op.purgeOpen;
+      const gas = flowFrac + (fx.leakFeed[0] + fx.leakFeed[1] + (fx.leakManifold[0] + fx.leakManifold[1]) * v) / NOM_TOTAL + (purging ? PURGE_GAS : 0);
       const pCellNormal = 0.3 + 7 * gas;
-      if (fx.vacTrip) this.pCell = Math.min(49, this.pCell + (15.6 * gas + 0.05) * dt);
+      if (fx.vacTrip || (op !== null && !op.valves['vac-pumps'])) this.pCell = Math.min(49, this.pCell + (15.6 * gas + 0.05) * dt);
       else this.pCell = lag(this.pCell, pCellNormal, gas > 0.05 ? 0.45 : 3);
 
       // thrust: F = Cf·Pc·At, less back-pressure above the cell's normal level on the nozzle exit,
@@ -578,7 +638,7 @@ export class HotFireSimulator {
         const manifold = fx.injClog[s]
           ? this.pTank[s] - FEED_DROP[s] * (this.flow[s] / NOM_FLOW[s]) ** 2
           : pc + INJ_DROP[s] * (chamberFlow[s] / NOM_FLOW[s]) ** 2;
-        return manifold * Math.min(1, v * 4) + fx.injOsc * PC * flowFrac + 0.3 * g();
+        return manifold * Math.min(1, v * 4) + fx.injOsc * PC * flowFrac + (purging ? PURGE_PSIA * (1 - Math.min(1, v * 4)) : 0) + 0.3 * g();
       });
       const pTankOx = this.pTank[0] + hammer + 0.25 * g();
       const pTankFu = this.pTank[1] - 0.8 * hammer + 0.25 * g();
@@ -619,6 +679,8 @@ export class HotFireSimulator {
       write(CH.P_CELL, i, this.pCell + 0.01 * g());
       write(CH.VALVE, i, cmd);
 
+      this.stand.observe(this.daq, cmd, t);
+      if (op) op.step(t);
       this.t += dt;
     }
     return out;

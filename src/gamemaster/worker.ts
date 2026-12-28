@@ -83,12 +83,13 @@ setInterval(() => {
   if (now - lastStatus > 100) {
     lastStatus = now;
     const st = sim.status();
-    post({ hotfire: 1, type: 'status', stream: streamId, text: st.phase.name, detail: clock() });
+    post({ hotfire: 1, type: 'status', stream: streamId, text: st.name, detail: clock() });
   }
 }, TICK_MS);
 
 function clock(): string {
   const st = sim.status();
+  if (sim.testMode === 'console') return sim.stand.clock(sim.t) || 'operator control';
   return st.held ? `held ${st.tPhase.toFixed(1)} s` : `T+${(sim.t % SEQUENCE_PERIOD_S).toFixed(2)} s`;
 }
 
@@ -97,20 +98,23 @@ setInterval(() => {
   const now = performance.now();
   for (const [id, v] of viewers) if (now - v.seen > SOURCE_TIMEOUT_MS) viewers.delete(id);
   const st = sim.status();
+  const showing = [...viewers.values()].filter((v) => v.showing === streamId).length;
+  sim.stand.daqLinked = showing > 0;
   const state: SimState = {
     type: 'state',
     streamId,
     sampleRate: RATE,
     t: sim.t,
-    phase: st.phase.name,
+    phase: st.name,
     clock: clock(),
-    firing: st.phase.valve(st.tPhase) === 1,
+    firing: sim.firing,
     running,
     mode: sim.testMode,
     armed: sim.armed,
     faults: sim.faults,
     viewers: viewers.size,
-    showing: [...viewers.values()].filter((v) => v.showing === streamId).length,
+    showing,
+    console: sim.stand.snapshot(sim.t),
   };
   toPage(state);
 }, STATE_MS);
@@ -142,6 +146,9 @@ self.onmessage = (e: MessageEvent<PageToWorker>) => {
     case 'record':
       record(m);
       break;
+    case 'console':
+      sim.console(m.command);
+      break;
   }
 };
 
@@ -154,12 +161,14 @@ function record(m: Extract<PageToWorker, { type: 'record' }>) {
     const n = Math.round(m.seconds * m.sampleRate);
     if (!(n > 0) || n > 50_000_000 / NUM_RAW) throw new Error('choose a shorter recording or a lower sample rate');
     const rec = new HotFireSimulator(m.sampleRate, Date.now() & 0xffff);
-    rec.setMode(sim.testMode);
+    // the console's stand sits idle until an operator fires it, so record the automatic sequence instead
+    const mode = sim.testMode === 'console' ? 'auto' : sim.testMode;
+    rec.setMode(mode);
     for (const f of sim.faults) if (f.state !== 'ended') rec.addFault({ kind: f.kind, params: f.params, timing: f.timing }, 'gm');
     const counts = rec.generate(n);
     const bytes = writeRecording(counts, n, m.sampleRate, m.format, m.units);
     const f = RECORDING_FORMATS.find((x) => x.id === m.format)!;
-    const name = `hotfire-${sim.testMode}-${m.sampleRate / 1000}khz-${m.seconds}s-${m.units}.${f.ext}`;
+    const name = `hotfire-${mode}-${m.sampleRate / 1000}khz-${m.seconds}s-${m.units}.${f.ext}`;
     toPage({ type: 'recording', name, mime: f.mime, bytes }, [bytes]);
   } catch (e) {
     toPage({ type: 'recording-error', message: e instanceof Error ? e.message : String(e) });

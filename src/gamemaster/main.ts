@@ -4,7 +4,8 @@
  * The simulator runs in a worker (worker.ts) that streams to every open HotFire
  * viewer through the public ingest protocol, like any other data source. This
  * page controls it: test mode, quick anomalies, the fault library, and
- * recordings to download. It renders the state the worker reports back.
+ * recordings to download, and its "Operator console" tab (console-ui.ts) runs
+ * the stand the way an operator would. It renders the state the worker reports back.
  */
 import {
   CATEGORIES,
@@ -23,6 +24,7 @@ import { PHASES, type Anomaly, type TestMode } from './sim/hotfire';
 import { INGEST_CHANNEL } from '../shared/ingest-protocol';
 import { RECORDING_FORMATS, type RecordingFormat, type RecordingUnits } from './recording';
 import { STATE_MS, type PageToWorker, type SimState, type WorkerToPage } from './worker-link';
+import { initConsole } from './console-ui';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -39,6 +41,7 @@ worker.onmessage = (e: MessageEvent<WorkerToPage>) => {
     sim = m;
     renderStatus();
     renderFaults();
+    operatorConsole.render(m);
   } else if (m.type === 'recording') {
     const url = URL.createObjectURL(new Blob([m.bytes], { type: m.mime }));
     const a = Object.assign(document.createElement('a'), { href: url, download: m.name });
@@ -66,12 +69,42 @@ $('gm-banner-open').addEventListener('click', openViewer);
 
 const modeSelect = $<HTMLSelectElement>('gm-mode');
 modeSelect.innerHTML =
-  '<option value="auto">Full sequence (loop)</option>' + PHASES.map((p) => `<option value="${p.id}">Hold: ${p.label}</option>`).join('');
-modeSelect.addEventListener('change', () => send({ type: 'mode', mode: modeSelect.value as TestMode }));
-// ?mode=burn (or prefire, coast, pulse, purge) starts with the stand held in that phase.
+  '<option value="auto">Full sequence (loop)</option>' +
+  PHASES.map((p) => `<option value="${p.id}">Hold: ${p.label}</option>`).join('') +
+  '<option value="console">Operator console</option>';
+const setMode = (mode: TestMode) => {
+  send({ type: 'mode', mode });
+  if (mode === 'console') showTab('console');
+};
+modeSelect.addEventListener('change', () => setMode(modeSelect.value as TestMode));
+
+// ── tabs: failure injection | operator console ──────────────────────────────
+type Tab = 'faults' | 'console';
+const tabs: Tab[] = ['faults', 'console'];
+function showTab(tab: Tab, focus = false) {
+  for (const t of tabs) {
+    const on = t === tab;
+    const b = $(`tab-${t}`);
+    b.setAttribute('aria-selected', String(on));
+    b.tabIndex = on ? 0 : -1;
+    $(`gm-tab-${t}`).hidden = !on;
+    if (on && focus) b.focus();
+  }
+  history.replaceState(null, '', tab === 'console' ? '#console' : location.pathname + location.search);
+}
+for (const t of tabs) $(`tab-${t}`).addEventListener('click', () => showTab(t));
+$('gm-tab-faults').previousElementSibling!.addEventListener('keydown', (e) => {
+  const k = (e as KeyboardEvent).key;
+  if (k !== 'ArrowLeft' && k !== 'ArrowRight') return;
+  const cur = tabs.findIndex((t) => $(`tab-${t}`).getAttribute('aria-selected') === 'true');
+  showTab(tabs[(cur + (k === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length], true);
+});
+if (location.hash === '#console') showTab('console');
+const operatorConsole = initConsole((command) => send({ type: 'console', command }), setMode);
+// ?mode=burn (or prefire, coast, pulse, purge) starts with the stand held in that phase; ?mode=console hands it to the operator console.
 const startMode = new URLSearchParams(location.search).get('mode');
-if (startMode && PHASES.some((p) => p.id === startMode)) {
-  send({ type: 'mode', mode: startMode as TestMode });
+if (startMode && (startMode === 'console' || PHASES.some((p) => p.id === startMode))) {
+  setMode(startMode as TestMode);
   modeSelect.value = startMode;
 }
 
@@ -100,6 +133,8 @@ function renderStatus() {
   if (document.activeElement !== modeSelect) {
     modeSelect.value = sim.mode;
     modeSelect.classList.toggle('held', sim.mode !== 'auto');
+    // the operator console owns the stand while it is armed or firing: the mode can change only when it is SAFE
+    modeSelect.disabled = sim.console.inControl && !['safe', 'abort'].includes(sim.console.state);
   }
   quickUpdaters.forEach((u) => u());
 }

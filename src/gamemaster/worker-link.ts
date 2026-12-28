@@ -9,6 +9,7 @@
  */
 import type { FaultSnapshot, FaultSpec } from './sim/faults';
 import type { Anomaly, TestMode } from './sim/hotfire';
+import type { ConsoleCommand, ConsoleSnapshot } from './sim/console';
 import type { RecordingFormat, RecordingUnits } from './recording';
 
 export type PageToWorker =
@@ -18,6 +19,7 @@ export type PageToWorker =
   | { type: 'mode'; mode: TestMode }
   | { type: 'inject'; anomaly: Anomaly }
   | { type: 'run'; running: boolean }
+  | { type: 'console'; command: ConsoleCommand }
   | { type: 'record'; format: RecordingFormat; units: RecordingUnits; seconds: number; sampleRate: number };
 
 export interface SimState {
@@ -36,6 +38,8 @@ export interface SimState {
   /** HotFire viewers heard from recently, and how many of them are showing this stream. */
   viewers: number;
   showing: number;
+  /** The stand controller, for the operator console tab. */
+  console: ConsoleSnapshot;
 }
 
 export type WorkerToPage =
