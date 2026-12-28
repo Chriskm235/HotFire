@@ -5,7 +5,7 @@
  * This file is pure data plus two tiny display functions, so it can be checked in
  * Node (see testing/specs/schematic.spec.ts). schematic.ts puts it on screen.
  */
-import { CH, NUM_RAW } from '../shared/channels';
+import { CH, CHANNELS, NUM_RAW } from '../shared/channels';
 import { NOMINAL } from '../shared/operating-point';
 import { STAND_VALVES } from '../shared/stand';
 import type { FailureModeId } from './failure-modes';
@@ -292,26 +292,33 @@ export function flowFraction(reading: number, nominal: number): number {
   return Math.min(1.5, f);
 }
 
-/**
- * The heat glow's one scale, shared by every part with a thermocouple, so the same
- * orange means the same temperature everywhere: dark up to 100 °C, then brighter in
- * step with the temperature, to full glow at 1100 °C.
- */
-export const HEAT_SCALE = { darkBelowC: 100, fullAtC: 1100, maxOpacity: 0.85 } as const;
+/** Brightest a heat glow gets: at the hot end of its part's expected range. */
+export const HEAT_GLOW_MAX = 0.85;
 
-/** Opacity of a part's heat glow at `tempC` (°C). A missing or bad reading draws no glow. */
-export function heatGlow(tempC: number): number {
-  if (!Number.isFinite(tempC)) return 0;
-  const f = (tempC - HEAT_SCALE.darkBelowC) / (HEAT_SCALE.fullAtC - HEAT_SCALE.darkBelowC);
-  return HEAT_SCALE.maxOpacity * Math.min(1, Math.max(0, f));
+/**
+ * Opacity of a heat glow at `tempC` (°C), relative to its part's expected range: dark at
+ * `coldC` and below, brighter in step with the temperature, full (HEAT_GLOW_MAX) at `hotC`
+ * and above. A missing or bad reading draws no glow.
+ */
+export function heatGlow(tempC: number, coldC: number, hotC: number): number {
+  if (!Number.isFinite(tempC) || !(hotC > coldC)) return 0;
+  return HEAT_GLOW_MAX * Math.min(1, Math.max(0, (tempC - coldC) / (hotC - coldC)));
 }
 
-/** Every part with a thermocouple, the channel that heats it, and its glow shape on the drawing. */
-export const HEAT_GLOWS: ReadonlyArray<{ comp: ComponentId; ch: number; id: string }> = [
-  { comp: 'chamber', ch: CH.T_WALL, id: 'chamber-glow' },
-  { comp: 'nozzle', ch: CH.T_THROAT, id: 'nozzle-glow' },
-  { comp: 'feed-ox', ch: CH.T_OX_FEED, id: 'feed-ox-glow' },
-  { comp: 'feed-fu', ch: CH.T_FU_FEED, id: 'feed-fu-glow' },
+/** Room temperature: where a hot part's glow starts. */
+export const AMBIENT_C = 20;
+
+/**
+ * Every part with a thermocouple, the channel that heats it, its glow shape on the drawing,
+ * and the temperature range it is expected to see. Each glows relative to its own range, so
+ * a part shows how hot it is for that part: the engine runs from room temperature to its
+ * redline, a feed line across the propellant temperature band.
+ */
+export const HEAT_GLOWS: ReadonlyArray<{ comp: ComponentId; ch: number; id: string; coldC: number; hotC: number; range: string }> = [
+  { comp: 'chamber', ch: CH.T_WALL, id: 'chamber-glow', coldC: AMBIENT_C, hotC: CHANNELS[CH.T_WALL].limits.hi, range: 'room temperature to the TC-WALL redline' },
+  { comp: 'nozzle', ch: CH.T_THROAT, id: 'nozzle-glow', coldC: AMBIENT_C, hotC: CHANNELS[CH.T_THROAT].limits.hi, range: 'room temperature to the TC-THR redline' },
+  { comp: 'feed-ox', ch: CH.T_OX_FEED, id: 'feed-ox-glow', coldC: 10, hotC: 30, range: 'the propellant temperature band' },
+  { comp: 'feed-fu', ch: CH.T_FU_FEED, id: 'feed-fu-glow', coldC: 10, hotC: 30, range: 'the propellant temperature band' },
 ];
 
 /** Animation speed of a line at nominal rate, in drawing units per second. */

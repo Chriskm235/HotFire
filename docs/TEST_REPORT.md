@@ -1,8 +1,8 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-28T20:06:21.023Z
-- Result: **107 / 107 tests passed** (609 individual checks)
+- Date: 2026-12-28T20:16:59.988Z
+- Result: **107 / 107 tests passed** (615 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
 
@@ -856,24 +856,30 @@ _Line speed is the one number the schematic computes itself. It must be proporti
 | NaN → 0 | 0 | 0 | exact | PASS |
 | +∞ → 0 | 0 | 0 | exact | PASS |
 
-### ✅ Every part with a thermocouple glows with its heat, on one shared scale
+### ✅ Every part with a thermocouple glows with its heat, relative to its own expected range
 
-_The orange glow tells the operator how hot a part is at a glance. Every part with a temperature sensor on it must have one, driven by that sensor, and the same orange must mean the same temperature on every part, so propellant lines at room temperature stay dark._
+_The orange glow tells the operator how hot a part is for that part, at a glance. Every part with a temperature sensor on it must have one, driven by that sensor. The engine glows from room temperature (dark) to its redline (full), so a full glow means a part is at its limit; a feed line glows across the propellant temperature band._
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
 | temperature sensors on the drawing | TC-OXF on feed-ox, TC-FUF on feed-fu, TC-WALL on chamber, TC-THR on nozzle | TC-OXF on feed-ox, TC-FUF on feed-fu, TC-WALL on chamber, TC-THR on nozzle | exact | PASS |
 | of those, parts with no glow driven by their sensor | none | none | exact | PASS |
 | glows missing from the drawing | none | none | exact | PASS |
-| the chamber glows with its wall temperature, not Pc | TC-WALL | TC-WALL | exact | PASS |
-| room-temperature propellant, 21 °C → dark | 0 | 0 | exact | PASS |
-| 100 °C → still dark | 0 | 0 | exact | PASS |
-| 600 °C, half way up the scale → 0.85 × 0.5 = 0.425 | 0.425 | 0.425 | ± 1.0000e-12 | PASS |
-| 960 °C, the wall in a steady burn → 0.85 × 0.86 = 0.731 | 0.731 | 0.731 | ± 1.0000e-12 | PASS |
-| 1100 °C → full glow, 0.85 | 0.85 | 0.85 | exact | PASS |
-| 1,400 °C, past the scale → still 0.85 | 0.85 | 0.85 | exact | PASS |
+| chamber range: room temperature to the TC-WALL redline | TC-WALL 20–1000 °C | TC-WALL 20–1000 °C | exact | PASS |
+| nozzle range: room temperature to the TC-THR redline | TC-THR 20–1250 °C | TC-THR 20–1250 °C | exact | PASS |
+| ox feed range: the propellant band | TC-OXF 10–30 °C | TC-OXF 10–30 °C | exact | PASS |
+| fuel feed range: the propellant band | TC-FUF 10–30 °C | TC-FUF 10–30 °C | exact | PASS |
+| chamber at room temperature, 20 °C → dark | 0 | 0 | exact | PASS |
+| chamber wall in a steady burn, 960 °C → 0.85 × 940/980 = 0.8153 | 0.81530612 | 0.81530612 | ± 1.0000e-12 | PASS |
+| chamber wall at its 1000 °C redline → full, 0.85 | 0.85 | 0.85 | exact | PASS |
+| chamber wall past its redline, 1200 °C → still 0.85 | 0.85 | 0.85 | exact | PASS |
+| feed line at 21 °C (idle) → 0.85 × 11/20 = 0.4675 | 0.4675 | 0.4675 | ± 1.0000e-12 | PASS |
+| feed line at 19.4 °C (flowing) → 0.85 × 9.4/20 = 0.3995 | 0.3995 | 0.3995 | ± 1.0000e-12 | PASS |
+| feed line at 10 °C → dark | 0 | 0 | exact | PASS |
+| feed line at 35 °C → full, 0.85 | 0.85 | 0.85 | exact | PASS |
+| the same 21 °C on the chamber wall → 0.85 × 1/980 = 0.00087, effectively dark | 8.6735e-4 | 8.6735e-4 | ± 1.0000e-12 | PASS |
 | NaN (channel missing) → dark | 0 | 0 | exact | PASS |
-| a cryogenic −40 °C → dark | 0 | 0 | exact | PASS |
+| a range with no width → dark, not a division by zero | 0 | 0 | exact | PASS |
 
 ## 10 · Data ingest API: formats, streams and the HotFire / Game Master boundary
 

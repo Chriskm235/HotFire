@@ -293,8 +293,8 @@ export class Schematic {
     }
     this.svg.getElementById('valve-ox')?.classList.toggle('open', cmd);
     this.svg.getElementById('valve-fu')?.classList.toggle('open', cmd);
-    // every part with a thermocouple glows with the heat it reads, all on one scale
-    for (const g of HEAT_GLOWS) (this.svg.getElementById(g.id) as SVGElement).style.opacity = String(heatGlow(now(g.ch)));
+    // every part with a thermocouple glows with the heat it reads, relative to its own expected range
+    for (const g of HEAT_GLOWS) (this.svg.getElementById(g.id) as SVGElement).style.opacity = String(heatGlow(now(g.ch), g.coldC, g.hotC));
     (this.svg.getElementById('plume') as SVGElement).style.opacity = String(clamp(now(CH.PC) / NOMINAL.pc_psia, 0, 1));
 
     for (const row of this.valveRows) row.cell.textContent = this.valveText(row.tag, open(row.tag));

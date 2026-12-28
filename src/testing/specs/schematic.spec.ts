@@ -3,7 +3,7 @@ import { CH, CHANNELS, NUM_CH, NUM_RAW } from '../../shared/channels';
 import { FEED_MODEL, NOMINAL } from '../../shared/operating-point';
 import { FAULTS } from '../../gamemaster/sim/faults';
 import { FAILURE_MODES } from '../../hotfire/failure-modes';
-import { COMPONENTS, COMPONENT_BY_ID, HEAT_GLOWS, HEAT_SCALE, SENSOR_MARKS, flowFraction, heatGlow, outputsOf, schematicSvg } from '../../hotfire/schematic-model';
+import { COMPONENTS, COMPONENT_BY_ID, AMBIENT_C, HEAT_GLOWS, HEAT_GLOW_MAX, SENSOR_MARKS, flowFraction, heatGlow, outputsOf, schematicSvg } from '../../hotfire/schematic-model';
 
 /**
  * The Engine schematic tab shows GPU readouts on a drawing of the stand. It does no
@@ -118,8 +118,8 @@ export const schematicSuite = suite('9 · Engine schematic: sensor map and flow 
     },
   ),
   test(
-    'Every part with a thermocouple glows with its heat, on one shared scale',
-    'The orange glow tells the operator how hot a part is at a glance. Every part with a temperature sensor on it must have one, driven by that sensor, and the same orange must mean the same temperature on every part, so propellant lines at room temperature stay dark.',
+    'Every part with a thermocouple glows with its heat, relative to its own expected range',
+    'The orange glow tells the operator how hot a part is for that part, at a glance. Every part with a temperature sensor on it must have one, driven by that sensor. The engine glows from room temperature (dark) to its redline (full), so a full glow means a part is at its limit; a feed line glows across the propellant temperature band.',
     async (t) => {
       const tcs = SENSOR_MARKS.filter((m) => CHANNELS[m.ch].group === 'temperature');
       t.equal('temperature sensors on the drawing', tcs.map((m) => `${CHANNELS[m.ch].tag} on ${m.comp}`).join(', '), 'TC-OXF on feed-ox, TC-FUF on feed-fu, TC-WALL on chamber, TC-THR on nozzle');
@@ -127,15 +127,24 @@ export const schematicSuite = suite('9 · Engine schematic: sensor map and flow 
       t.equal('of those, parts with no glow driven by their sensor', tagsOf(unlit.map((m) => m.ch)), 'none');
       const undrawn = HEAT_GLOWS.filter((g) => !svg.includes(`id="${g.id}"`)).map((g) => g.id);
       t.equal('glows missing from the drawing', undrawn.join(', ') || 'none', 'none');
-      t.equal('the chamber glows with its wall temperature, not Pc', CHANNELS[HEAT_GLOWS.find((g) => g.comp === 'chamber')!.ch].tag, 'TC-WALL');
-      t.equal('room-temperature propellant, 21 °C → dark', heatGlow(21), 0);
-      t.equal(`${HEAT_SCALE.darkBelowC} °C → still dark`, heatGlow(HEAT_SCALE.darkBelowC), 0);
-      t.near('600 °C, half way up the scale → 0.85 × 0.5 = 0.425', heatGlow(600), 0.425, 1e-12);
-      t.near('960 °C, the wall in a steady burn → 0.85 × 0.86 = 0.731', heatGlow(960), 0.731, 1e-12);
-      t.equal(`${HEAT_SCALE.fullAtC} °C → full glow, 0.85`, heatGlow(HEAT_SCALE.fullAtC), 0.85);
-      t.equal('1,400 °C, past the scale → still 0.85', heatGlow(1400), 0.85);
-      t.equal('NaN (channel missing) → dark', heatGlow(Number.NaN), 0);
-      t.equal('a cryogenic −40 °C → dark', heatGlow(-40), 0);
+      const range = (comp: string) => { const g = HEAT_GLOWS.find((x) => x.comp === comp)!; return `${CHANNELS[g.ch].tag} ${g.coldC}–${g.hotC} °C`; };
+      t.equal('chamber range: room temperature to the TC-WALL redline', range('chamber'), `TC-WALL ${AMBIENT_C}–${CHANNELS[CH.T_WALL].limits.hi} °C`);
+      t.equal('nozzle range: room temperature to the TC-THR redline', range('nozzle'), `TC-THR ${AMBIENT_C}–${CHANNELS[CH.T_THROAT].limits.hi} °C`);
+      t.equal('ox feed range: the propellant band', range('feed-ox'), 'TC-OXF 10–30 °C');
+      t.equal('fuel feed range: the propellant band', range('feed-fu'), 'TC-FUF 10–30 °C');
+      const wall = (c: number) => heatGlow(c, AMBIENT_C, CHANNELS[CH.T_WALL].limits.hi);
+      t.equal('chamber at room temperature, 20 °C → dark', wall(20), 0);
+      t.near('chamber wall in a steady burn, 960 °C → 0.85 × 940/980 = 0.8153', wall(960), 0.85 * 940 / 980, 1e-12);
+      t.equal('chamber wall at its 1000 °C redline → full, 0.85', wall(1000), HEAT_GLOW_MAX);
+      t.equal('chamber wall past its redline, 1200 °C → still 0.85', wall(1200), HEAT_GLOW_MAX);
+      const feed = (c: number) => heatGlow(c, 10, 30);
+      t.near('feed line at 21 °C (idle) → 0.85 × 11/20 = 0.4675', feed(21), 0.4675, 1e-12);
+      t.near('feed line at 19.4 °C (flowing) → 0.85 × 9.4/20 = 0.3995', feed(19.4), 0.3995, 1e-12);
+      t.equal('feed line at 10 °C → dark', feed(10), 0);
+      t.equal('feed line at 35 °C → full, 0.85', feed(35), HEAT_GLOW_MAX);
+      t.near('the same 21 °C on the chamber wall → 0.85 × 1/980 = 0.00087, effectively dark', wall(21), 0.85 / 980, 1e-12);
+      t.equal('NaN (channel missing) → dark', heatGlow(Number.NaN, 10, 30), 0);
+      t.equal('a range with no width → dark, not a division by zero', heatGlow(25, 30, 30), 0);
     },
   ),
 ]);
