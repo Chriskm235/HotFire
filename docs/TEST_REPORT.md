@@ -1,8 +1,8 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-28T02:02:17.767Z
-- Result: **71 / 71 tests passed** (281 individual checks)
+- Date: 2026-12-28T02:36:20.273Z
+- Result: **73 / 73 tests passed** (295 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
 
@@ -653,6 +653,36 @@ _Bubbles choke and modulate the flow and their collapse adds broadband crackle n
 | FM-OX mean down 8–16 % | true | 11.8 % | — | PASS |
 | FM-OX σ ≥ 4 × before | true | 0.59 → 3.58 g/s | — | PASS |
 | ACC-X σ ≥ 2 × before | true | 1.67 → 5.18 g | — | PASS |
+
+### ✅ Helium ingestion, bubbly (ox, 20 % gas): the flowmeter reads about normal while Pc, c* and Isp fall, O/F looks normal, and P-CELL does not rise
+
+_Gas takes 20 % of the line’s volume, so only 80 % as much liquid oxidiser flows. The turbine meter measures volume, so it reads liquid ÷ 0.8 × (1 + 0.6 · 0.2²) ≈ nominal. Expected values use the √ΔP flow law with the tank pressures the GPU measured._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| FM-OX reads liquid ÷ 0.8 × 1.024 (g/s), about nominal | 96.603126 | 96.704567 | ± 1.5 % | PASS |
+| FM-FU unchanged (g/s) | 57.147534 | 57.145046 | ± 1 % | PASS |
+| Pc = 125 × liquid flow / 151 (psia) | 109.78371 | 109.77399 | ± 1 % | PASS |
+| c* from metered flow (m/s) | 1378.472 | 1377.6724 | ± 2 % | PASS |
+| c* at least 8 % below nominal | true | 1378 vs 1598 m/s nominal | — | PASS |
+| Isp at least 8 % below nominal | true | 258.4 vs 299.9 s nominal | — | PASS |
+| O/F looks normal: within 4 % of 1.649 and no redline | true | 1.692, 0 over redline | — | PASS |
+| Pc σ ≥ 2 × before (low-frequency roughness) | true | 1.19 → 2.54 psi | — | PASS |
+| P-CELL = 0.3 + 7 × liquid flow fraction (torr): lower, not higher | 6.447888 | 6.4809794 | ± 0.15 | PASS |
+| P-CELL below the normal burn (a manifold leak would raise it) | true | 6.99 → 6.48 torr | — | PASS |
+
+> liquid ox = 94 × 0.8 × √((243.85 − 125)/118) = 75.47 g/s; fuel = 57.15 g/s; Pc = 125 × 132.62 / 151.
+
+### ✅ Helium ingestion, gas slugs (ox, 3 per s): brief Pc dropouts toward 125 · (0.15 · 94 + 57) / 151 = 58.8 psia, with flowmeter over-speed spikes
+
+_A slug is 85 % gas for 20–60 ms. Oxidiser flow falls to 15 % while it passes, and the meter, which reads liquid ÷ 0.15 × (1 + 0.6 · 0.85²), spikes to about 1.43 × nominal._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| before: Pc never below 115 psia | true | min 120.2 psia | — | PASS |
+| with slugs: Pc dips below 80 psia | true | min 57.4 psia | — | PASS |
+| with slugs: Pc mean still above 110 psia (the dropouts are brief) | true | mean 122.3 psia | — | PASS |
+| with slugs: FM-OX spikes above 120 g/s (1.43 × 94 = 134.7) | true | max 138.4 g/s | — | PASS |
 
 ### ✅ Ox regulator fails open (+60 psi): PT-OX crosses its 300 psia redline and ox flow follows 94 · √((PT-OX − 125) / 118)
 

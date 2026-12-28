@@ -65,8 +65,9 @@ export const COMPONENTS: Component[] = [
     interactions: [
       'Helium only flows while propellant flows: it replaces the volume of propellant that left the tank.',
       'Each side has its own regulator, so a problem on one side shows on one tank pressure only.',
+      'A little helium dissolves in the propellant at tank pressure. If it comes out of solution, or ullage gas is drawn into a tank outlet, that line carries gas to the engine.',
     ],
-    faults: ['regulator'],
+    faults: ['regulator', 'gas-ingestion'],
   },
   ...(['ox', 'fu'] as const).map((s): Component => ({
     id: `reg-${s}`, name: s === 'ox' ? 'Ox pressure regulator' : 'Fuel pressure regulator',
@@ -92,7 +93,7 @@ export const COMPONENTS: Component[] = [
       'Redlines: 200 psia low and 300 psia high.',
       'A feed-line leak drains the tank: it reads about 0.8 psi lower for every g/s leaking.',
     ],
-    faults: ['regulator', 'leak'],
+    faults: ['regulator', 'leak', 'gas-ingestion'],
   })),
   ...(['ox', 'fu'] as const).map((s): Component => {
     const OX = s === 'ox';
@@ -105,9 +106,10 @@ export const COMPONENTS: Component[] = [
         `At nominal flow (${OX ? NOMINAL.ox_gps : NOMINAL.fu_gps} g/s) the line loses about ${OX ? 80 : 87} psi between the tank and the injector manifold.`,
         `${OX ? 'FM-OX' : 'FM-FU'} meters everything that passes it. A leak downstream of the meter (at the manifold) still reads as normal flow, but Pc, thrust and Isp come out low for that flow.`,
         `A filter clog lowers ${OX ? 'PINJ-OX' : 'PINJ-FU'} and the flow together. Cavitation makes the flow ragged and adds crackle near 5.5 kHz in the vibration spectrum.`,
+        `The turbine flowmeter measures volume. Gas bubbles in the line make it read about normal while less propellant reaches the chamber, so Pc drops but the metered flow does not.`,
         'O/F is FM-OX ÷ FM-FU, so a change on either line moves it (redline 2.1).',
       ],
-      faults: ['leak', 'clog', 'cavitation'],
+      faults: ['leak', 'clog', 'cavitation', 'gas-ingestion'],
     };
   }),
   {

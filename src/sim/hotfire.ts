@@ -138,6 +138,8 @@ class Effects {
   leakFeed = [0, 0];
   leakManifold = [0, 0];
   cav = [0, 0];
+  /** Gas (helium) volume fraction in each propellant line, 0–0.9. */
+  gas = [0, 0];
   regOffset = [0, 0];
   valveMax = 1;
   valveMin = 0;
@@ -159,6 +161,7 @@ class Effects {
     this.leakFeed[0] = this.leakFeed[1] = 0;
     this.leakManifold[0] = this.leakManifold[1] = 0;
     this.cav[0] = this.cav[1] = 0;
+    this.gas[0] = this.gas[1] = 0;
     this.regOffset[0] = this.regOffset[1] = 0;
     this.acc[0] = this.acc[1] = 0;
     this.valveMax = 1;
@@ -204,6 +207,9 @@ export class HotFireSimulator {
   private readonly cavHf: BandPass[];
   private readonly cavLf: BandPass[];
   private readonly cavBurst: BandPass;
+  private readonly gasLf: BandPass[];
+  /** Gas fraction as the flowmeter sees it (same 4 ms lag as the liquid flow). */
+  private gasMeter = [0, 0];
 
   // faults
   private list: FaultInstance[] = [];
@@ -226,6 +232,7 @@ export class HotFireSimulator {
     this.cavHf = [0, 1].map(() => new BandPass(5500, 2.5, sampleRate));
     this.cavLf = [0, 1].map(() => new BandPass(40, 1.5, sampleRate));
     this.cavBurst = new BandPass(25, 0.7, sampleRate);
+    this.gasLf = [0, 1].map(() => new BandPass(25, 0.7, sampleRate));
   }
 
   // ── faults ────────────────────────────────────────────────────────────────
@@ -366,6 +373,17 @@ export class HotFireSimulator {
             const k = (num('intensity') / 100) * lvl;
             fx.cav[i] = Math.max(fx.cav[i], k);
             fx.flowMul[i] *= 1 - 0.15 * k;
+          }
+          break;
+        case 'gas-ingestion':
+          for (const i of sides(param(s, 'side'))) {
+            if (param(s, 'mode') === 'slug') {
+              // a slug of ullage gas, 20–60 ms long, 85 % gas by volume, arriving at random
+              if (t >= f.mem.glitchUntil && this.rng.next() < num('rate') * lvl * dt) f.mem.glitchUntil = t + this.rng.uniform(0.02, 0.06);
+              if (t < f.mem.glitchUntil) fx.gas[i] = Math.max(fx.gas[i], 0.85);
+            } else {
+              fx.gas[i] = Math.max(fx.gas[i], (num('void') / 100) * lvl);
+            }
           }
           break;
         case 'regulator': {
@@ -546,8 +564,16 @@ export class HotFireSimulator {
         const drive = Math.sqrt(Math.max(0, this.pTank[s] - PC) / (TANK_FIRING[s] - PC));
         if (fx.cav[s] > 0) cavLf[s] = this.cavLf[s].step(g()) * this.cavLf[s].norm;
         const flicker = 1 + 0.08 * fx.cav[s] * cavLf[s];
-        this.flow[s] = lag(this.flow[s], NOM_FLOW[s] * v * fx.flowMul[s] * drive * flicker, 0.004);
+        // Helium in the line takes up volume the orifices would pass as liquid: liquid flow × (1 − gas
+        // fraction). Bubbly gas fraction wanders ±30 % at low frequency; slugs arrive whole.
+        let gasFrac = fx.gas[s];
+        if (gasFrac > 0 && gasFrac < 0.85) gasFrac = Math.min(0.9, Math.max(0, gasFrac * (1 + 0.3 * this.gasLf[s].step(g()) * this.gasLf[s].norm)));
+        this.gasMeter[s] = lag(this.gasMeter[s], gasFrac, 0.004);
+        this.flow[s] = lag(this.flow[s], NOM_FLOW[s] * v * fx.flowMul[s] * drive * flicker * (1 - gasFrac), 0.004);
       }
+      // A turbine flowmeter measures volume and assumes it is all liquid: it reads liquid ÷ (1 − gas
+      // fraction), and its rotor over-speeds in gas by a further (1 + 0.6·gas²).
+      const metered = [0, 1].map((s) => (this.flow[s] / (1 - this.gasMeter[s])) * (1 + 0.6 * this.gasMeter[s] ** 2));
       const chamberFlow = [0, 1].map((s) => Math.max(0, this.flow[s] - fx.leakManifold[s] * v));
       this.meterFrac = (this.flow[0] + this.flow[1]) / NOM_TOTAL;
       const flowFrac = (chamberFlow[0] + chamberFlow[1]) / NOM_TOTAL;
@@ -615,8 +641,8 @@ export class HotFireSimulator {
       write(CH.PINJ_FU, i, pInj[1]);
       write(CH.PTANK_OX, i, pTankOx);
       write(CH.PTANK_FU, i, pTankFu);
-      write(CH.MDOT_OX, i, (this.flow[0] + fx.leakFeed[0]) * (1 + 0.006 * g()) + 0.15 * g());
-      write(CH.MDOT_FU, i, (this.flow[1] + fx.leakFeed[1]) * (1 + 0.006 * g()) + 0.15 * g());
+      write(CH.MDOT_OX, i, (metered[0] + fx.leakFeed[0]) * (1 + 0.006 * g()) + 0.15 * g());
+      write(CH.MDOT_FU, i, (metered[1] + fx.leakFeed[1]) * (1 + 0.006 * g()) + 0.15 * g());
       write(CH.THRUST, i, this.lcPos + 0.6 * g());
       write(CH.T_WALL, i, this.tWall + 0.4 * g());
       write(CH.T_THROAT, i, this.tThroat + 0.4 * g());

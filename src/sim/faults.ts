@@ -18,6 +18,7 @@ export type FaultKind =
   | 'leak'
   | 'clog'
   | 'cavitation'
+  | 'gas-ingestion'
   | 'regulator'
   | 'valve'
   | 'hard-start'
@@ -201,6 +202,20 @@ export const FAULTS: FaultDef[] = [
     clues: 'Flow on one side drops and becomes ragged (σ up several times), injector pressure flickers, and high-frequency crackle around 5.5 kHz appears in the vibration spectrum. Only while propellant is flowing.',
     params: [SIDE, { key: 'intensity', label: 'Intensity', type: 'number', min: 10, max: 100, step: 5, unit: '%', default: 60 }],
     timing: UNTIL_CLEARED,
+  },
+  {
+    kind: 'gas-ingestion',
+    category: 'Feed system',
+    name: 'Helium ingestion',
+    summary: 'Helium pressurant gets into one propellant line. Bubbly: helium dissolved in the propellant comes out of solution as fine bubbles. Slugs: pockets of ullage gas are drawn into the outlet (a failed diaphragm or a sloshing tank) and pass through in bursts.',
+    clues: 'The turbine flowmeter counts gas as liquid, so it reads about normal while less propellant actually reaches the chamber. Pc and thrust fall and turn rough at low frequency; Isp and c* (computed from the metered flow) come out low, but O/F looks normal. Unlike a manifold leak, P-CELL stays normal. Slugs show as sharp, brief Pc dropouts with flowmeter spikes.',
+    params: [
+      SIDE,
+      { key: 'mode', label: 'Form', type: 'choice', default: 'bubbly', options: [{ value: 'bubbly', label: 'Bubbly (dissolved helium coming out)' }, { value: 'slug', label: 'Gas slugs (ullage drawn into the outlet)' }] },
+      { key: 'void', label: 'Gas fraction (bubbly)', type: 'number', min: 2, max: 50, step: 1, unit: '% by volume', default: 15 },
+      { key: 'rate', label: 'Slugs (slug mode)', type: 'number', min: 0.5, max: 10, step: 0.5, unit: 'per s', default: 3 },
+    ],
+    timing: { ...UNTIL_CLEARED, rampS: 1 },
   },
   {
     kind: 'regulator',

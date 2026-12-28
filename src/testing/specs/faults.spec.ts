@@ -232,6 +232,54 @@ export const faultsSuite = suite('8 · Game Master faults: simulator → GPU pip
   ),
 
   test(
+    'Helium ingestion, bubbly (ox, 20 % gas): the flowmeter reads about normal while Pc, c* and Isp fall, O/F looks normal, and P-CELL does not rise',
+    'Gas takes 20 % of the line’s volume, so only 80 % as much liquid oxidiser flows. The turbine meter measures volume, so it reads liquid ÷ 0.8 × (1 + 0.6 · 0.2²) ≈ nominal. Expected values use the √ΔP flow law with the tank pressures the GPU measured.',
+    async (t) => {
+      const rig = new Rig(t, 32, 'burn');
+      rig.run(2);
+      const before = (await rig.last(1)).window;
+      rig.add('gas-ingestion', { side: 'ox', mode: 'bubbly', void: 20 });
+      rig.run(2);
+      const w = (await rig.last(1)).window;
+      const a = 0.2;
+      const oxLiquid = NOMINAL.ox_gps * (1 - a) * sqrtDrive(w[CH.PTANK_OX].mean);
+      const fuLiquid = NOMINAL.fu_gps * sqrtDrive(w[CH.PTANK_FU].mean);
+      const frac = (oxLiquid + fuLiquid) / (NOMINAL.ox_gps + NOMINAL.fu_gps);
+      const pcExp = NOMINAL.pc_psia * frac;
+      const fmOxExp = (oxLiquid / (1 - a)) * (1 + 0.6 * a * a);
+      const cstarExp = (pcExp * ENGINE.psiToPa * ENGINE.throatArea_m2) / ((fmOxExp + fuLiquid) / 1000);
+      t.note(`liquid ox = 94 × 0.8 × √((${w[CH.PTANK_OX].mean.toFixed(2)} − 125)/118) = ${oxLiquid.toFixed(2)} g/s; fuel = ${fuLiquid.toFixed(2)} g/s; Pc = 125 × ${(oxLiquid + fuLiquid).toFixed(2)} / 151.`);
+      t.relNear('FM-OX reads liquid ÷ 0.8 × 1.024 (g/s), about nominal', w[CH.MDOT_OX].mean, fmOxExp, 0.015);
+      t.relNear('FM-FU unchanged (g/s)', w[CH.MDOT_FU].mean, fuLiquid, 0.01);
+      t.relNear('Pc = 125 × liquid flow / 151 (psia)', w[CH.PC].mean, pcExp, 0.01);
+      t.relNear('c* from metered flow (m/s)', w[CH.CSTAR].mean, cstarExp, 0.02);
+      t.isTrue('c* at least 8 % below nominal', w[CH.CSTAR].mean < 0.92 * truth.cstar_mps, `${w[CH.CSTAR].mean.toFixed(0)} vs ${truth.cstar_mps.toFixed(0)} m/s nominal`);
+      t.isTrue('Isp at least 8 % below nominal', w[CH.ISP].mean < 0.92 * truth.isp_s, `${w[CH.ISP].mean.toFixed(1)} vs ${truth.isp_s.toFixed(1)} s nominal`);
+      t.isTrue('O/F looks normal: within 4 % of 1.649 and no redline', Math.abs(w[CH.OF].mean / truth.of - 1) < 0.04 && w[CH.OF].exceedances === 0, `${w[CH.OF].mean.toFixed(3)}, ${w[CH.OF].exceedances} over redline`);
+      t.isTrue('Pc σ ≥ 2 × before (low-frequency roughness)', w[CH.PC].std >= 2 * before[CH.PC].std, `${before[CH.PC].std.toFixed(2)} → ${w[CH.PC].std.toFixed(2)} psi`);
+      t.near('P-CELL = 0.3 + 7 × liquid flow fraction (torr): lower, not higher', w[CH.P_CELL].mean, 0.3 + 7 * frac, 0.15);
+      t.isTrue('P-CELL below the normal burn (a manifold leak would raise it)', w[CH.P_CELL].mean < before[CH.P_CELL].mean, `${before[CH.P_CELL].mean.toFixed(2)} → ${w[CH.P_CELL].mean.toFixed(2)} torr`);
+    },
+  ),
+
+  test(
+    'Helium ingestion, gas slugs (ox, 3 per s): brief Pc dropouts toward 125 · (0.15 · 94 + 57) / 151 = 58.8 psia, with flowmeter over-speed spikes',
+    'A slug is 85 % gas for 20–60 ms. Oxidiser flow falls to 15 % while it passes, and the meter, which reads liquid ÷ 0.15 × (1 + 0.6 · 0.85²), spikes to about 1.43 × nominal.',
+    async (t) => {
+      const rig = new Rig(t, 33, 'burn');
+      rig.run(2);
+      const before = (await rig.last(1.5)).window;
+      rig.add('gas-ingestion', { side: 'ox', mode: 'slug', rate: 3 });
+      rig.run(2.5);
+      const w = (await rig.last(2)).window;
+      t.isTrue('before: Pc never below 115 psia', before[CH.PC].min > 115, `min ${before[CH.PC].min.toFixed(1)} psia`);
+      t.isTrue('with slugs: Pc dips below 80 psia', w[CH.PC].min < 80, `min ${w[CH.PC].min.toFixed(1)} psia`);
+      t.isTrue('with slugs: Pc mean still above 110 psia (the dropouts are brief)', w[CH.PC].mean > 110, `mean ${w[CH.PC].mean.toFixed(1)} psia`);
+      t.isTrue('with slugs: FM-OX spikes above 120 g/s (1.43 × 94 = 134.7)', w[CH.MDOT_OX].max > 120, `max ${w[CH.MDOT_OX].max.toFixed(1)} g/s`);
+    },
+  ),
+
+  test(
     'Ox regulator fails open (+60 psi): PT-OX crosses its 300 psia redline and ox flow follows 94 · √((PT-OX − 125) / 118)',
     'The flow law ties the two channels: with Pc at 125 psia, a normal firing has 118 psi across the ox side.',
     async (t) => {

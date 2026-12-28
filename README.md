@@ -56,7 +56,7 @@ Open **Game Master ↗** from the viewer (or `gamemaster.html` directly). It ope
 | Category | Failures |
 |---|---|
 | Sensors & DAQ | open circuit, frozen sensor, drift, calibration error, ground loop / EMI, intermittent connector (any of 15 channels) |
-| Feed system | propellant leak (feed line or injector manifold), clog (filter or injector orifices), cavitation, pressurant regulator failure, main valve stuck / slow / fails to close |
+| Feed system | propellant leak (feed line or injector manifold), clog (filter or injector orifices), cavitation, helium ingestion (bubbly or gas slugs), pressurant regulator failure, main valve stuck / slow / fails to close |
 | Combustion | hard start, chugging, acoustic instability, ignition failure (no light) |
 | Engine & stand hardware | throat erosion, loss of film cooling, loose thrust-stand mount, mysterious vibration |
 | Facility | vacuum pump trip |
@@ -73,7 +73,7 @@ The tests are written to be read by an engineer who does not write WebGPU. Each 
 
 Expected values are either worked out by hand in the test file or come from a deliberately simple **float64 CPU reference** ([`src/testing/reference.ts`](src/testing/reference.ts)). The tests call the **production shaders**, with no mocks, through a thin wrapper ([`src/testing/gpu-kit.ts`](src/testing/gpu-kit.ts)).
 
-71 tests and 281 checks in 9 suites ([`src/testing/specs/`](src/testing/specs)). Highlights:
+73 tests and 295 checks in 9 suites ([`src/testing/specs/`](src/testing/specs)). Highlights:
 
 - **Numerical stability.** On a 10⁶ offset with σ = 1 noise, the naive float32 formula `E[x²] − E[x]²` returns a variance of 255,852,544. The shader's shifted Welford/Chan reduction matches float64 to 8 significant digits. The test shows both numbers.
 - **Parallel edge cases.** Window lengths of 1, 255, 256, 257, 4095, 4096, 4097 and 8193 (the workgroup and chunk boundaries). Ring buffers that wrap. Empty windows. Each of 4 channels in one dispatch must see only its own data.
@@ -81,7 +81,7 @@ Expected values are either worked out by hand in the test file or come from a de
 - **Plotting.** A one-sample spike in 500,000 samples stays visible in a 1,000-column chart; keeping every 500th sample would miss it.
 - **FFT.** On-bin sine amplitudes in physical units (g). The Hann neighbouring-bin = ½ property. DC scaling. Every bin against a textbook O(N²) DFT.
 - **End to end.** Simulator → GPU steady-state thrust, O/F, Isp and c\* are within 1 % of ground truth, and an injected hard start trips the Pc redline at the right time. Holding pulse mode gives a valve duty cycle of exactly 1/3. Fuel starvation injected during a held burn trips the O/F redline within 50 ms and clears after 3 s.
-- **Game Master faults.** 18 of the 20 faults have a test (all but loose mount and lost film cooling). Each checks that the operator's clue really appears in the GPU's numbers, with the expected value worked out from the model's equations: e.g. a 781.25 Hz, 6 g tone gives an FFT peak of exactly 781.25 Hz at 6.00 g; a 30 % fuel clog at the filter lowers the injector pressure to Pc + 31·r², at the orifices it raises it to tank − 87·r²; throat erosion drops Pc by 1 / 1.10 while thrust stays put.
+- **Game Master faults.** 19 of the 21 faults have a test (all but loose mount and lost film cooling). Each checks that the operator's clue really appears in the GPU's numbers, with the expected value worked out from the model's equations: e.g. a 781.25 Hz, 6 g tone gives an FFT peak of exactly 781.25 Hz at 6.00 g; a 30 % fuel clog at the filter lowers the injector pressure to Pc + 31·r², at the orifices it raises it to tank − 87·r²; throat erosion drops Pc by 1 / 1.10 while thrust stays put; 20 % helium in the ox line leaves the flowmeter reading about nominal (liquid ÷ 0.8) while Pc falls to 125 × liquid flow ÷ 151.
 - **Engine schematic.** All 16 raw channels are drawn on a part whose inspector lists them; every connection and fault link points at something real; every set point, pressure drop and redline quoted in the explanations matches the simulator's constants; line speed is exactly measured flow ÷ nominal, 0 for noise on a closed line, capped for a failed sensor.
 
 The same spec files run in three places:
