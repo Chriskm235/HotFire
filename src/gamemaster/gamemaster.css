@@ -1,4 +1,4 @@
-/* Game Master page. Builds on styles.css (theme, top bar, buttons, panels). */
+/* Game Master page. Builds on src/shared/theme.css (colours, top bar, buttons, panels). */
 
 .gm-mark { background: linear-gradient(#dc3c3d, #9887ef); }
 .gm-link.linked .phase-dot { background: var(--good); box-shadow: 0 0 8px var(--good); }
@@ -25,9 +25,6 @@
 .fc-summary { color: var(--text-secondary); }
 .fc-live { font-size: 11px; color: var(--critical); font-weight: 600; }
 
-button.primary { background: #1d3550; border-color: var(--accent); }
-button.primary:hover { background: #24436a; }
-button.primary:disabled, button:disabled { opacity: 0.45; cursor: not-allowed; }
 button.sent { border-color: var(--good); color: var(--good); }
 
 .fault-card details summary { cursor: pointer; color: var(--accent); font-weight: 600; font-size: 12px; width: fit-content; }
@@ -77,3 +74,14 @@ button.sent { border-color: var(--good); color: var(--good); }
 @media (max-width: 1000px) { .gm-side { position: static; max-height: none; } }
 /* the Game Master's tall top bar scrolls away, so the fault list can use the full height */
 .gm .topbar { position: static; }
+
+.gm-side { display: flex; flex-direction: column; gap: 12px; position: sticky; top: 76px; }
+.gm-link.firing .phase-dot { background: #e76624; box-shadow: 0 0 8px #e76624; }
+.gm-viewers {
+  font-size: 11px; font-weight: 700; letter-spacing: 0.04em; color: var(--text-secondary); border: 1px solid var(--border);
+  border-radius: 999px; padding: 2px 9px;
+}
+.gm-viewers.on { color: #c9c0f7; border-color: #9887ef; background: #221d3a; }
+.gm-rec-form { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0; }
+.gm-rec-form .mode-pick { flex-direction: column; align-items: stretch; gap: 3px; }
+.gm-rec #gm-rec-msg { margin-top: 8px; font-size: 12px; }

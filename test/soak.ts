@@ -1,18 +1,23 @@
 /**
- * Soak test: runs the viewer's per-frame work (simulator → GPU ingest → full analysis →
- * readback) for many simulated minutes, with Game Master faults coming and going, and
- * checks that frame time and memory stay flat. It leaves out only the DOM and canvas
- * drawing, which need a browser.
+ * Soak test: runs the whole data path for many simulated minutes, with Game Master
+ * faults coming and going, and checks that frame time and memory stay flat:
+ *
+ *   Game Master simulator → uint16 samples message (as its worker sends them)
+ *     → HotFire's ingest hub and queue → GPU ingest → full analysis → readback
+ *
+ * It leaves out only the BroadcastChannel hop, the DOM and canvas drawing, which need a browser.
  *
  *   npm run soak                      (20 simulated minutes)
  *   SOAK_MINUTES=60 npm run soak
  */
 import { afterAll, expect, it } from 'vitest';
 import { create, globals } from 'webgpu';
-import { GpuContext } from '../src/gpu/context';
-import { TelemetryEngine } from '../src/gpu/engine';
-import { HotFireSimulator } from '../src/sim/hotfire';
-import { FAULTS, defaultSpec } from '../src/sim/faults';
+import { GpuContext } from '../src/hotfire/gpu/context';
+import { TelemetryEngine } from '../src/hotfire/gpu/engine';
+import { HotFireSimulator } from '../src/gamemaster/sim/hotfire';
+import { FAULTS, defaultSpec } from '../src/gamemaster/sim/faults';
+import { SourceHub } from '../src/hotfire/ingest/hub';
+import { CHANNELS, NUM_RAW } from '../src/shared/channels';
 
 Object.assign(globalThis, globals);
 const gc = (globalThis as { gc?: () => void }).gc;
@@ -29,6 +34,9 @@ it(`soak: ${MINUTES} simulated minutes at ${FPS} frames/s`, async () => {
   const ctx = new GpuContext(device);
   const engine = new TelemetryEngine(ctx, { sampleRate: FS, capacity: 1 << 19, maxChunk: 4000, fftSize: 4096 });
   const sim = new HotFireSimulator(FS, 7);
+  const hub = new SourceHub();
+  hub.handle({ hotfire: 1, type: 'stream', id: 'soak', source: 'Game Master', sampleRate: FS, units: 'counts', dtype: 'uint16', layout: 'planar', channels: CHANNELS.slice(0, NUM_RAW).map((c) => c.tag) }, 'soak');
+  const staging = new Float32Array(NUM_RAW * 4000);
 
   interface Row { minute: number; cpuMs: number; gpuMs: number; frameMs: number; heapMB: number; rssMB: number; abMB: number; faults: number }
   const rows: Row[] = [];
@@ -55,10 +63,11 @@ it(`soak: ${MINUTES} simulated minutes at ${FPS} frames/s`, async () => {
       carry += FS / FPS;
       const n = Math.floor(carry);
       carry -= n;
-      const raw = sim.generate(n);
+      hub.handle({ hotfire: 1, type: 'samples', stream: 'soak', data: Uint16Array.from(sim.generate(n)) }, 'soak');
       const c1 = performance.now();
       const enc = device.createCommandEncoder();
-      engine.ingest(enc, raw, n);
+      const got = hub.queue.take(hub.budget(1 / FPS, 4000), staging);
+      engine.ingest(enc, staging.subarray(0, NUM_RAW * got.count), got.count, got.units);
       engine.analyze(enc, 10 * FS, 1000, 1024);
       ctx.submit(enc);
       await engine.afterSubmit();
@@ -80,7 +89,7 @@ it(`soak: ${MINUTES} simulated minutes at ${FPS} frames/s`, async () => {
       faults: faultsSeen,
     });
     const r = rows.at(-1)!;
-    process.stdout.write(`min ${String(minute).padStart(3)} | sim ${r.cpuMs.toFixed(3)} ms | GPU+readback ${r.gpuMs.toFixed(3)} ms | frame ${r.frameMs.toFixed(3)} ms | heap ${r.heapMB.toFixed(1)} MB | rss ${r.rssMB.toFixed(0)} MB | arraybuffers ${r.abMB.toFixed(1)} MB | faults in list ${r.faults}\n`);
+    process.stdout.write(`min ${String(minute).padStart(3)} | sim + ingest ${r.cpuMs.toFixed(3)} ms | GPU+readback ${r.gpuMs.toFixed(3)} ms | frame ${r.frameMs.toFixed(3)} ms | heap ${r.heapMB.toFixed(1)} MB | rss ${r.rssMB.toFixed(0)} MB | arraybuffers ${r.abMB.toFixed(1)} MB | faults in list ${r.faults}\n`);
   }
 
   // Compare the end with minute 3 (after warm-up and the first faults have cycled through).

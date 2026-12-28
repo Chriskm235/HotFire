@@ -1,9 +1,10 @@
 import { suite, test } from '../harness';
-import { CH } from '../../config/channels';
-import { TelemetryEngine } from '../../gpu/engine';
-import { HotFireSimulator, nominalPerformance } from '../../sim/hotfire';
+import { CH } from '../../shared/channels';
+import { TelemetryEngine } from '../../hotfire/gpu/engine';
+import { HotFireSimulator } from '../../gamemaster/sim/hotfire';
+import { nominalPerformance } from '../../shared/operating-point';
 
-export const pipelineSuite = suite('7 · End to end: simulator → GPU pipeline', 'src/gpu/engine.ts', [
+export const pipelineSuite = suite('7 · End to end: simulator → GPU pipeline', 'src/hotfire/gpu/engine.ts', [
   test(
     'In the steady-state burn, the GPU’s 1-second averages of thrust, O/F, Isp and c* match the simulator’s ground truth within 1 %',
     'The full pipeline on realistic data: raw ADC counts in, then calibration, derived values and the windowed reduction.',
@@ -14,7 +15,7 @@ export const pipelineSuite = suite('7 · End to end: simulator → GPU pipeline'
       // run 4.0 s of the test sequence (burn is 1.5 s – 4.5 s) in 50 ms chunks
       for (let k = 0; k < 80; k++) {
         const enc = t.gpu.device.createCommandEncoder();
-        engine.ingest(enc, sim.generate(1000), 1000);
+        engine.ingest(enc, Float32Array.from(sim.generate(1000)), 1000, 'counts');
         t.gpu.ctx.submit(enc);
       }
       t.note(`Simulated time ${sim.t.toFixed(3)} s; phase "${sim.phase()}". Window = last 1.0 s (3.0 – 4.0 s).`);
@@ -43,7 +44,7 @@ export const pipelineSuite = suite('7 · End to end: simulator → GPU pipeline'
       sim.inject('hard-start');
       for (let k = 0; k < 40; k++) {
         const enc = t.gpu.device.createCommandEncoder();
-        engine.ingest(enc, sim.generate(1000), 1000); // 2.0 s total; ignition at 1.5 s
+        engine.ingest(enc, Float32Array.from(sim.generate(1000)), 1000, 'counts'); // 2.0 s total; ignition at 1.5 s
         t.gpu.ctx.submit(enc);
       }
       const enc = t.gpu.device.createCommandEncoder();
@@ -68,7 +69,7 @@ export const pipelineSuite = suite('7 · End to end: simulator → GPU pipeline'
       sim.setMode('pulse');
       for (let k = 0; k < 70; k++) {
         const enc = t.gpu.device.createCommandEncoder();
-        engine.ingest(enc, sim.generate(1000), 1000); // 3.5 s
+        engine.ingest(enc, Float32Array.from(sim.generate(1000)), 1000, 'counts'); // 3.5 s
         t.gpu.ctx.submit(enc);
       }
       const enc = t.gpu.device.createCommandEncoder();
@@ -91,7 +92,7 @@ export const pipelineSuite = suite('7 · End to end: simulator → GPU pipeline'
       const run = (seconds: number) => {
         for (let k = 0; k < seconds * 20; k++) {
           const enc = t.gpu.device.createCommandEncoder();
-          engine.ingest(enc, sim.generate(1000), 1000);
+          engine.ingest(enc, Float32Array.from(sim.generate(1000)), 1000, 'counts');
           t.gpu.ctx.submit(enc);
         }
       };

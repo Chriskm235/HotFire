@@ -1,18 +1,26 @@
-import { CHANNELS, CH, NUM_CH, type Group } from '../config/channels';
-import { GpuContext } from '../gpu/context';
-import { TelemetryEngine, type Readout } from '../gpu/engine';
-import { ChartRenderer, type ChartSpec } from '../gpu/charts';
-import { HotFireSimulator, PHASES, SEQUENCE_PERIOD_S, type TestMode } from '../sim/hotfire';
-import { GM_CHANNEL, HEARTBEAT_MS, TIMEOUT_MS, type GmToViewer, type ViewerToGm } from './gm-link';
+/**
+ * HotFire: the viewer. It reads telemetry from whatever data source is connected
+ * (see ingest/) and shows it; it never generates data itself. The Game Master
+ * (src/gamemaster/) is one such source.
+ */
+import { CHANNELS, CH, NUM_CH, NUM_RAW, type Group } from '../shared/channels';
+import { GpuContext } from './gpu/context';
+import { TelemetryEngine, type Readout } from './gpu/engine';
+import { ChartRenderer, type ChartSpec } from './gpu/charts';
+import { SourceHub, type StreamState } from './ingest/hub';
+import { listenLocal, loadRecording, WebSocketSource } from './ingest/transports';
+import { createApi } from './ingest/api';
+import type { StreamDefaults } from './ingest/adapter';
+import { DTYPES, type DType } from '../shared/ingest-protocol';
 import { Schematic } from './schematic';
 import { COMPONENT_BY_ID, type ComponentId } from './schematic-model';
 import { nf, hexToRgb } from './format';
 
-const SAMPLE_RATE = 20_000; // per channel
-const CAPACITY = 1 << 19; // ring: 524,288 samples per channel ≈ 26 s
-const MAX_CHUNK = 4000; // ≤ 0.2 s of data ingested per frame
+const DEFAULT_RATE = 20_000; // per channel, until a source says otherwise
+const CAPACITY = 1 << 19; // ring: 524,288 samples per channel ≈ 26 s at 20 kHz
+const MAX_CHUNK = 1 << 15; // most samples per channel sent to the GPU in one frame (catch-up after a burst)
 const FFT_SIZE = 4096;
-const NOW_SAMPLES = Math.round(0.05 * SAMPLE_RATE); // "now" readouts = mean of the last 50 ms
+const NOW_SECONDS = 0.05; // "now" readouts = mean of the last 50 ms
 
 /** Dark-mode categorical slots, validated as a set (see README). Facility uses neutral grey. */
 const GROUP_COLORS: Record<Group, string> = {
@@ -45,9 +53,9 @@ async function start() {
   device.addEventListener('uncapturederror', (e) => console.error('WebGPU error:', (e as GPUUncapturedErrorEvent).error.message));
 
   const ctx = new GpuContext(device);
-  const engine = new TelemetryEngine(ctx, { sampleRate: SAMPLE_RATE, capacity: CAPACITY, maxChunk: MAX_CHUNK, fftSize: FFT_SIZE });
+  const engine = new TelemetryEngine(ctx, { sampleRate: DEFAULT_RATE, capacity: CAPACITY, maxChunk: MAX_CHUNK, fftSize: FFT_SIZE });
   const renderer = new ChartRenderer(ctx, navigator.gpu.getPreferredCanvasFormat());
-  const sim = new HotFireSimulator(SAMPLE_RATE, Date.now() & 0xffff);
+  const staging = new Float32Array(NUM_RAW * MAX_CHUNK);
 
   const info = adapter.info;
   $('tp-adapter').textContent = `GPU: ${[info.vendor, info.architecture, info.description].filter(Boolean).join(' · ') || 'WebGPU adapter'}`;
@@ -174,59 +182,130 @@ async function start() {
       $('window-seg').querySelectorAll('button').forEach((o) => o.setAttribute('aria-pressed', String(o === b)));
     }),
   );
-  const armBtn = (id: string, a: 'hard-start' | 'fuel-starvation') => {
-    const b = $(id);
-    b.addEventListener('click', () => sim.inject(a));
-    return () => b.classList.toggle('armed', sim.armed.includes(a));
-  };
-  const armUpdaters = [armBtn('btn-hardstart', 'hard-start'), armBtn('btn-starve', 'fuel-starvation')];
-
-  // Test mode: the full sequence on a loop, or hold the stand in one phase.
-  const modeSelect = $<HTMLSelectElement>('mode-select');
-  modeSelect.innerHTML =
-    '<option value="auto">Full sequence (loop)</option>' +
-    PHASES.map((p) => `<option value="${p.id}">Hold: ${p.label}</option>`).join('');
-  const applyMode = (mode: TestMode) => {
-    sim.setMode(mode);
-    modeSelect.value = mode;
-    modeSelect.classList.toggle('held', mode !== 'auto');
-  };
-  modeSelect.addEventListener('change', () => applyMode(modeSelect.value as TestMode));
-  // ?mode=burn (or prefire, coast, pulse, purge) starts with the stand held in that phase.
-  const startMode = new URLSearchParams(location.search).get('mode');
-  if (startMode && PHASES.some((p) => p.id === startMode)) applyMode(startMode as TestMode);
-
-  // Game Master: a second page that injects faults over a BroadcastChannel. The viewer
-  // reports state back but never shows which faults are active; that is the operator's job.
-  const gm = new BroadcastChannel(GM_CHANNEL);
+  // ── data sources ──────────────────────────────────────────────────────────
+  /** Wall-clock times and sizes of recent ingests, for the measured samples/s readout. */
+  const ingestedAt: Array<[number, number]> = [];
+  // Everything arrives through the hub; HotFire does not know or care what produced it.
+  const hub = new SourceHub();
   const viewerId = Math.random().toString(36).slice(2);
-  let gmSeen = -Infinity;
-  gm.onmessage = (e: MessageEvent<GmToViewer>) => {
-    const m = e.data;
-    gmSeen = performance.now();
-    if (m.type === 'add') sim.addFault(m.spec, 'gm', m.uid);
-    else if (m.type === 'clear') sim.clearFault(m.uid);
-    else if (m.type === 'clear-all') sim.clearAllFaults();
-    else if (m.type === 'mode') applyMode(m.mode);
-    if (m.type !== 'hello') reportToGm();
+  listenLocal(hub, { viewerId, paused: () => paused });
+  let socket: WebSocketSource | null = null;
+  const useSocket = (ws: WebSocketSource | null) => {
+    if (socket && socket !== ws) socket.close();
+    socket = ws;
+    renderSourcePanel();
   };
-  const reportToGm = () =>
-    gm.postMessage({
-      type: 'state',
-      viewerId,
-      t: sim.t,
-      phase: sim.phase(),
-      firing: sim.status().phase.valve(sim.status().tPhase) === 1,
-      paused,
-      mode: sim.testMode,
-      faults: sim.faults,
-    } satisfies ViewerToGm);
-  setInterval(() => {
-    reportToGm();
-    $('gm-chip').hidden = performance.now() - gmSeen > TIMEOUT_MS;
-  }, HEARTBEAT_MS);
-  addEventListener('pagehide', () => gm.postMessage({ type: 'bye', viewerId } satisfies ViewerToGm));
-  $('btn-gm').addEventListener('click', () => window.open('./gamemaster.html', 'hotfire-gm', 'popup,width=1100,height=900'));
+  window.HotFire = createApi(hub, { onConnect: (ws) => useSocket(ws) });
+
+  // A new stream may have a different sample rate; the ring's time axis assumes one rate, so start fresh.
+  hub.on((e) => {
+    if (e.type === 'active') {
+      engine.setSampleRate(e.stream?.meta.sampleRate ?? DEFAULT_RATE);
+      ingestedAt.length = 0;
+      updateSpectrumAxis();
+      renderSourcePanel();
+      updateEmpty();
+    } else renderSourcePanel();
+  });
+
+  const dialog = $<HTMLDialogElement>('src-dialog');
+  const openGm = () => window.open('./gamemaster.html', 'hotfire-gm', 'popup,width=1100,height=900');
+  const openDialog = () => {
+    renderSourcePanel();
+    dialog.showModal();
+  };
+  $('btn-source').addEventListener('click', openDialog);
+  $('empty-source').addEventListener('click', openDialog);
+  $('empty-gm').addEventListener('click', openGm);
+  $('src-gm').addEventListener('click', () => {
+    openGm();
+    dialog.close();
+  });
+  $<HTMLInputElement>('src-file').addEventListener('change', (e) => {
+    const f = (e.target as HTMLInputElement).files?.[0];
+    if (f) void loadRecording(hub, f, defaults).then(() => dialog.close());
+    (e.target as HTMLInputElement).value = '';
+  });
+  const wsInput = $<HTMLInputElement>('src-ws');
+  const wsBtn = $<HTMLButtonElement>('src-ws-go');
+  wsBtn.addEventListener('click', () => {
+    if (socket) return useSocket(null);
+    try {
+      useSocket(new WebSocketSource(hub, wsInput.value.trim(), defaults));
+    } catch (e) {
+      hub.error(String((e as Error).message), 'WebSocket');
+    }
+  });
+  // drop a recording anywhere on the page
+  addEventListener('dragover', (e) => e.preventDefault());
+  addEventListener('drop', (e) => {
+    e.preventDefault();
+    const f = e.dataTransfer?.files?.[0];
+    if (f) void loadRecording(hub, f, defaults);
+  });
+
+  const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+  function renderSourcePanel() {
+    const s = hub.active;
+    wsBtn.textContent = socket ? 'Disconnect' : 'Connect';
+    if (socket) wsInput.value = socket.url;
+    const err = hub.lastError ? `<p class="err">⚠ ${esc(hub.lastError.transport)}: ${esc(hub.lastError.message)}</p>` : '';
+    if (!s) {
+      $('src-now').innerHTML = `<b>Nothing connected.</b> Choose a source below, drop a file on the page, or send data to the API.${err}`;
+      return;
+    }
+    const m = s.meta;
+    const rows: Array<[string, string]> = [
+      ['Source', m.source],
+      ['Arrives by', s.transport],
+      ['Sample rate', `${m.sampleRate.toLocaleString('en-US')} Hz per channel`],
+      ['Units', m.units === 'counts' ? 'ADC counts (calibrated on the GPU)' : 'engineering units'],
+      ['Playback', m.pacing === 'replay' ? 'replay in real time' : 'live'],
+      ['Channels', s.plan.matched.length ? s.plan.matched.join(', ') : 'none matched'],
+    ];
+    if (s.plan.missing.length) rows.push(['Not sent', `${s.plan.missing.join(', ')} (shown as “no data”)`]);
+    if (s.plan.ignored.length) rows.push(['Ignored', s.plan.ignored.join(', ')]);
+    rows.push(['Received', `${s.received.toLocaleString('en-US')} samples per channel`]);
+    if (hub.queue.dropped) rows.push(['Dropped', `${hub.queue.dropped.toLocaleString('en-US')} (the viewer fell behind)`]);
+    if (s.replaced) rows.push(['Gaps filled', `${s.replaced.toLocaleString('en-US')} empty or non-numeric values held at the previous value`]);
+    $('src-now').innerHTML = `<b>Showing</b><dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>${err}`;
+  }
+
+  const updateEmpty = () => ($('empty-state').hidden = hub.active !== null);
+  updateEmpty();
+
+  const axisX = $('spec-axis-x').children;
+  function updateSpectrumAxis() {
+    const nyq = engine.sampleRate / 2;
+    const k = nyq >= 2000;
+    for (let i = 0; i < 5; i++) {
+      const f = (nyq * i) / 4;
+      axisX[i].textContent = i === 0 ? '0' : `${k ? +(f / 1000).toFixed(2) : +f.toFixed(1)}${i === 4 ? (k ? ' kHz' : ' Hz') : ''}`;
+    }
+    specCanvas.setAttribute('aria-label', `Vibration amplitude spectrum, 0 to ${k ? `${nyq / 1000} kHz` : `${nyq} Hz`}`);
+  }
+  updateSpectrumAxis();
+
+  // URL options: ?source=ws://host:port connects a WebSocket; ?replay=<url> plays a recording.
+  // ?rate, ?units, ?dtype, ?layout and ?channels describe data that does not describe itself.
+  const params = new URLSearchParams(location.search);
+  const defaults: StreamDefaults = {};
+  if (params.get('rate')) defaults.sampleRate = Number(params.get('rate'));
+  if (params.get('units') === 'counts' || params.get('units') === 'eu') defaults.units = params.get('units') as 'counts' | 'eu';
+  if (DTYPES.includes(params.get('dtype') as DType)) defaults.dtype = params.get('dtype') as DType;
+  if (params.get('layout') === 'planar' || params.get('layout') === 'interleaved') defaults.layout = params.get('layout') as 'planar';
+  if (params.get('channels')) defaults.channels = params.get('channels')!.split(',').map((c) => c.trim());
+  const wsParam = params.get('source');
+  if (wsParam) {
+    try {
+      useSocket(new WebSocketSource(hub, wsParam, defaults));
+    } catch (e) {
+      hub.error(String((e as Error).message), 'URL');
+    }
+  }
+  const replayParam = params.get('replay');
+  if (replayParam) void loadRecording(hub, replayParam, defaults);
+
 
   // ── hover tooltip (reads back one decimated column from the GPU) ─────────
   let hover: { card: Card; x: number; y: number; frac: number } | null = null;
@@ -250,7 +329,6 @@ async function start() {
 
   // ── frame loop ────────────────────────────────────────────────────────────
   let last = performance.now();
-  let carry = 0;
   let fpsFrames = 0;
   let fpsT0 = last;
   let fps = 0;
@@ -268,25 +346,33 @@ async function start() {
 
     const enc = device.createCommandEncoder();
     if (!paused) {
-      carry += dt * SAMPLE_RATE;
-      const n = Math.min(MAX_CHUNK, Math.floor(carry));
-      carry -= n;
-      if (n > 0) engine.ingest(enc, sim.generate(n), n);
+      // live sources: everything that has arrived; recordings: dt × sample rate
+      let n = hub.budget(dt, MAX_CHUNK);
+      while (n > 0) {
+        const got = hub.queue.take(n, staging);
+        if (got.count === 0) break;
+        engine.ingest(enc, staging.subarray(0, NUM_RAW * got.count), got.count, got.units);
+        ingestedAt.push([now, got.count]);
+        n -= got.count;
+      }
     }
     // Draw only the charts on the visible tab; the GPU still reduces every channel either way.
     const strips = view === 'telemetry' ? cards.map((c) => c.spec) : schem.charts;
     const buckets = Math.max(1, ...strips.map((s) => s.canvas.width));
     if (hover) engine.probe = { channel: hover.card.spec.channel, position: hover.frac };
-    engine.analyze(enc, Math.round(windowSeconds * SAMPLE_RATE), NOW_SAMPLES, buckets);
+    engine.analyze(enc, Math.round(windowSeconds * engine.sampleRate), Math.max(1, Math.round(NOW_SECONDS * engine.sampleRate)), buckets);
     for (const s of strips) renderer.drawStrip(enc, s, engine.envelope, engine.windowFinal, engine.buckets);
     if (view === 'telemetry') renderer.drawSpectrum(enc, specCanvas, engine.fft.amp, FFT_SIZE / 2 + 1, [-80, 20], hexToRgb(GROUP_COLORS.vibration));
-    if (!paused) schem.tick(dt);
+    if (!paused && hub.active) schem.tick(dt);
     ctx.submit(enc);
     engine.afterSubmit().catch((e) => console.error(e));
 
-    if (engine.latest && now - lastDom > 100) {
+    if (now - lastDom > 100) {
       lastDom = now;
-      updateDom(engine.latest);
+      absent = absentChannels(hub.active);
+      updateStatus();
+      if (engine.latest && hub.active) updateDom(maskAbsent(engine.latest, absent));
+      else if (!hub.active) clearReadouts();
     }
     if (hover && engine.latest?.probe) updateTooltip(engine.latest);
     requestAnimationFrame(frame);
@@ -297,28 +383,80 @@ async function start() {
   tbody.innerHTML = CHANNELS.map((c) => `<tr><td>${c.tag}</td><td></td><td></td><td></td><td></td><td></td></tr>`).join('');
   const rows = Array.from(tbody.querySelectorAll('tr'));
 
+  /** Derived channels need these measurements; without any of them the GPU's value means nothing. */
+  const DERIVED_INPUTS: Record<number, number[]> = {
+    [CH.OF]: [CH.MDOT_OX, CH.MDOT_FU],
+    [CH.ISP]: [CH.THRUST, CH.MDOT_OX, CH.MDOT_FU],
+    [CH.CSTAR]: [CH.PC, CH.MDOT_OX, CH.MDOT_FU],
+  };
+  /** Channels the current source does not send (raw), or cannot be computed without (derived). */
+  function absentChannels(s: StreamState | null): Set<number> {
+    const out = new Set<number>();
+    if (!s) return out;
+    for (let ch = 0; ch < NUM_RAW; ch++) if (s.plan.columnOf[ch] < 0) out.add(ch);
+    for (const [d, inputs] of Object.entries(DERIVED_INPUTS)) if (inputs.some((ch) => out.has(ch))) out.add(Number(d));
+    return out;
+  }
+
+  /** Source pill and throughput: shown whether or not any data has arrived. */
+  function updateStatus() {
+    const s = hub.active;
+    const health = hub.health();
+    const pill = $('phase');
+    pill.classList.toggle('live', health === 'live');
+    pill.classList.toggle('stalled', health === 'stalled');
+    if (!s) {
+      $('phase-name').textContent = 'No data source';
+      $('phase-time').textContent = '';
+      pill.classList.remove('firing');
+    } else {
+      const text = s.status?.text ? `${s.meta.source} · ${s.status.text}` : s.meta.source;
+      $('phase-name').textContent = paused ? `PAUSED · ${text}` : text;
+      const quiet = (performance.now() - s.lastDataAt) / 1000;
+      $('phase-time').textContent =
+        health === 'ended' ? `ended · ${s.ended}` : health === 'stalled' ? `no data for ${quiet.toFixed(0)} s` : (s.status?.detail ?? '');
+    }
+    // measured ingest rate over the last second
+    const now = performance.now();
+    while (ingestedAt.length && now - ingestedAt[0][0] > 1000) ingestedAt.shift();
+    const perCh = ingestedAt.reduce((a, [, n]) => a + n, 0);
+    $('tp-ingest').textContent = (perCh * NUM_RAW).toLocaleString('en-US');
+    $('tp-rate').textContent = s ? `${s.meta.sampleRate.toLocaleString('en-US')} Hz` : '—';
+    $('tp-fps').textContent = fps.toFixed(0);
+    if (dialog.open) renderSourcePanel();
+  }
+
+  /**
+   * A channel the source does not send sits at a constant 0 in the ring. Hide its numbers (shown as "—") and its
+   * redline state, so a missing tank pressure does not look like a tank at 0 psia below its 200 psia redline.
+   */
+  function maskAbsent(r: Readout, gone: Set<number>): Readout {
+    if (gone.size === 0) return r;
+    const hide = (w: Readout['window'][number]) => ({
+      ...w, mean: NaN, std: NaN, variance: NaN, min: NaN, max: NaN, exceedances: 0, firstExceedance: null, firstExceedanceAgo: null, limitLoFrac: null, limitHiFrac: null,
+    });
+    return {
+      ...r,
+      window: r.window.map((w, ch) => (gone.has(ch) ? hide(w) : w)),
+      now: r.now.map((w, ch) => (gone.has(ch) ? hide(w) : w)),
+    };
+  }
+
+  let absent = new Set<number>();
   function updateDom(r: Readout) {
     const windowS = r.window[CH.PC].windowSeconds;
     const windowN = r.window[CH.PC].n;
-    const phase = sim.phase();
-    $('phase-name').textContent = paused ? `PAUSED · ${phase}` : phase;
-    $('phase').classList.toggle('firing', r.now[CH.VALVE].mean > 0.5);
-    const st = sim.status();
-    $('phase-time').textContent = st.held ? `held ${st.tPhase.toFixed(1)} s` : `T+${(sim.t % SEQUENCE_PERIOD_S).toFixed(2)} s`;
-    armUpdaters.forEach((u) => u());
+    $('phase').classList.toggle('firing', !absent.has(CH.VALVE) && r.now[CH.VALVE].mean > 0.5);
 
-    const kpi = (id: string, ch: number, d: number) => ($(id).textContent = nf(r.now[ch].mean, d));
+    const kpi = (id: string, ch: number, d: number) => ($(id).textContent = absent.has(ch) ? '—' : nf(r.now[ch].mean, d));
     kpi('kpi-pc', CH.PC, 1);
     kpi('kpi-thrust', CH.THRUST, 1);
     kpi('kpi-isp', CH.ISP, 1);
     kpi('kpi-of', CH.OF, 3);
     kpi('kpi-cstar', CH.CSTAR, 0);
-    $('kpi-vib').textContent = r.now[CH.VALVE].mean > 0.5 || r.peak.amplitude > 0.05 ? nf(r.peak.hz, 0) : '—';
-
-    $('tp-ingest').textContent = paused ? '0' : (SAMPLE_RATE * 16).toLocaleString('en-US');
+    $('kpi-vib').textContent = !absent.has(CH.ACC_X) && (r.now[CH.VALVE].mean > 0.5 || r.peak.amplitude > 0.05) ? nf(r.peak.hz, 0) : '—';
     $('tp-reduced').textContent = `${NUM_CH} ch × ${windowN.toLocaleString('en-US')}`;
-    $('tp-fps').textContent = fps.toFixed(0);
-    $('spec-peak').textContent = `peak ${nf(r.peak.hz, 0)} Hz · ${nf(r.peak.amplitude, 2)} g`;
+    $('spec-peak').textContent = absent.has(CH.ACC_X) ? 'ACC-X: no data' : `peak ${nf(r.peak.hz, 0)} Hz · ${nf(r.peak.amplitude, 2)} g`;
 
     const alarms: string[] = [];
     cards.forEach((card) => {
@@ -326,7 +464,9 @@ async function start() {
       const c = CHANNELS[ch];
       const w = r.window[ch];
       const nowV = r.now[ch];
-      card.now.innerHTML = `${nf(nowV.mean, c.decimals)}<small>${c.unit}</small>`;
+      const none = absent.has(ch);
+      card.root.classList.toggle('nodata', none);
+      card.now.innerHTML = none ? 'no data' : `${nf(nowV.mean, c.decimals)}<small>${c.unit}</small>`;
       card.axisHi.textContent = nf(w.axisHi, c.decimals);
       card.axisLo.textContent = nf(w.axisLo, c.decimals);
       card.root.querySelector('.t0')!.textContent = `−${windowS.toFixed(1)} s`;
@@ -359,6 +499,24 @@ async function start() {
     $('redlines').innerHTML = alarms.length ? alarms.join('') : '<li class="ok"><span class="icon" aria-hidden="true">✓</span>No exceedances in window</li>';
     schem.update(r);
   }
+
+  /** No source: blank every readout rather than show zeros that look like measurements. */
+  let cleared = false;
+  function clearReadouts() {
+    if (cleared) return;
+    cleared = true;
+    for (const id of ['kpi-pc', 'kpi-thrust', 'kpi-isp', 'kpi-of', 'kpi-cstar', 'kpi-vib']) $(id).textContent = '—';
+    for (const card of cards) {
+      card.now.textContent = '—';
+      card.foot.textContent = '';
+      card.root.classList.remove('alarm', 'nodata');
+    }
+    for (const row of rows) for (let i = 1; i <= 5; i++) row.children[i].textContent = '';
+    $('spec-peak').textContent = '';
+  }
+  hub.on((e) => {
+    if (e.type === 'active') cleared = false;
+  });
 
   function updateTooltip(r: Readout) {
     if (!hover || !r.probe || r.probe.channel !== hover.card.spec.channel) return;

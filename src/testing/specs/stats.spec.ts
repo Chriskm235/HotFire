@@ -1,10 +1,10 @@
 import { suite, test } from '../harness';
 import { naiveFloat32Variance, refStats } from '../reference';
-import { Rng } from '../../sim/random';
+import { Rng } from '../../gamemaster/sim/random';
 
 const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 
-export const statsSuite = suite('3 · Window statistics and redline detection', 'src/gpu/shaders/stats.wgsl', [
+export const statsSuite = suite('3 · Window statistics and redline detection', 'src/hotfire/gpu/shaders/stats.wgsl', [
   test(
     'The numbers 1, 2, …, 1000: n = 1000, mean = 500.5, min = 1, max = 1000, variance = (1000² − 1)/12',
     'Closed-form answers anyone can check by hand.',

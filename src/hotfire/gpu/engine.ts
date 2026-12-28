@@ -1,7 +1,7 @@
 /**
  * TelemetryEngine: owns the GPU ring buffer and runs the compute kernels each frame.
  *
- *   raw ADC counts ──calibrate──▶ ring (EU) ──derived──▶ ring (O/F, Isp, c*)
+ *   raw values ────calibrate──▶ ring (EU) ──derived──▶ ring (O/F, Isp, c*)
  *                                   │
  *                                   ├──stats──▶ finalize ──▶ window results (all channels)
  *                                   ├──stats──▶ finalize ──▶ "now" results  (last 50 ms)
@@ -11,7 +11,8 @@
  * About 2.4 KB of finished, display-ready numbers comes back to the CPU per frame.
  * The CPU only formats them as text. Charts draw straight from GPU buffers.
  */
-import { CHANNELS, CH, NUM_CH, NUM_RAW, ENGINE } from '../config/channels';
+import { CHANNELS, CH, NUM_CH, NUM_RAW, ENGINE } from '../../shared/channels';
+import type { Units } from '../../shared/ingest-protocol';
 import { createRing, GpuContext, type RingBuffer } from './context';
 import { CalibrateKernel } from './kernels/calibrate';
 import { DerivedKernel } from './kernels/derived';
@@ -21,10 +22,11 @@ import { DecimateKernel, MAX_BUCKETS } from './kernels/decimate';
 import { FftKernel } from './kernels/fft';
 
 export interface EngineOptions {
+  /** Initial sample rate, Hz per channel; a new source may change it with setSampleRate(). */
   sampleRate: number;
   /** Ring capacity per channel (power of two). */
   capacity: number;
-  /** Largest chunk ingested at once, samples per channel. */
+  /** Most samples per channel ingested between two submits. */
   maxChunk: number;
   fftSize: number;
 }
@@ -67,8 +69,14 @@ export class TelemetryEngine {
   buckets = 1024;
   windowCount = 0;
 
-  private readonly coeffs: GPUBuffer;
+  /** Samples per second per channel of the data in the ring. */
+  sampleRate: number;
+  /** The stand's calibrations (for ADC counts), and the identity (for data already in engineering units). */
+  private readonly coeffs: Record<Units, GPUBuffer>;
   private readonly raw: GPUBuffer;
+  /** Bytes of `raw` used since the last submit; chunks in one submit must not overwrite each other. */
+  private rawUsed = 0;
+  private rawSubmit = -1;
   private readonly calibrate: CalibrateKernel;
   private readonly derived: DerivedKernel;
   private readonly stats: StatsKernel;
@@ -84,12 +92,16 @@ export class TelemetryEngine {
 
   constructor(readonly ctx: GpuContext, readonly opts: EngineOptions) {
     this.ring = createRing(ctx, NUM_CH, opts.capacity);
-    this.coeffs = ctx.upload('cal-coeffs', Float32Array.from(CHANNELS.slice(0, NUM_RAW).flatMap((c) => c.cal)));
+    this.sampleRate = opts.sampleRate;
+    this.coeffs = {
+      counts: ctx.upload('cal-coeffs', Float32Array.from(CHANNELS.slice(0, NUM_RAW).flatMap((c) => c.cal))),
+      eu: ctx.upload('cal-identity', Float32Array.from(CHANNELS.slice(0, NUM_RAW).flatMap(() => [0, 1, 0, 0]))),
+    };
     this.limits = ctx.upload(
       'limits',
       Float32Array.from(CHANNELS.flatMap((c) => [Math.max(c.limits.lo, -3e38), Math.min(c.limits.hi, 3e38)])),
     );
-    this.raw = ctx.storage('raw-chunk', NUM_RAW * opts.maxChunk * 4);
+    this.raw = ctx.storage('raw-chunk', NUM_RAW * opts.maxChunk * 4 + 256 * 8);
     this.minHalfSpan = ctx.upload('min-half-span', Float32Array.from(CHANNELS.map((c) => c.minHalfSpan)));
     this.windowStats = ctx.storage('window-stats', NUM_CH * STATS_BYTES);
     this.nowStats = ctx.storage('now-stats', NUM_CH * STATS_BYTES);
@@ -113,16 +125,43 @@ export class TelemetryEngine {
     });
   }
 
-  /** Upload one chunk of raw counts (channel-major, `count` per channel) and calibrate it on the GPU. */
-  ingest(enc: GPUCommandEncoder, raw: Uint32Array, count: number): void {
+  /**
+   * Upload one chunk (channel-major: `count` values of channel 0, then channel 1, …) and calibrate it on the GPU.
+   * `units` says whether the values are ADC counts (the stand's calibrations apply) or already engineering units.
+   */
+  ingest(enc: GPUCommandEncoder, values: Float32Array, count: number, units: Units = 'counts'): void {
     if (count === 0) return;
-    if (count > this.opts.maxChunk) throw new Error(`chunk of ${count} exceeds maxChunk ${this.opts.maxChunk}`);
-    this.ctx.device.queue.writeBuffer(this.raw, 0, raw.buffer, raw.byteOffset, NUM_RAW * count * 4);
-    this.calibrate.encode(enc, { raw: this.raw, rawStride: count, coeffs: this.coeffs, ring: this.ring, head: this.head, count, channels: NUM_RAW });
+    if (values.length < NUM_RAW * count) throw new Error(`chunk holds ${values.length} values, needs ${NUM_RAW} × ${count}`);
+    if (this.rawSubmit !== this.ctx.submits) {
+      this.rawSubmit = this.ctx.submits;
+      this.rawUsed = 0;
+    }
+    const bytes = NUM_RAW * count * 4;
+    if (this.rawUsed + bytes > this.raw.size) throw new Error(`more than maxChunk = ${this.opts.maxChunk} samples ingested in one submit`);
+    const offset = this.rawUsed;
+    this.rawUsed += Math.ceil(bytes / 256) * 256; // storage bindings start on a 256-byte boundary
+    this.ctx.device.queue.writeBuffer(this.raw, offset, values.buffer, values.byteOffset, bytes);
+    this.calibrate.encode(enc, { raw: this.raw, rawOffset: offset, rawStride: count, coeffs: this.coeffs[units], ring: this.ring, head: this.head, count, channels: NUM_RAW });
     this.derived.encode(enc, { ring: this.ring, head: this.head, count });
     this.head = (this.head + count) & (this.opts.capacity - 1);
     this.filled = Math.min(this.opts.capacity, this.filled + count);
     this.totalSamples += count;
+  }
+
+  /** Forget everything in the ring, e.g. when a new source starts. The next sample goes in slot 0. */
+  reset(): void {
+    this.head = 0;
+    this.filled = 0;
+    this.totalSamples = 0;
+    this.latest = null;
+  }
+
+  /** Change the sample rate. Data at the old rate is discarded, because the ring's time axis assumes one rate. */
+  setSampleRate(rate: number): void {
+    if (!(rate > 0) || !Number.isFinite(rate)) throw new Error(`sample rate must be a positive number, got ${rate}`);
+    this.sampleRate = rate;
+    this.fft.sampleRate = rate;
+    this.reset();
   }
 
   /** Ring slot of the first sample of the most recent `count` samples. */
@@ -136,7 +175,7 @@ export class TelemetryEngine {
     const nowCount = Math.min(nowSamples, this.filled);
     this.windowCount = count;
     this.buckets = Math.max(1, Math.min(MAX_BUCKETS, Math.round(buckets)));
-    const fs = this.opts.sampleRate;
+    const fs = this.sampleRate;
 
     this.stats.encode(enc, { ring: this.ring, limits: this.limits, start: this.startOf(count), count, channels: NUM_CH, out: this.windowStats });
     this.stats.encode(enc, { ring: this.ring, limits: this.limits, start: this.startOf(nowCount), count: nowCount, channels: NUM_CH, out: this.nowStats });

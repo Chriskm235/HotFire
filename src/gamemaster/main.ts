@@ -1,7 +1,10 @@
 /**
- * Game Master page: pick failures from the library, tune them, and send them
- * to the viewer, which runs the simulator. This page keeps no fault state of
- * its own; it renders whatever the viewer reports back.
+ * Game Master: generates simulated hot-fire data for testing HotFire.
+ *
+ * The simulator runs in a worker (worker.ts) that streams to every open HotFire
+ * viewer through the public ingest protocol, like any other data source. This
+ * page controls it: test mode, quick anomalies, the fault library, and
+ * recordings to download. It renders the state the worker reports back.
  */
 import {
   CATEGORIES,
@@ -15,44 +18,48 @@ import {
   type FaultTiming,
   type ParamDef,
   type ParamValue,
-} from '../sim/faults';
-import { PHASES, type TestMode } from '../sim/hotfire';
-import { GM_CHANNEL, HEARTBEAT_MS, TIMEOUT_MS, type GmToViewer, type ViewerState, type ViewerToGm } from './gm-link';
+} from './sim/faults';
+import { PHASES, type Anomaly, type TestMode } from './sim/hotfire';
+import { INGEST_CHANNEL } from '../shared/ingest-protocol';
+import { RECORDING_FORMATS, type RecordingFormat, type RecordingUnits } from './recording';
+import { STATE_MS, type PageToWorker, type SimState, type WorkerToPage } from './worker-link';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
-const channel = new BroadcastChannel(GM_CHANNEL);
-const send = (m: GmToViewer) => channel.postMessage(m);
+const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'game-master-simulator' });
+const send = (m: PageToWorker) => worker.postMessage(m);
 const newUid = () => `gm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 
-// ── link to the viewer ──────────────────────────────────────────────────────
-let viewer: ViewerState | null = null;
-let viewerSeen = 0;
-const linked = () => viewer !== null && performance.now() - viewerSeen < TIMEOUT_MS;
-
-channel.onmessage = (e: MessageEvent<ViewerToGm>) => {
+// ── simulator state, as the worker reports it ───────────────────────────────
+let sim: SimState | null = null;
+worker.onmessage = (e: MessageEvent<WorkerToPage>) => {
   const m = e.data;
-  if (m.type === 'bye') {
-    if (viewer?.viewerId === m.viewerId) viewer = null;
-    renderLink();
-    return;
+  if (m.type === 'state') {
+    sim = m;
+    renderStatus();
+    renderFaults();
+  } else if (m.type === 'recording') {
+    const url = URL.createObjectURL(new Blob([m.bytes], { type: m.mime }));
+    const a = Object.assign(document.createElement('a'), { href: url, download: m.name });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    recordBtn.disabled = false;
+    $('gm-rec-msg').textContent = `Saved ${m.name} (${(m.bytes.byteLength / 1e6).toFixed(1)} MB).`;
+  } else if (m.type === 'recording-error') {
+    recordBtn.disabled = false;
+    $('gm-rec-msg').textContent = `Could not record: ${m.message}`;
   }
-  if (m.type !== 'state') return;
-  // follow one viewer; switch only if the one we follow has gone quiet
-  if (viewer && viewer.viewerId !== m.viewerId && linked()) return;
-  viewer = m;
-  viewerSeen = performance.now();
-  renderLink();
-  renderFaults();
 };
-setInterval(() => {
-  send({ type: 'hello' });
-  if (!linked()) renderLink();
-}, HEARTBEAT_MS);
-send({ type: 'hello' });
+worker.onerror = (e) => {
+  $('gm-link-text').textContent = `Simulator stopped: ${e.message}`;
+};
+// If this page goes away, tell the viewers the stream has ended rather than letting it time out.
+addEventListener('pagehide', () => {
+  if (sim) new BroadcastChannel(INGEST_CHANNEL).postMessage({ hotfire: 1, type: 'end', stream: sim.streamId, reason: 'Game Master closed' });
+});
 
-// a separate window, not a tab: browsers pause animation in hidden tabs, which would freeze the viewer
+// a separate window, not a tab: browsers pause animation in hidden tabs, which would freeze HotFire's display
 const openViewer = () => window.open('./index.html', 'hotfire-viewer', 'popup,width=1440,height=900');
 $('gm-open-viewer').addEventListener('click', openViewer);
 $('gm-banner-open').addEventListener('click', openViewer);
@@ -61,17 +68,64 @@ const modeSelect = $<HTMLSelectElement>('gm-mode');
 modeSelect.innerHTML =
   '<option value="auto">Full sequence (loop)</option>' + PHASES.map((p) => `<option value="${p.id}">Hold: ${p.label}</option>`).join('');
 modeSelect.addEventListener('change', () => send({ type: 'mode', mode: modeSelect.value as TestMode }));
-
-function renderLink() {
-  const ok = linked();
-  $('gm-link').classList.toggle('linked', ok);
-  $('gm-banner').hidden = ok;
-  $('gm-link-text').textContent = ok ? `Viewer linked · ${viewer!.paused ? 'PAUSED · ' : ''}${viewer!.phase}` : 'No viewer open';
-  $('gm-link-time').textContent = ok ? `T+${viewer!.t.toFixed(1)} s` : '';
-  modeSelect.disabled = !ok;
-  if (ok && document.activeElement !== modeSelect) modeSelect.value = viewer!.mode;
-  document.querySelectorAll<HTMLButtonElement>('button[data-needs-viewer]').forEach((b) => (b.disabled = !ok));
+// ?mode=burn (or prefire, coast, pulse, purge) starts with the stand held in that phase.
+const startMode = new URLSearchParams(location.search).get('mode');
+if (startMode && PHASES.some((p) => p.id === startMode)) {
+  send({ type: 'mode', mode: startMode as TestMode });
+  modeSelect.value = startMode;
 }
+
+const runBtn = $<HTMLButtonElement>('gm-run');
+runBtn.addEventListener('click', () => send({ type: 'run', running: !(sim?.running ?? true) }));
+const quick = (id: string, anomaly: Anomaly) => {
+  const b = $<HTMLButtonElement>(id);
+  b.addEventListener('click', () => send({ type: 'inject', anomaly }));
+  return () => b.classList.toggle('armed', sim?.armed.includes(anomaly) ?? false);
+};
+const quickUpdaters = [quick('gm-hardstart', 'hard-start'), quick('gm-starve', 'fuel-starvation')];
+
+function renderStatus() {
+  if (!sim) return;
+  const linked = sim.viewers > 0;
+  $('gm-link').classList.toggle('linked', linked && sim.running);
+  $('gm-link').classList.toggle('firing', sim.firing && sim.running);
+  $('gm-banner').hidden = linked;
+  $('gm-link-text').textContent = sim.running ? sim.phase : `PAUSED · ${sim.phase}`;
+  $('gm-link-time').textContent = sim.clock;
+  $('gm-viewers').textContent =
+    sim.viewers === 0 ? 'No HotFire viewer' : `Streaming to ${sim.showing} of ${sim.viewers} HotFire viewer${sim.viewers === 1 ? '' : 's'}`;
+  $('gm-viewers').classList.toggle('on', sim.showing > 0);
+  runBtn.textContent = sim.running ? 'Pause simulation' : 'Resume simulation';
+  runBtn.setAttribute('aria-pressed', String(!sim.running));
+  if (document.activeElement !== modeSelect) {
+    modeSelect.value = sim.mode;
+    modeSelect.classList.toggle('held', sim.mode !== 'auto');
+  }
+  quickUpdaters.forEach((u) => u());
+}
+
+// ── recordings ──────────────────────────────────────────────────────────────
+const recFormat = $<HTMLSelectElement>('gm-rec-format');
+recFormat.innerHTML = RECORDING_FORMATS.map((f) => `<option value="${f.id}">${f.label}</option>`).join('');
+const recUnits = $<HTMLSelectElement>('gm-rec-units');
+const recordBtn = $<HTMLButtonElement>('gm-rec-go');
+recFormat.addEventListener('change', () => {
+  // WAV cannot say its values are counts
+  const wav = recFormat.value === 'wav';
+  recUnits.disabled = wav;
+  if (wav) recUnits.value = 'eu';
+});
+recordBtn.addEventListener('click', () => {
+  recordBtn.disabled = true;
+  $('gm-rec-msg').textContent = 'Simulating…';
+  send({
+    type: 'record',
+    format: recFormat.value as RecordingFormat,
+    units: recUnits.value as RecordingUnits,
+    seconds: Number($<HTMLSelectElement>('gm-rec-seconds').value),
+    sampleRate: Number($<HTMLSelectElement>('gm-rec-rate').value),
+  });
+});
 
 // ── fault library ───────────────────────────────────────────────────────────
 interface Card {
@@ -122,7 +176,7 @@ function buildCard(def: FaultDef): Card {
   root.dataset.kind = def.kind;
   const id = `f-${def.kind}`;
   root.innerHTML = `
-    <div class="fc-head"><h3>${esc(def.name)}</h3><span class="fc-live" hidden></span><button type="button" class="primary" data-needs-viewer disabled>Inject</button></div>
+    <div class="fc-head"><h3>${esc(def.name)}</h3><span class="fc-live" hidden></span><button type="button" class="primary">Inject</button></div>
     <p class="fc-summary">${esc(def.summary)}</p>
     <details>
       <summary>Customise</summary>
@@ -193,7 +247,6 @@ for (const cat of CATEGORIES) {
 
 // ── random fault ────────────────────────────────────────────────────────────
 const randomBtn = $<HTMLButtonElement>('gm-random');
-randomBtn.dataset.needsViewer = '';
 randomBtn.addEventListener('click', () => {
   const def = FAULTS[Math.floor(Math.random() * FAULTS.length)];
   const params: Record<string, ParamValue> = {};
@@ -209,7 +262,6 @@ randomBtn.addEventListener('click', () => {
   send({ type: 'add', uid: newUid(), spec: { kind: def.kind, params, timing } });
 });
 const clearAll = $<HTMLButtonElement>('gm-clear-all');
-clearAll.dataset.needsViewer = '';
 clearAll.addEventListener('click', () => send({ type: 'clear-all' }));
 
 // ── injected faults ─────────────────────────────────────────────────────────
@@ -230,7 +282,7 @@ function faultItem(f: FaultSnapshot, now: number): string {
       f.state !== 'ended' ? `<button type="button" data-clear="${esc(f.uid)}">Clear</button>` : ''
     }</div>
     ${def.params.length ? `<div class="gf-params">${esc(describeParams(f))}</div>` : ''}
-    <div class="gf-timing">${esc(describeTiming(f.timing))}${f.source === 'viewer' ? ' · from the viewer’s button' : ''}</div>
+    <div class="gf-timing">${esc(describeTiming(f.timing))}${f.source === 'quick' ? ' · quick anomaly' : ''}</div>
     ${f.state === 'active' && f.timing.rampS > 0 ? `<div class="gf-level" title="Strength ${(f.level * 100).toFixed(0)} %"><span style="width:${(f.level * 100).toFixed(0)}%"></span></div>` : ''}
     ${f.state !== 'ended' ? `<details><summary>Clues</summary>${esc(def.clues)}</details>` : ''}
   </li>`;
@@ -253,17 +305,17 @@ activeEl.addEventListener('click', (e) => {
 let lastRender = 0;
 function renderFaults() {
   const now = performance.now();
-  if (now - lastRender < 200 || !viewer) return;
+  if (now - lastRender < STATE_MS - 20 || !sim) return;
   lastRender = now;
-  const live = viewer.faults.filter((f) => f.state !== 'ended');
-  const ended = viewer.faults.filter((f) => f.state === 'ended').slice(0, 12);
+  const live = sim.faults.filter((f) => f.state !== 'ended');
+  const ended = sim.faults.filter((f) => f.state === 'ended').slice(0, 12);
   $('gm-active-count').textContent = live.length ? `· ${live.filter((f) => f.state === 'active').length} active, ${live.filter((f) => f.state === 'armed').length} armed` : '';
-  activeEl.innerHTML = live.length ? live.map((f) => faultItem(f, viewer!.t)).join('') : '<li class="empty">None. Pick a fault from the library and press Inject.</li>';
+  activeEl.innerHTML = live.length ? live.map((f) => faultItem(f, sim!.t)).join('') : '<li class="empty">None. Pick a fault from the library and press Inject.</li>';
   activeEl.querySelectorAll('li').forEach((li) => {
     const uid = li.querySelector<HTMLElement>('[data-clear]')?.dataset.clear;
     if (uid && openClues.has(uid)) li.querySelector('details')!.open = true;
   });
-  historyEl.innerHTML = ended.length ? ended.map((f) => faultItem(f, viewer!.t)).join('') : '<li class="empty">Nothing yet.</li>';
+  historyEl.innerHTML = ended.length ? ended.map((f) => faultItem(f, sim!.t)).join('') : '<li class="empty">Nothing yet.</li>';
   // mark library cards whose fault is live
   for (const c of cards) {
     const n = live.filter((f) => f.kind === c.def.kind).length;
@@ -274,6 +326,5 @@ function renderFaults() {
   }
 }
 
-renderLink();
-activeEl.innerHTML = '<li class="empty">Waiting for the viewer…</li>';
+activeEl.innerHTML = '<li class="empty">Starting the simulator…</li>';
 historyEl.innerHTML = '<li class="empty">Nothing yet.</li>';

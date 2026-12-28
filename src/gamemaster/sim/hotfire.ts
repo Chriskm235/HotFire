@@ -13,31 +13,10 @@
  * Everything downstream of `generate()` (calibration, derived values,
  * statistics, plotting, FFT) happens on the GPU.
  */
-import { ADC_MAX, CH, CHANNELS, ENGINE, NUM_RAW, euToCounts, evalCal } from '../config/channels';
+import { ADC_MAX, CH, CHANNELS, ENGINE, NUM_RAW, euToCounts, evalCal } from '../../shared/channels';
+import { FEED_MODEL, NOMINAL } from '../../shared/operating-point';
 import { FAULT_BY_KIND, defaultSpec, param, type FaultSnapshot, type FaultSpec, type FaultState, type ParamValue } from './faults';
 import { Rng } from './random';
-
-/** Nominal steady-state operating point. */
-export const NOMINAL = {
-  pc_psia: 125,
-  ox_gps: 94,
-  fu_gps: 57,
-  /** Vacuum thrust coefficient used to turn Pc into thrust. */
-  cf: 1.84,
-} as const;
-
-/** Ground truth at the nominal point, for checking the GPU's derived values. */
-export function nominalPerformance() {
-  const mdot = (NOMINAL.ox_gps + NOMINAL.fu_gps) / 1000;
-  const pcPa = NOMINAL.pc_psia * ENGINE.psiToPa;
-  const thrust = NOMINAL.cf * pcPa * ENGINE.throatArea_m2;
-  return {
-    thrust_N: thrust,
-    of: NOMINAL.ox_gps / NOMINAL.fu_gps,
-    isp_s: thrust / (mdot * ENGINE.g0),
-    cstar_mps: (pcPa * ENGINE.throatArea_m2) / mdot,
-  };
-}
 
 export type Anomaly = 'hard-start' | 'fuel-starvation';
 
@@ -68,26 +47,13 @@ export const PHASES: Phase[] = [
 ];
 export const SEQUENCE_PERIOD_S = 14;
 
-/** Seconds an anomaly from the viewer's own buttons lasts at most (it also ends at shutdown). */
+/** Seconds a quick anomaly (the Game Master's one-click buttons) lasts at most (it also ends at shutdown). */
 const MAX_ANOMALY_S = 3;
 
 // ── feed-system model, per side: [oxidiser, fuel] ────────────────────────────
 const NOM_FLOW = [NOMINAL.ox_gps, NOMINAL.fu_gps];
 const NOM_TOTAL = NOMINAL.ox_gps + NOMINAL.fu_gps;
-/** Regulated run-tank pressure with no flow, psia. */
-const TANK_SET = [250, 248];
-/** Tank pressure sag at full flow (regulator droop), psi. */
-const TANK_DROOP = [7, 5];
-/** Tank pressure while firing normally, psia. */
-const TANK_FIRING = [TANK_SET[0] - TANK_DROOP[0], TANK_SET[1] - TANK_DROOP[1]];
-/** Pressure drop across the injector orifices at nominal flow, psi. */
-const INJ_DROP = [38, 31];
-/** Pressure drop along the feed line at nominal flow: what is left between tank and manifold, psi. */
-const FEED_DROP = [0, 1].map((s) => TANK_FIRING[s] - NOMINAL.pc_psia - INJ_DROP[s]);
-/** Tank pressure lost per g/s of a feed-line leak, psi. */
-const LEAK_SAG_PSI_PER_GPS = 0.8;
-/** The feed-system constants, [oxidiser, fuel], for the schematic's explanations and their tests. */
-export const FEED_MODEL = { tankSet: TANK_SET, droop: TANK_DROOP, tankFiring: TANK_FIRING, injDrop: INJ_DROP, feedDrop: FEED_DROP, leakSagPsiPerGps: LEAK_SAG_PSI_PER_GPS } as const;
+const { tankSet: TANK_SET, droop: TANK_DROOP, tankFiring: TANK_FIRING, injDrop: INJ_DROP, feedDrop: FEED_DROP, leakSagPsiPerGps: LEAK_SAG_PSI_PER_GPS } = FEED_MODEL;
 /** Nozzle exit area (area ratio 40), m². Cell back-pressure above normal pushes on it. */
 const EXIT_AREA_M2 = 40 * ENGINE.throatArea_m2;
 const TORR_TO_PA = 133.322;
@@ -121,7 +87,7 @@ interface FaultInstance {
   uid: string;
   spec: FaultSpec;
   source: string;
-  /** Set for faults added by the viewer's legacy buttons. */
+  /** Set for faults added by the one-click anomaly buttons. */
   tag?: Anomaly;
   state: FaultState;
   addedAt: number;
@@ -282,11 +248,11 @@ export class HotFireSimulator {
       .reverse();
   }
 
-  /** Legacy one-click anomalies from the viewer's buttons: next firing, one firing, at most 3 s. */
+  /** One-click anomalies (Game Master quick buttons): next firing, one firing, at most 3 s. */
   inject(a: Anomaly): string {
     const spec = a === 'hard-start' ? defaultSpec('hard-start') : { ...defaultSpec('clog'), params: { side: 'fu', location: 'filter', severity: 28 } };
     spec.timing = { start: 'firing', delayS: 0, rampS: 0, durationS: MAX_ANOMALY_S, endAtShutdown: true };
-    return this.addFault(spec, 'viewer', undefined, a);
+    return this.addFault(spec, 'quick', undefined, a);
   }
 
   /** Legacy anomalies that are armed or active. */

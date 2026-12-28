@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>HotFire example · feeding data with postMessage</title>
+    <style>
+      body { font: 14px/1.5 system-ui, sans-serif; max-width: 760px; margin: 40px auto; padding: 0 20px; background: #111213; color: #efefef; }
+      a { color: #338ced; }
+      button { font: inherit; padding: 6px 12px; border-radius: 6px; border: 1px solid #338ced; background: #1d3550; color: #efefef; cursor: pointer; }
+      pre { background: #191919; border: 1px solid #2c2d2f; border-radius: 8px; padding: 12px; overflow: auto; font-size: 12px; }
+      #log { color: #9c9c9c; }
+    </style>
+  </head>
+  <body>
+    <h1>Feeding HotFire from another page</h1>
+    <p>
+      This page is a stand-in for a third-party tool. It opens HotFire in a new window, waits for the viewer's
+      heartbeat, then sends it data with <code>window.postMessage</code>: one <code>stream</code> message, then a
+      block of samples every 50 ms. It uses nothing from HotFire's code, only the protocol in
+      <a href="https://github.com/Chriskm235/HotFire/blob/main/docs/API.md">docs/API.md</a>. It would work the same from
+      another origin.
+    </p>
+    <p><button id="go" type="button">Open HotFire and start sending</button></p>
+    <p id="log">Not started.</p>
+    <pre id="code"></pre>
+    <script>
+      // ── the whole integration ─────────────────────────────────────────────
+      const HOTFIRE_URL = new URL('../index.html', location.href).href;
+      let viewer = null;
+      let started = false;
+
+      document.getElementById('go').onclick = () => {
+        viewer = window.open(HOTFIRE_URL, 'hotfire-from-example', 'popup,width=1440,height=900');
+      };
+
+      // HotFire posts { hotfire: 1, type: 'viewer', ... } to its opener every 500 ms once it is ready.
+      addEventListener('message', (e) => {
+        if (e.source !== viewer || e.data?.hotfire !== 1 || e.data.type !== 'viewer' || started) return;
+        started = true;
+        const id = 'example-' + Date.now();
+        viewer.postMessage({ hotfire: 1, type: 'stream', id, source: 'postMessage example', sampleRate: 1000, units: 'eu' }, '*');
+        let k = 0;
+        setInterval(() => {
+          // 50 samples of a slow chamber-pressure oscillation, with steady flows: records, one object per sample
+          const records = [];
+          for (let i = 0; i < 50; i++, k++) records.push({ PC: 125 + 10 * Math.sin(k / 300), 'FM-OX': 94, 'FM-FU': 57 });
+          viewer.postMessage({ hotfire: 1, type: 'samples', stream: id, records }, '*');
+          viewer.postMessage({ hotfire: 1, type: 'status', stream: id, text: 'EXAMPLE', detail: `${(k / 1000).toFixed(1)} s` }, '*');
+          document.getElementById('log').textContent = `Sent ${k.toLocaleString()} samples.`;
+        }, 50);
+      });
+
+      // show this page's own script as the example
+      document.getElementById('code').textContent = document.currentScript.textContent.split('// show this page')[0].trim();
+    </script>
+  </body>
+</html>

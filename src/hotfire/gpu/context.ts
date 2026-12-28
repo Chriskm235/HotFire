@@ -17,6 +17,8 @@ export class GpuContext {
   private readonly arena: GPUBuffer;
   private readonly staging = new ArrayBuffer(SLOT_BYTES * SLOTS);
   private used = 0;
+  /** Number of submits so far. Lets callers know when buffers written this frame are free again. */
+  submits = 0;
 
   constructor(readonly device: GPUDevice) {
     this.arena = device.createBuffer({
@@ -46,6 +48,7 @@ export class GpuContext {
     }
     this.device.queue.submit([encoder.finish()]);
     this.used = 0;
+    this.submits++;
   }
 
   storage(label: string, bytes: number, extraUsage = 0): GPUBuffer {

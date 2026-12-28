@@ -1,14 +1,14 @@
 import { suite, test } from '../harness';
 import { refAmplitudeSpectrum } from '../reference';
-import { hannWindow } from '../../gpu/kernels/fft';
-import { Rng } from '../../sim/random';
+import { hannWindow } from '../../hotfire/gpu/kernels/fft';
+import { Rng } from '../../gamemaster/sim/random';
 
 const N = 4096;
 const FS = 20_000;
 const sine = (n: number, amp: number, bin: number, phase = 0) =>
   Float32Array.from({ length: n }, (_, i) => amp * Math.sin((2 * Math.PI * bin * i) / n + phase));
 
-export const fftSuite = suite('5 · Vibration spectrum (FFT)', 'src/gpu/shaders/fft.wgsl', [
+export const fftSuite = suite('5 · Vibration spectrum (FFT)', 'src/hotfire/gpu/shaders/fft.wgsl', [
   test(
     `A 3 g sine exactly on bin 205 (${((205 * FS) / N).toFixed(2)} Hz at 20 kHz, N = 4096) reads 3.000 g at bin 205 and ~0 everywhere else`,
     'The amplitude scaling means the spectrum reads in the sensor’s units (g), not arbitrary FFT units.',

@@ -23,7 +23,7 @@ export class FftKernel {
   private readonly twiddle: GPUBuffer;
   private readonly windows: Record<'hann' | 'rect', { buffer: GPUBuffer; sum: number }>;
 
-  constructor(private readonly ctx: GpuContext, readonly N: number, readonly sampleRate: number) {
+  constructor(private readonly ctx: GpuContext, readonly N: number, public sampleRate: number) {
     if (!Number.isInteger(Math.log2(N)) || N < 2) throw new Error('FFT size must be a power of two ≥ 2');
     this.load = ctx.computePipeline('fft', code, 'load');
     this.stage = ctx.computePipeline('fft', code, 'stage');

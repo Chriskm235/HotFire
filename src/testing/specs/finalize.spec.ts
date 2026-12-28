@@ -5,7 +5,7 @@ import { suite, test } from '../harness';
  * produces: n, K, mean of x − K, M2, min, max, exceedances), so each display formula
  * is checked on its own with numbers you can verify by hand.
  */
-export const finalizeSuite = suite('6 · Finishing math for display (per channel)', 'src/gpu/shaders/finalize.wgsl', [
+export const finalizeSuite = suite('6 · Finishing math for display (per channel)', 'src/hotfire/gpu/shaders/finalize.wgsl', [
   test(
     'mean = K + mean(x − K), variance = M2 / n, σ = √variance. For {2,4,4,4,5,5,7,9}: K = 2, mean(x−K) = 3, M2 = 32 gives mean 5, variance 4, σ 2',
     'The last step of the statistics, done on the GPU. The inputs are exactly what stats.wgsl produces for this textbook data set.',

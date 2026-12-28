@@ -1,8 +1,9 @@
 import { suite, test, type TestTools } from '../harness';
-import { CH, ENGINE } from '../../config/channels';
-import { TelemetryEngine, type Readout } from '../../gpu/engine';
-import { HotFireSimulator, NOMINAL, nominalPerformance, type TestMode } from '../../sim/hotfire';
-import { defaultSpec, type FaultKind, type FaultTiming, type ParamValue } from '../../sim/faults';
+import { CH, ENGINE } from '../../shared/channels';
+import { TelemetryEngine, type Readout } from '../../hotfire/gpu/engine';
+import { HotFireSimulator, type TestMode } from '../../gamemaster/sim/hotfire';
+import { NOMINAL, nominalPerformance } from '../../shared/operating-point';
+import { defaultSpec, type FaultKind, type FaultTiming, type ParamValue } from '../../gamemaster/sim/faults';
 
 /**
  * Every test here runs the simulator with one Game Master fault, pushes the raw
@@ -27,7 +28,7 @@ class Rig {
   run(seconds: number): void {
     for (let k = 0; k < Math.round(seconds * 20); k++) {
       const enc = this.t.gpu.device.createCommandEncoder();
-      this.engine.ingest(enc, this.sim.generate(1000), 1000);
+      this.engine.ingest(enc, Float32Array.from(this.sim.generate(1000)), 1000, 'counts');
       this.t.gpu.ctx.submit(enc);
     }
   }
@@ -48,7 +49,7 @@ class Rig {
 /** The model's flow law: flow on one side ∝ √(tank − chamber), normalised to the 118 psi of a normal firing. */
 const sqrtDrive = (pTank: number) => Math.sqrt((pTank - NOMINAL.pc_psia) / 118);
 
-export const faultsSuite = suite('8 · Game Master faults: simulator → GPU pipeline', 'src/sim/faults.ts · src/sim/hotfire.ts', [
+export const faultsSuite = suite('8 · Game Master faults: simulator → GPU pipeline', 'src/gamemaster/sim/faults.ts · src/gamemaster/sim/hotfire.ts', [
   test(
     'Fault timing: armed until the next ignition, ramps in over 1 s, ends after 2 s',
     'The Game Master can delay a fault, start it at ignition, grow it gradually and end it automatically. This checks those rules on the simulator alone.',

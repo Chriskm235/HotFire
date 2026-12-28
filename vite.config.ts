@@ -11,6 +11,7 @@ export default defineConfig({
         main: fileURLToPath(new URL('./index.html', import.meta.url)),
         tests: fileURLToPath(new URL('./tests.html', import.meta.url)),
         gamemaster: fileURLToPath(new URL('./gamemaster.html', import.meta.url)),
+        'example-postmessage': fileURLToPath(new URL('./examples/postmessage.html', import.meta.url)),
       },
     },
   },

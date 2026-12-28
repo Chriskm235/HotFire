@@ -1,0 +1,85 @@
+/* Shared look for every page of the project (HotFire, Game Master, tests): colours, type, buttons, top bar. */
+:root {
+  color-scheme: dark;
+  --bg: #111213;
+  --surface-1: #191919;
+  --surface-2: #202122;
+  --border: #2c2d2f;
+  --grid: rgba(255, 255, 255, 0.05);
+  --text-primary: #efefef;
+  --text-secondary: #9c9c9c;
+  --text-tertiary: #6f6f6f;
+  --accent: #338ced;
+  --critical: #dc3c3d;
+  --good: #0aac23;
+  --warning: #fbb315;
+  --font: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, monospace;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; background: var(--bg); color: var(--text-primary); font: 13px/1.4 var(--font); }
+h1, h2, p { margin: 0; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+.muted { color: var(--text-tertiary); font-weight: 400; }
+.mono { font-family: var(--mono); }
+
+/* ── top bar ─────────────────────────────────────────── */
+.topbar {
+  display: flex; align-items: center; gap: 20px; flex-wrap: wrap;
+  padding: 12px 20px; border-bottom: 1px solid var(--border); background: var(--surface-1);
+  position: sticky; top: 0; z-index: 10;
+}
+.brand { display: flex; align-items: center; gap: 12px; }
+.brand-mark { width: 10px; height: 28px; border-radius: 2px; background: linear-gradient(#e76624, #d28e05); }
+.brand h1 { font-size: 15px; font-weight: 600; letter-spacing: 0.01em; }
+.brand .sub { color: var(--text-secondary); font-size: 12px; }
+
+.phase {
+  display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px;
+  background: var(--surface-2); border: 1px solid var(--border); font-weight: 600; font-size: 12px;
+  min-width: 300px;
+}
+.phase-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-tertiary); }
+.phase.firing .phase-dot { background: #e76624; box-shadow: 0 0 8px #e76624; }
+.phase-time { color: var(--text-secondary); font-family: var(--mono); font-weight: 400; margin-left: auto; }
+
+.controls { display: flex; align-items: center; gap: 10px; margin-left: auto; flex-wrap: wrap; }
+button {
+  font: inherit; color: var(--text-primary); background: var(--surface-2); border: 1px solid var(--border);
+  padding: 5px 10px; border-radius: 6px; cursor: pointer;
+}
+button:hover { border-color: #444; }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button[aria-pressed='true'] { background: #1d3550; border-color: var(--accent); }
+button.armed { border-color: var(--warning); color: var(--warning); }
+.seg { display: inline-flex; }
+.seg button { border-radius: 0; margin-left: -1px; }
+.seg button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+.seg button:last-child { border-radius: 0 6px 6px 0; }
+.link { font-weight: 600; }
+
+/* ── panels ──────────────────────────────────────────── */
+.panel { background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
+.panel h2 { font-size: 13px; font-weight: 600; margin-bottom: 8px; }
+.about p, .about ol { color: var(--text-secondary); font-size: 12px; }
+.about ol { padding-left: 18px; margin: 6px 0; }
+.about p + p { margin-top: 8px; }
+code { font-family: var(--mono); font-size: 0.95em; }
+
+/* ── labelled drop-downs and inputs ──────────────────── */
+.mode-pick { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: 12px; }
+.mode-pick select, .field {
+  font: inherit; font-size: 13px; color: var(--text-primary); background: var(--surface-2);
+  border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px;
+}
+.mode-pick select { cursor: pointer; }
+.mode-pick select:hover, .field:hover { border-color: #444; }
+.mode-pick select:focus-visible, .field:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mode-pick select.held { border-color: var(--accent); background: #1d3550; }
+
+button.primary { background: #1d3550; border-color: var(--accent); }
+button.primary:hover { background: #24436a; }
+button:disabled { opacity: 0.45; cursor: not-allowed; }

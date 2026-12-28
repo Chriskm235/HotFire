@@ -6,7 +6,7 @@
  * telemetry should be able to find. The physics lives in hotfire.ts; this file
  * is only the catalogue and the data types that travel between the pages.
  */
-import { CHANNELS, NUM_RAW } from '../config/channels';
+import { CHANNELS, NUM_RAW } from '../../shared/channels';
 
 export type FaultKind =
   | 'sensor-open'
@@ -86,7 +86,7 @@ export interface FaultSnapshot extends FaultSpec {
   addedAt: number;
   /** Seconds since it became active, or null if it has not started. */
   activeFor: number | null;
-  /** Who added it: 'gm' (Game Master page) or 'viewer' (the viewer's own buttons). */
+  /** Who added it: 'gm' (the fault library) or 'quick' (the one-click anomaly buttons). */
   source: string;
 }
 

@@ -5,9 +5,9 @@
  * This file is pure data plus two tiny display functions, so it can be checked in
  * Node (see testing/specs/schematic.spec.ts). schematic.ts puts it on screen.
  */
-import { CH, NUM_RAW } from '../config/channels';
-import { NOMINAL } from '../sim/hotfire';
-import type { FaultKind } from '../sim/faults';
+import { CH, NUM_RAW } from '../shared/channels';
+import { NOMINAL } from '../shared/operating-point';
+import type { FailureModeId } from './failure-modes';
 
 /** What travels along a line in the drawing. */
 export type Resource = 'ox' | 'fu' | 'signal' | 'he' | 'power' | 'exhaust' | 'mech';
@@ -49,11 +49,11 @@ export interface Component {
   inputs: Array<{ from: ComponentId; via: Resource }>;
   /** How this part affects, and is seen in, the readings. */
   interactions: string[];
-  /** Game Master failures that act on or show up at this part. */
-  faults: FaultKind[];
+  /** Failure modes that start at, or show up at, this part (see failure-modes.ts). */
+  faults: FailureModeId[];
 }
 
-const SENSOR_FAULTS: FaultKind[] = ['sensor-open', 'sensor-stuck', 'sensor-drift', 'sensor-bias', 'sensor-noise', 'sensor-intermittent'];
+const SENSOR_FAULTS: FailureModeId[] = ['sensor-open', 'sensor-stuck', 'sensor-drift', 'sensor-bias', 'sensor-noise', 'sensor-intermittent'];
 
 export const COMPONENTS: Component[] = [
   {

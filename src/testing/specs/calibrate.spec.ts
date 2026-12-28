@@ -1,7 +1,7 @@
 import { suite, test } from '../harness';
-import { ADC_MAX, CHANNELS, CH, evalCal, euToCounts, linearCal, quadraticCal } from '../../config/channels';
+import { ADC_MAX, CHANNELS, CH, evalCal, euToCounts, linearCal, quadraticCal } from '../../shared/channels';
 
-export const calibrateSuite = suite('1 · Calibration: ADC counts → engineering units', 'src/gpu/shaders/calibrate.wgsl', [
+export const calibrateSuite = suite('1 · Calibration: ADC counts → engineering units', 'src/hotfire/gpu/shaders/calibrate.wgsl', [
   test(
     'A 0–300 psia transducer reads 0 at 0 counts, mid-scale at 32,768 counts and 300 at 65,535 counts',
     'If the end points of the scale are wrong, every pressure on the stand is wrong.',

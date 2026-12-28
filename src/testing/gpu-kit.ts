@@ -2,14 +2,14 @@
  * Test-facing wrappers: take plain JS arrays, run the real production kernels on
  * the GPU, and hand plain JS values back. Tests read like math, not like WebGPU.
  */
-import { createRing, GpuContext, type RingBuffer } from '../gpu/context';
-import { CalibrateKernel } from '../gpu/kernels/calibrate';
-import { DerivedKernel } from '../gpu/kernels/derived';
-import { STATS_BYTES, StatsKernel } from '../gpu/kernels/stats';
-import { decodeFinal, decodeProbe, FINAL_BYTES, FinalizeKernel, PROBE_BYTES, type ProbeResult, type WindowStats } from '../gpu/kernels/finalize';
-import { DecimateKernel } from '../gpu/kernels/decimate';
-import { FftKernel } from '../gpu/kernels/fft';
-import { CH, NUM_CH, type Calibration } from '../config/channels';
+import { createRing, GpuContext, type RingBuffer } from '../hotfire/gpu/context';
+import { CalibrateKernel } from '../hotfire/gpu/kernels/calibrate';
+import { DerivedKernel } from '../hotfire/gpu/kernels/derived';
+import { STATS_BYTES, StatsKernel } from '../hotfire/gpu/kernels/stats';
+import { decodeFinal, decodeProbe, FINAL_BYTES, FinalizeKernel, PROBE_BYTES, type ProbeResult, type WindowStats } from '../hotfire/gpu/kernels/finalize';
+import { DecimateKernel } from '../hotfire/gpu/kernels/decimate';
+import { FftKernel } from '../hotfire/gpu/kernels/fft';
+import { CH, NUM_CH, type Calibration } from '../shared/channels';
 
 const nextPow2 = (n: number) => 2 ** Math.ceil(Math.log2(Math.max(16, n)));
 
@@ -65,7 +65,7 @@ export class GpuTestKit {
     const count = raw[0].length;
     const capacity = opts.capacity ?? nextPow2(count);
     const ring = createRing(this.ctx, raw.length, capacity);
-    const rawBuf = this.ctx.upload('raw', Uint32Array.from(raw.flat()));
+    const rawBuf = this.ctx.upload('raw', Float32Array.from(raw.flat()));
     const coeffs = this.ctx.upload('coeffs', Float32Array.from(cals.flat()));
     const enc = this.device.createCommandEncoder();
     this.calibrateK.encode(enc, { raw: rawBuf, rawStride: count, coeffs, ring, head: opts.head ?? 0, count, channels: raw.length });

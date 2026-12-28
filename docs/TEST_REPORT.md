@@ -1,12 +1,12 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-28T02:36:20.273Z
-- Result: **73 / 73 tests passed** (295 individual checks)
+- Date: 2026-12-28T15:40:17.727Z
+- Result: **86 / 86 tests passed** (403 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
 
-Subject: `src/gpu/shaders/calibrate.wgsl`
+Subject: `src/hotfire/gpu/shaders/calibrate.wgsl`
 
 ### ✅ A 0–300 psia transducer reads 0 at 0 counts, mid-scale at 32,768 counts and 300 at 65,535 counts
 
@@ -58,7 +58,7 @@ _Ties the simulator’s sensor model to the GPU calibration, using the productio
 
 ## 2 · Derived engine performance (per sample)
 
-Subject: `src/gpu/shaders/derived.wgsl`
+Subject: `src/hotfire/gpu/shaders/derived.wgsl`
 
 ### ✅ Specific impulse: Isp = F / (ṁ·g0). 444.82 N at 94 + 57 = 151 g/s gives 300.4 s
 
@@ -116,7 +116,7 @@ _If derived channels are offset by even one sample from Pc and thrust, transient
 
 ## 3 · Window statistics and redline detection
 
-Subject: `src/gpu/shaders/stats.wgsl`
+Subject: `src/hotfire/gpu/shaders/stats.wgsl`
 
 ### ✅ The numbers 1, 2, …, 1000: n = 1000, mean = 500.5, min = 1, max = 1000, variance = (1000² − 1)/12
 
@@ -242,7 +242,7 @@ _Right after start-up there is no data. Readouts must show "no data", not garbag
 
 ## 4 · Plot decimation (min/max envelope)
 
-Subject: `src/gpu/shaders/decimate.wgsl`
+Subject: `src/hotfire/gpu/shaders/decimate.wgsl`
 
 ### ✅ 12 samples into 4 screen columns: each column holds the min and max of its 3 samples
 
@@ -312,7 +312,7 @@ _At start-up the chart must stay blank, not draw a line at zero._
 
 ## 5 · Vibration spectrum (FFT)
 
-Subject: `src/gpu/shaders/fft.wgsl`
+Subject: `src/hotfire/gpu/shaders/fft.wgsl`
 
 ### ✅ A 3 g sine exactly on bin 205 (1000.98 Hz at 20 kHz, N = 4096) reads 3.000 g at bin 205 and ~0 everywhere else
 
@@ -370,7 +370,7 @@ _In production the FFT input is the newest 4096 samples of the ring, which usual
 
 ## 6 · Finishing math for display (per channel)
 
-Subject: `src/gpu/shaders/finalize.wgsl`
+Subject: `src/hotfire/gpu/shaders/finalize.wgsl`
 
 ### ✅ mean = K + mean(x − K), variance = M2 / n, σ = √variance. For {2,4,4,4,5,5,7,9}: K = 2, mean(x−K) = 3, M2 = 32 gives mean 5, variance 4, σ 2
 
@@ -480,7 +480,7 @@ _An empty column is stored as min > max. The tooltip must not show the sentinel 
 
 ## 7 · End to end: simulator → GPU pipeline
 
-Subject: `src/gpu/engine.ts`
+Subject: `src/hotfire/gpu/engine.ts`
 
 ### ✅ In the steady-state burn, the GPU’s 1-second averages of thrust, O/F, Isp and c* match the simulator’s ground truth within 1 %
 
@@ -531,7 +531,7 @@ _In a held burn the valve never re-opens, so an injected fault has to start stra
 
 ## 8 · Game Master faults: simulator → GPU pipeline
 
-Subject: `src/sim/faults.ts · src/sim/hotfire.ts`
+Subject: `src/gamemaster/sim/faults.ts · src/gamemaster/sim/hotfire.ts`
 
 ### ✅ Fault timing: armed until the next ignition, ramps in over 1 s, ends after 2 s
 
@@ -765,7 +765,7 @@ _Normal cell pressure while firing is 0.3 + 7 × flow/151 torr. Back-pressure ab
 
 ## 9 · Engine schematic: sensor map and flow display
 
-Subject: `ui/schematic-model.ts`
+Subject: `src/hotfire/schematic-model.ts`
 
 ### ✅ Every raw DAQ channel is drawn, on a part that lists it
 
@@ -803,18 +803,20 @@ _A part in the model with no shape on the drawing could never be inspected; a co
 | oxidiser path: helium → regulator → tank → feed line → valve → injector → chamber | true | true | — | PASS |
 | outputs are inputs reversed: the valve feeds the injector with ox and fuel | true | [{"to":"injector","via":"ox"},{"to":"injector","via":"fu"}] | — | PASS |
 
-### ✅ Failure modes in the inspector are real Game Master faults, and every fault shows up somewhere
+### ✅ HotFire’s failure modes and the Game Master’s faults are the same list, and every one shows up at a part
 
-_The inspector tells the operator which failures can start at a part. Each must exist in the Game Master, and no fault should be left with no part to look at._
+_The inspector tells the operator which failures can start at a part. HotFire keeps its own catalogue so it does not depend on the Game Master, so this test checks the two have not drifted apart: every failure the Game Master can simulate is one the operator is told about, and no part names a failure that does not exist._
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| fault kinds the Game Master does not have | none | none | exact | PASS |
+| in HotFire’s catalogue, not in the Game Master | none | none | exact | PASS |
+| in the Game Master, not in HotFire’s catalogue | none | none | exact | PASS |
+| failure modes a part names that the catalogue does not have | none | none | exact | PASS |
 | Game Master faults with no part | none | none | exact | PASS |
 
-### ✅ Explanations quote the simulator’s own numbers
+### ✅ Explanations quote the stand’s design numbers
 
-_The inspector text states set points and pressure drops. If the model changes and the text does not, the explanation would teach the wrong thing; this test reads the constants from the simulator._
+_The inspector text states set points and pressure drops. If the stand’s design numbers change and the text does not, the explanation would teach the wrong thing; this test reads the constants from the shared operating point that the simulator is also built on._
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
@@ -853,3 +855,206 @@ _Line speed is the one number the schematic computes itself. It must be proporti
 | open-circuit sensor at full scale (200 g/s) → capped at 1.5 | 1.5 | 1.5 | exact | PASS |
 | NaN → 0 | 0 | 0 | exact | PASS |
 | +∞ → 0 | 0 | 0 | exact | PASS |
+
+## 10 · Data ingest API: formats, streams and the HotFire / Game Master boundary
+
+Subject: `src/hotfire/ingest/*.ts`
+
+### ✅ CSV with a header and a time column: each column lands on its channel, and the sample rate comes from the time column
+
+_CSV is the format most test software can export. HotFire must place every value on the right channel and work out the rate (3 rows 50 µs apart = 20 kHz) without being told._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| errors | none | none | exact | PASS |
+| sample rate (Hz) | 20,000 | 20,000 | exact | PASS |
+| channels matched | PC, PINJ-OX, FM-FU | PC, PINJ-OX, FM-FU | exact | PASS |
+| channels the file does not have | 13 | 13 | exact | PASS |
+| samples per channel | 3 | 3 | exact | PASS |
+| PC (psia) | [125, 125.5, 126] | [125, 125.5, 126] | exact | PASS |
+| PINJ-OX (psia) | [163, 163.5, 164] | [163, 163.5, 164] | exact | PASS |
+| FM-FU (g/s) on channel 6, not column 3 | [57, 57.5, 58] | [57, 57.5, 58] | exact | PASS |
+| an absent channel (PT-OX) reads 0, and HotFire shows it as "no data" | [0, 0, 0] | [0, 0, 0] | exact | PASS |
+| units (CSV default) | eu | eu | exact | PASS |
+
+### ✅ Channel names are matched however they are written, and O/F, Isp, c* and unknown names are ignored
+
+_Sources name columns in their own style. A near-miss must still land on the right channel, and a value for a quantity the GPU derives must not be mistaken for a measurement._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| "PC" | PC | PC | exact | PASS |
+| "pc" | PC | PC | exact | PASS |
+| "Chamber pressure" | PC | PC | exact | PASS |
+| "PC [psia]" | PC | PC | exact | PASS |
+| "PC (psia)" | PC | PC | exact | PASS |
+| "PINJ-OX" | PINJ-OX | PINJ-OX | exact | PASS |
+| "PINJ_OX" | PINJ-OX | PINJ-OX | exact | PASS |
+| "pinj ox" | PINJ-OX | PINJ-OX | exact | PASS |
+| "Ox injector pressure" | PINJ-OX | PINJ-OX | exact | PASS |
+| "PTANK_OX" (the code name) | PT-OX | PT-OX | exact | PASS |
+| "MDOT_FU" (the code name) | FM-FU | FM-FU | exact | PASS |
+| "VALVE" (the code name) | FV-CMD | FV-CMD | exact | PASS |
+| "t" | time | time | exact | PASS |
+| "time" | time | time | exact | PASS |
+| "Time (s)" | time | time | exact | PASS |
+| "timestamp" | time | time | exact | PASS |
+| "O/F" | derived | derived | exact | PASS |
+| "ISP" | derived | derived | exact | PASS |
+| "C*" | derived | derived | exact | PASS |
+| "PC2" | unknown | unknown | exact | PASS |
+
+### ✅ An empty or non-numeric value holds the channel’s previous value: no NaN ever reaches the GPU
+
+_One NaN in a window turns every mean, σ and redline check on that channel into NaN. Gaps must be filled, and counted so the operator can see it happened._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| PC: 125, empty, "n/a", 126 | [125, 125, 125, 126] | [125, 125, 125, 126] | exact | PASS |
+| PT-OX: 250, 251, 252, empty | [250, 251, 252, 252] | [250, 251, 252, 252] | exact | PASS |
+| values replaced | 3 | 3 | exact | PASS |
+| every value is finite | true | checked 8 values | — | PASS |
+
+### ✅ Tab and semicolon delimiters are found from the header; quoted names keep their commas; comment lines set rate, units and source
+
+_Spreadsheets export TSV and, in many locales, semicolon-separated files. Metadata in comments lets a plain text file describe itself._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| TSV: PC | [120, 121] | [120, 121] | exact | PASS |
+| semicolons with quoted names: PC | [125] | [125] | exact | PASS |
+| semicolons with quoted names: thrust | [444] | [444] | exact | PASS |
+| "# sample_rate = 1000 Hz" | 1,000 | 1,000 | exact | PASS |
+| "# units = counts" | counts | counts | exact | PASS |
+| "# source = Stand 3 DAQ" | Stand 3 DAQ | Stand 3 DAQ | exact | PASS |
+
+### ✅ JSON columns, JSON records, NDJSON lines and JSON rows carrying the same numbers give the same samples
+
+_Each JSON shape suits a different sender (a batch export, a database query, a log line per sample, a compact array). All must mean the same thing._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| document with columns | [125, 125.5, 126] | [125, 125.5, 126] | exact | PASS |
+| document with records | [125, 125.5, 126] | [125, 125.5, 126] | exact | PASS |
+| NDJSON records (rate from t) | 1,000 | 1,000 | exact | PASS |
+| NDJSON records | [125, 125.5, 126] | [125, 125.5, 126] | exact | PASS |
+| document with rows in a declared channel order | [125, 125.5, 126] | [125, 125.5, 126] | exact | PASS |
+
+### ✅ Binary: interleaved float32 and planar uint16 holding the same numbers decode to the same samples; a short payload is refused
+
+_Binary frames are how a real DAQ sends 320,000 samples/s without text overhead. Byte order is little-endian on every host, both layouts must agree, and a payload that does not fill whole samples is an error, not garbage._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| interleaved float32 | [0, 1, 10, 11, 20, 21] | [0, 1, 10, 11, 20, 21] | exact | PASS |
+| planar uint16 | [0, 1, 10, 11, 20, 21] | [0, 1, 10, 11, 20, 21] | exact | PASS |
+| int16 bytes FE FF 00 80 | [-2, -32768] | [-2, -32768] | exact | PASS |
+| 5 values for 3 channels | 5 values do not divide into 3 channels | 5 values do not divide into 3 channels | exact | PASS |
+
+### ✅ WAV: float32 and 16-bit PCM files give their sample rate, channel count and values
+
+_WAV is the most widely supported multichannel binary format, and it describes itself. The files here are built byte by byte in the test._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| float32: sample rate | 48,000 | 48,000 | exact | PASS |
+| float32: channels | 2 | 2 | exact | PASS |
+| float32: encoding | float32 | float32 | exact | PASS |
+| float32: channel 0 | [125, 125.5] | [125, 125.5] | exact | PASS |
+| float32: channel 1 | [250, 251] | [250, 251] | exact | PASS |
+| PCM16: encoding | pcm16 | pcm16 | exact | PASS |
+| PCM16: values (stored integers) | [-32768, 0, 32767] | [-32768, 0, 32767] | exact | PASS |
+
+### ✅ Every recording format the Game Master writes reads back in HotFire as the same data
+
+_The Game Master’s downloads are the worked examples of each format in docs/API.md. Writing with one side and reading with the other checks that the two agree on the format, and not only with themselves._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| CSV: errors | none | none | exact | PASS |
+| CSV: sample rate | 1,000 | 1,000 | exact | PASS |
+| CSV: samples | 50 | 50 | exact | PASS |
+| CSV: all 16 channels within 1e-6 relative (float32 storage) | true | worst 9.60e-7 | — | PASS |
+| TSV: errors | none | none | exact | PASS |
+| TSV: sample rate | 1,000 | 1,000 | exact | PASS |
+| TSV: samples | 50 | 50 | exact | PASS |
+| TSV: all 16 channels within 1e-6 relative (float32 storage) | true | worst 9.60e-7 | — | PASS |
+| NDJSON (JSON Lines): errors | none | none | exact | PASS |
+| NDJSON (JSON Lines): sample rate | 1,000 | 1,000 | exact | PASS |
+| NDJSON (JSON Lines): samples | 50 | 50 | exact | PASS |
+| NDJSON (JSON Lines): all 16 channels within 1e-6 relative (float32 storage) | true | worst 9.60e-7 | — | PASS |
+| JSON (columns): errors | none | none | exact | PASS |
+| JSON (columns): sample rate | 1,000 | 1,000 | exact | PASS |
+| JSON (columns): samples | 50 | 50 | exact | PASS |
+| JSON (columns): all 16 channels within 1e-6 relative (float32 storage) | true | worst 9.60e-7 | — | PASS |
+| WAV (float32): errors | none | none | exact | PASS |
+| WAV (float32): sample rate | 1,000 | 1,000 | exact | PASS |
+| WAV (float32): samples | 50 | 50 | exact | PASS |
+| WAV (float32): all 16 channels within 1e-6 relative (float32 storage) | true | worst 5.82e-8 | — | PASS |
+| CSV in ADC counts: units | counts | counts | exact | PASS |
+| CSV in ADC counts: PC counts, exactly | [26900, 27318, 27176] | [26900, 27318, 27176] | exact | PASS |
+
+### ✅ Stream rules: a repeated announcement changes nothing, a new stream takes over, and bad fields are refused with a message naming them
+
+_Several sources may be open at once. The viewer must show exactly one, switch cleanly, and explain anything it refuses._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| after re-announcing A: still showing | a | a | exact | PASS |
+| after re-announcing A: samples kept | 3 | 3 | exact | PASS |
+| after B announces: showing | b | b | exact | PASS |
+| after B announces: A’s samples cleared | 0 | 0 | exact | PASS |
+| samples from A while showing B: queued | 0 | 0 | exact | PASS |
+| samples from A while showing B: counted as ignored | 1 | 1 | exact | PASS |
+| unknown stream | samples for unknown stream "zz"; send a "stream" message first | samples for unknown stream "zz"; send a "stream" message first | exact | PASS |
+| sampleRate 0 | sampleRate must be between 1 and 1,000,000 Hz, got 0 | sampleRate must be between 1 and 1,000,000 Hz, got 0 | exact | PASS |
+| units "volts" | units must be "eu" or "counts", got "volts" | units must be "eu" or "counts", got "volts" | exact | PASS |
+| dtype "int8" | dtype must be one of float32, float64, int16, uint16, int32, uint32, got "int8" | dtype must be one of float32, float64, int16, uint16, int32, uint32, got "int8" | exact | PASS |
+| still showing after the refusals | b | b | exact | PASS |
+
+### ✅ Pacing: a live stream delivers everything that has arrived; a recording plays at its sample rate; over the live limit the oldest samples are dropped and counted
+
+_Live data should appear as soon as it arrives, but a 14 s file should take 14 s to play, not one frame. If the viewer falls far behind a live source, it must say how much it dropped._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| live, 700 waiting, frame of 16 ms: samples to take | 700 | 700 | exact | PASS |
+| live, 700 waiting, per-frame cap 500 | 500 | 500 | exact | PASS |
+| replay at 1 kHz, frames of 16, 16, 16.5 and 17 ms: samples per frame | [16, 16, 16, 17] | [16, 16, 16, 17] | exact | PASS |
+| replay: 65.5 ms of frames → samples taken (the 0.5 left over is carried to the next frame) | 65 | 65 | exact | PASS |
+| live limit 1,000, 1,500 arrive: waiting | 1,000 | 1,000 | exact | PASS |
+| live limit 1,000, 1,500 arrive: dropped | 500 | 500 | exact | PASS |
+| the oldest were dropped: first value kept | 500 | 500 | exact | PASS |
+
+### ✅ On the GPU: engineering units arrive unchanged, and ADC counts are calibrated with the stand’s own polynomials
+
+_A third party usually sends engineering units, the Game Master sends counts. The GPU must apply the stand’s calibration to counts only, and derive O/F from either._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| EU: mean PC (psia) | 125 | 125 | ± 1.0000e-4 | PASS |
+| EU: O/F = 94 / 57, derived on the GPU | 1.6491228 | 1.6491228 | ± 1.0000e-6 | PASS |
+| counts: PC at 32,768 counts = 300 · 32768 / 65535 psia | 150.00229 | 150.00229 | ± 0.001 | PASS |
+| counts: TC-WALL at 40,000 counts (quadratic calibration), °C | 800.5393 | 800.53931 | ± 0.002 | PASS |
+
+### ✅ The Game Master’s live format (uint16 ADC counts, planar) gives HotFire exactly the samples the simulator made
+
+_This is the path the drill uses: simulator in the Game Master’s worker → BroadcastChannel → HotFire’s hub → GPU. Counts are integers below 65,536, so nothing may change on the way._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| errors | none | none | exact | PASS |
+| units | counts | counts | exact | PASS |
+| samples per channel | 1,000 | 1,000 | exact | PASS |
+| values that differ from the simulator’s (of 16,000) | 0 | 0 | exact | PASS |
+
+### ✅ HotFire and the Game Master never import each other: they meet only in src/shared/
+
+_HotFire must work with any data source, and the Game Master must be replaceable by a real DAQ. This reads every import line of both apps, so the separation cannot erode unnoticed._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| files found | true | 31 | — | PASS |
+| imports that cross between HotFire and the Game Master (shared may import only shared) | none | none | exact | PASS |
+
+> Read 31 files (21 HotFire, 7 Game Master, 3 shared) and 89 relative imports.

@@ -4,8 +4,8 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>GPU unit tests · Hot-fire telemetry</title>
-    <link rel="stylesheet" href="./src/ui/styles.css" />
-    <link rel="stylesheet" href="./src/ui/tests.css" />
+    <link rel="stylesheet" href="./src/shared/theme.css" />
+    <link rel="stylesheet" href="./src/testing/tests.css" />
   </head>
   <body>
     <header class="topbar">
@@ -27,7 +27,7 @@
       <p class="intro">
         Each test states <b>what</b> it checks and <b>why it matters</b>. Every assertion is one row: the expected value
         (worked out by hand or by a plain float64 CPU reference in <code>src/testing/reference.ts</code>), the value the
-        GPU produced, and the tolerance. The tests call the production shaders in <code>src/gpu/shaders/*.wgsl</code>.
+        GPU produced, and the tolerance. The tests call the production shaders in <code>src/hotfire/gpu/shaders/*.wgsl</code>.
         There are no mocks.
       </p>
       <div id="results"></div>

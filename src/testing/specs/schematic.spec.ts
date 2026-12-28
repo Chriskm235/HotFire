@@ -1,8 +1,9 @@
 import { suite, test } from '../harness';
-import { CH, CHANNELS, NUM_CH, NUM_RAW } from '../../config/channels';
-import { FEED_MODEL, NOMINAL } from '../../sim/hotfire';
-import { FAULTS, FAULT_BY_KIND } from '../../sim/faults';
-import { COMPONENTS, COMPONENT_BY_ID, SENSOR_MARKS, flowFraction, outputsOf, schematicSvg } from '../../ui/schematic-model';
+import { CH, CHANNELS, NUM_CH, NUM_RAW } from '../../shared/channels';
+import { FEED_MODEL, NOMINAL } from '../../shared/operating-point';
+import { FAULTS } from '../../gamemaster/sim/faults';
+import { FAILURE_MODES } from '../../hotfire/failure-modes';
+import { COMPONENTS, COMPONENT_BY_ID, SENSOR_MARKS, flowFraction, outputsOf, schematicSvg } from '../../hotfire/schematic-model';
 
 /**
  * The Engine schematic tab shows GPU readouts on a drawing of the stand. It does no
@@ -14,7 +15,7 @@ import { COMPONENTS, COMPONENT_BY_ID, SENSOR_MARKS, flowFraction, outputsOf, sch
 const svg = schematicSvg();
 const tagsOf = (chs: number[]) => chs.map((c) => CHANNELS[c].tag).join(', ') || 'none';
 
-export const schematicSuite = suite('9 · Engine schematic: sensor map and flow display', 'ui/schematic-model.ts', [
+export const schematicSuite = suite('9 · Engine schematic: sensor map and flow display', 'src/hotfire/schematic-model.ts', [
   test(
     'Every raw DAQ channel is drawn, on a part that lists it',
     'An operator clicking a part must see every sensor that sits on it. A channel missing from the drawing, or drawn on a part whose inspector omits it, would hide a reading.',
@@ -60,19 +61,23 @@ export const schematicSuite = suite('9 · Engine schematic: sensor map and flow 
     },
   ),
   test(
-    'Failure modes in the inspector are real Game Master faults, and every fault shows up somewhere',
-    'The inspector tells the operator which failures can start at a part. Each must exist in the Game Master, and no fault should be left with no part to look at.',
+    'HotFire’s failure modes and the Game Master’s faults are the same list, and every one shows up at a part',
+    'The inspector tells the operator which failures can start at a part. HotFire keeps its own catalogue so it does not depend on the Game Master, so this test checks the two have not drifted apart: every failure the Game Master can simulate is one the operator is told about, and no part names a failure that does not exist.',
     async (t) => {
-      const unknown = COMPONENTS.flatMap((c) => c.faults.filter((k) => !FAULT_BY_KIND[k]).map((k) => `${c.id}: ${k}`));
-      t.equal('fault kinds the Game Master does not have', unknown.join(', ') || 'none', 'none');
+      const hotfire = Object.keys(FAILURE_MODES).sort();
+      const gm = FAULTS.map((f) => f.kind).sort();
+      t.equal('in HotFire’s catalogue, not in the Game Master', hotfire.filter((k) => !gm.includes(k as never)).join(', ') || 'none', 'none');
+      t.equal('in the Game Master, not in HotFire’s catalogue', gm.filter((k) => !hotfire.includes(k)).join(', ') || 'none', 'none');
+      const unknown = COMPONENTS.flatMap((c) => c.faults.filter((k) => !(k in FAILURE_MODES)).map((k) => `${c.id}: ${k}`));
+      t.equal('failure modes a part names that the catalogue does not have', unknown.join(', ') || 'none', 'none');
       const used = new Set(COMPONENTS.flatMap((c) => c.faults));
       const orphan = FAULTS.filter((f) => !used.has(f.kind)).map((f) => f.kind);
       t.equal('Game Master faults with no part', orphan.join(', ') || 'none', 'none');
     },
   ),
   test(
-    'Explanations quote the simulator’s own numbers',
-    'The inspector text states set points and pressure drops. If the model changes and the text does not, the explanation would teach the wrong thing; this test reads the constants from the simulator.',
+    'Explanations quote the stand’s design numbers',
+    'The inspector text states set points and pressure drops. If the stand’s design numbers change and the text does not, the explanation would teach the wrong thing; this test reads the constants from the shared operating point that the simulator is also built on.',
     async (t) => {
       const text = (id: keyof typeof COMPONENT_BY_ID) => COMPONENT_BY_ID[id].interactions.join(' ');
       const has = (label: string, id: keyof typeof COMPONENT_BY_ID, needle: string) => t.isTrue(`${label}: “${needle}”`, text(id).includes(needle), text(id).includes(needle) ? 'found' : 'not in text');

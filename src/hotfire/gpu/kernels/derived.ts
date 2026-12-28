@@ -1,6 +1,6 @@
 import code from '../shaders/derived.wgsl?raw';
 import { ceilDiv, type GpuContext, type RingBuffer } from '../context';
-import { CH, ENGINE } from '../../config/channels';
+import { CH, ENGINE } from '../../../shared/channels';
 
 export interface EngineConstants {
   throatArea_m2: number;

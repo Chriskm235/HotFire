@@ -6,11 +6,11 @@
  * uses); the inspector's strip charts are drawn by the GPU chart renderer. This
  * file only places text and moves the flow animation.
  */
-import { CH, CHANNELS } from '../config/channels';
-import type { Readout } from '../gpu/engine';
-import type { ChartSpec } from '../gpu/charts';
-import { NOMINAL } from '../sim/hotfire';
-import { FAULT_BY_KIND } from '../sim/faults';
+import { CH, CHANNELS } from '../shared/channels';
+import type { Readout } from './gpu/engine';
+import type { ChartSpec } from './gpu/charts';
+import { NOMINAL } from '../shared/operating-point';
+import { FAILURE_MODES } from './failure-modes';
 import { nf, hexToRgb } from './format';
 import {
   COMPONENT_BY_ID, NOMINAL_SPEED, RESOURCES, RESOURCE_BY_ID, SCHEMATIC_VIEWBOX, SENSOR_MARKS,
@@ -159,7 +159,7 @@ export class Schematic {
           })
           .join('');
 
-    const faults = c.faults.map((k) => FAULT_BY_KIND[k]).filter(Boolean);
+    const faults = c.faults.map((k) => FAILURE_MODES[k]);
     this.panel.innerHTML = `
       <header class="insp-head">
         <div><span class="kicker">Inspector</span><h2>${c.name}</h2></div>

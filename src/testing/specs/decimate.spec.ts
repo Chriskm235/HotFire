@@ -1,7 +1,7 @@
 import { suite, test } from '../harness';
 import { refDecimate } from '../reference';
 
-export const decimateSuite = suite('4 · Plot decimation (min/max envelope)', 'src/gpu/shaders/decimate.wgsl', [
+export const decimateSuite = suite('4 · Plot decimation (min/max envelope)', 'src/hotfire/gpu/shaders/decimate.wgsl', [
   test(
     '12 samples into 4 screen columns: each column holds the min and max of its 3 samples',
     'This is the basic contract the chart relies on.',
