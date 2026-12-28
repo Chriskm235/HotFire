@@ -1,7 +1,7 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-28T20:16:59.988Z
+- Date: 2026-12-28T20:30:48.546Z
 - Result: **107 / 107 tests passed** (615 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units

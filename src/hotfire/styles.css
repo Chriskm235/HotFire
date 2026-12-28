@@ -3,6 +3,7 @@
 /* ── KPIs and throughput ─────────────────────────────── */
 main { padding: 16px 20px 40px; }
 .kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+.kpis[hidden] { display: none; }
 .kpi {
   background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px;
   display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; column-gap: 6px;

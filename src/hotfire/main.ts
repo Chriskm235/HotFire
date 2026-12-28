@@ -159,6 +159,8 @@ async function start() {
       tabs[k].tabIndex = on ? 0 : -1;
       $(`view-${k}`).hidden = !on;
     }
+    // the headline gauges belong to the Telemetry tab; the schematic shows each value on its part
+    $('kpis').hidden = v !== 'telemetry';
     if (focus) tabs[v].focus();
     schem.visible = v === 'schematic';
     history.replaceState(null, '', v === 'schematic' ? '#schematic' : location.pathname + location.search);
