@@ -107,7 +107,10 @@ async function start() {
   // Engine schematic tab: live drawing + inspector with GPU strip charts.
   const schem = new Schematic($('schem-host'), $('schem-legend'), $('inspector'), $('schem-alarms'), {
     colorOf: (ch) => GROUP_COLORS[CHANNELS[ch].group],
-    onLayout: () => resize(),
+    onLayout: () => {
+      renderer.prune(); // free the GPU contexts of the inspector charts it just replaced
+      resize();
+    },
   });
 
   // Keep canvas backing stores at device-pixel resolution.

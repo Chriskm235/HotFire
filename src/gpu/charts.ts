@@ -47,6 +47,27 @@ export class ChartRenderer {
     return c;
   }
 
+  /**
+   * Let go of canvases that have left the page (e.g. the inspector's charts after it shows
+   * another part). A configured canvas context holds GPU textures, and this map would
+   * otherwise keep every one alive for good.
+   */
+  prune(): number {
+    let n = 0;
+    for (const [canvas, c] of this.contexts) {
+      if (canvas.isConnected) continue;
+      c.unconfigure();
+      this.contexts.delete(canvas);
+      n++;
+    }
+    return n;
+  }
+
+  /** Canvases with a live GPU context (for leak checks). */
+  get liveContexts(): number {
+    return this.contexts.size;
+  }
+
   private pass(enc: GPUCommandEncoder, canvas: HTMLCanvasElement): GPURenderPassEncoder {
     return enc.beginRenderPass({
       colorAttachments: [{ view: this.context(canvas).getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 0 } }],
