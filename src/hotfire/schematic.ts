@@ -79,9 +79,7 @@ export class Schematic {
     private readonly panel: HTMLElement,
     private readonly alarmBar: HTMLElement,
     private readonly opts: SchematicOptions,
-    private readonly badge?: HTMLElement,
   ) {
-    badge?.addEventListener('click', () => this.select('daq'));
     alarmBar.addEventListener('click', (e) => {
       const go = (e.target as HTMLElement).closest<HTMLElement>('[data-goto]');
       if (go) this.select(go.dataset.goto as ComponentId);
@@ -271,7 +269,7 @@ export class Schematic {
     for (const f of this.flows) f.el.classList.toggle('idle', !(this.rates[f.key] > 0));
 
     if (!this.visible) return;
-    this.drawStand(stand, r.view.live);
+    this.drawStand(stand);
     for (const m of SENSOR_MARKS) {
       const d = CHANNELS[m.ch];
       const el = this.svg.getElementById(`sv-${m.ch}`) as SVGTextElement;
@@ -335,8 +333,8 @@ export class Schematic {
     return open === null ? 'not reported' : open ? v.on : v.off;
   }
 
-  /** The stand-state badge and the valve symbols. Hidden entirely for a source that has never reported discretes. */
-  private drawStand(stand: StandView, live: boolean): void {
+  /** The stand valves on the drawing. Hidden entirely for a source that has never reported discretes. */
+  private drawStand(stand: StandView): void {
     this.svg.classList.toggle('no-stand', !stand.reported);
     this.svg.querySelectorAll<SVGGElement>('g.svalve').forEach((g) => {
       const tag = g.dataset.valve!;
@@ -347,17 +345,6 @@ export class Schematic {
       const st = g.querySelector('.v-state');
       if (st) st.textContent = this.valveText(tag, open);
     });
-    const b = this.badge;
-    if (!b) return;
-    b.hidden = !stand.reported;
-    if (!stand.reported) return;
-    const name = stand.state?.stand ?? null;
-    const def = name ? STAND_STATES[name] : null;
-    b.dataset.state = name ?? 'none';
-    const held = stand.forSeconds === null ? '' : ` · for ${stand.forSeconds < 60 ? stand.forSeconds.toFixed(1) + ' s' : Math.floor(stand.forSeconds / 60) + ' min ' + Math.floor(stand.forSeconds % 60) + ' s'}`;
-    const when = live ? '' : ' · at the playhead';
-    b.innerHTML = `<span class="sb-icon" aria-hidden="true">${def ? def.icon : '○'}</span><span class="sb-label">${def ? def.label : 'Not reported'}</span><span class="sb-detail">${def ? held + when : when || ' · the source has not reported a firing-control state'}</span>`;
-    b.title = def ? `${def.meaning} Click for the DAQ and sequencer inspector.` : 'No firing-control state at this point in the run.';
   }
 
   /** Every frame while visible: move the flow dashes. */

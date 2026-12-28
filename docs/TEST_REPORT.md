@@ -1,7 +1,7 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-28T19:00:37.351Z
+- Date: 2026-12-28T19:15:03.277Z
 - Result: **106 / 106 tests passed** (597 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
@@ -1054,10 +1054,10 @@ _HotFire must work with any data source, and the Game Master must be replaceable
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| files found | true | 37 | — | PASS |
+| files found | true | 38 | — | PASS |
 | imports that cross between HotFire and the Game Master (shared may import only shared) | none | none | exact | PASS |
 
-> Read 37 files (23 HotFire, 10 Game Master, 4 shared) and 115 relative imports.
+> Read 38 files (24 HotFire, 10 Game Master, 4 shared) and 118 relative imports.
 
 ## 11 · Timeline: the whole run as block summaries, and scrubbing back through it
 

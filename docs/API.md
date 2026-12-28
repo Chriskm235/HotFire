@@ -137,7 +137,7 @@ Shown in the viewer's status pill, e.g. **Stand 3 DAQ · MAIN STAGE** `T+3.21 s`
 { "hotfire": 1, "type": "state", "stream": "stand3-…", "stand": "armed", "valves": { "HV-101": true, "PV-201": true, "VV-202": false } }
 ```
 
-The firing-control state and the valve and pump commands, as a stand's DAQ records them beside its analog channels. HotFire keeps them for the whole run, sample by sample. The **Engine schematic** shows them: a state badge, and each valve drawn filled when open. When you scrub the timeline back, it shows them as they were at the playhead.
+The firing-control state and the valve and pump commands, as a stand's DAQ records them beside its analog channels. HotFire keeps them for the whole run, sample by sample. HotFire shows them: a state badge in the top bar, on every tab, and on the **Engine schematic** each valve drawn filled when open. When you scrub the timeline back, it shows them as they were at the playhead.
 
 - **`stand`**: one of `safe`, `armed`, `countdown`, `firing`, `postfire` (post-fire purge), `abort`, or `auto` (an automatic sequence is running the stand, with no operator arm state). `null` means the source has no firing-control state.
 - **`valves`**: `true` for open (pumps: on), `false` for closed, by tag. Unknown tags are ignored.
@@ -156,7 +156,7 @@ The main propellant valve is not here: its command is the analog channel `FV-CMD
 
 **Partial updates.** Each field sent replaces what the viewer knew; a field left out keeps its last value. `valves` may name only the valves that changed.
 
-**Optional.** A source that never sends `state` sees the schematic without the badge or the stand valves. A viewer that starts showing a stream mid-run uses the state the stream last reported, from its first sample shown, so re-send the full state when you re-announce a stream.
+**Optional.** A source that never sends `state` sees no state badge, and the schematic without the stand valves. A viewer that starts showing a stream mid-run uses the state the stream last reported, from its first sample shown, so re-send the full state when you re-announce a stream.
 
 ### `end`: the stream is finished (optional)
 

@@ -331,14 +331,15 @@ body.reviewing .kpi { border-color: rgba(251, 179, 21, 0.45); }
 body.reviewing .tl-time { color: var(--warning); }
 
 /* ── stand discretes: firing-control badge, stand valves, purge ───────── */
-.schem-status { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
-.schem-status .schem-alarms { margin-top: 0; flex: 1; min-width: 0; }
+/* firing-control state in the top bar: fixed width, so the bar does not shift as it changes */
 .stand-badge {
   --c: var(--text-secondary);
-  display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px; border-radius: 6px;
-  border: 1.5px solid var(--c); color: var(--c); background: var(--surface-2); font-weight: 700; letter-spacing: 0.05em; font-size: 12px;
+  display: inline-flex; align-items: center; gap: 7px; padding: 5px 10px; border-radius: 6px; width: 228px; flex: none;
+  border: 1.5px solid var(--c); color: var(--c); background: var(--surface-2); font-weight: 700; letter-spacing: 0.05em; font-size: 12px; white-space: nowrap;
 }
-.stand-badge .sb-detail { color: var(--text-secondary); font-weight: 400; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.stand-badge .sb-label { overflow: hidden; text-overflow: ellipsis; }
+.stand-badge .sb-detail { margin-left: auto; color: var(--text-secondary); font-weight: 400; letter-spacing: 0; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.stand-badge.review { border-style: dashed; }
 .stand-badge[data-state='safe'] { --c: var(--good); }
 .stand-badge[data-state='armed'], .stand-badge[data-state='countdown'] { --c: var(--warning); }
 .stand-badge[data-state='firing'] { --c: #e76624; background: #2b1708; }
@@ -354,3 +355,8 @@ body.reviewing .tl-time { color: var(--warning); }
 .schem .svalve.unknown .bowtie { stroke-dasharray: 2 2; opacity: 0.6; }
 .schem .v-tag { font-size: 9px; font-family: var(--mono); fill: var(--text-secondary); }
 .schem .pump-state .v-state { font-weight: 700; fill: var(--text-primary); }
+/* the top bar keeps one row on desktop: the status pill gives way (ellipsis) before the controls wrap */
+.topbar .phase { flex: 1 1 200px; min-width: 200px; max-width: 460px; }
+.topbar .phase #phase-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topbar .phase .phase-time { flex: none; }
+@media (max-width: 1700px) { .topbar .brand .sub { display: none; } }

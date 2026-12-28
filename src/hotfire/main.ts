@@ -14,6 +14,7 @@ import type { StreamDefaults } from './ingest/adapter';
 import { DTYPES, type DType } from '../shared/ingest-protocol';
 import { Schematic } from './schematic';
 import { StandLog } from './stand-log';
+import { renderStandBadge } from './stand-badge';
 import { COMPONENT_BY_ID, type ComponentId } from './schematic-model';
 import { nf, hexToRgb } from './format';
 
@@ -126,7 +127,7 @@ async function start() {
       renderer.prune(); // free the GPU contexts of the inspector charts it just replaced
       resize();
     },
-  }, $('schem-stand'));
+  });
 
   // Keep canvas backing stores at device-pixel resolution.
   const resize = () => {
@@ -166,6 +167,13 @@ async function start() {
   for (const k of Object.keys(tabs) as View[]) {
     tabs[k].addEventListener('click', () => showView(k));
   }
+  // The stand's firing-control state, in the top bar on every tab; it opens the DAQ and sequencer on the schematic.
+  const standBadge = $('stand-badge');
+  standBadge.addEventListener('click', () => {
+    showView('schematic');
+    schem.select('daq');
+  });
+
   // Deep links: #schematic opens the schematic tab; #schematic/<part> also opens that part's inspector.
   if (location.hash.startsWith('#schematic')) {
     const part = location.hash.split('/')[1];
@@ -705,7 +713,9 @@ async function start() {
     // the stand's discretes at the last sample of the readout: the playhead when reviewing
     const at = r.view.end - 1;
     const since = standLog.standSince(at);
-    schem.update(r, { reported: standLog.reported, state: standLog.stateAt(at), forSeconds: since === null ? null : (r.view.end - since) / engine.sampleRate });
+    const stand = { reported: standLog.reported, state: standLog.stateAt(at), forSeconds: since === null ? null : (r.view.end - since) / engine.sampleRate };
+    renderStandBadge(standBadge, stand, v.live);
+    schem.update(r, stand);
   }
 
   /** No source: blank every readout rather than show zeros that look like measurements. */
@@ -721,6 +731,7 @@ async function start() {
     }
     for (const row of rows) for (let i = 1; i <= 5; i++) row.children[i].textContent = '';
     $('spec-peak').textContent = '';
+    renderStandBadge(standBadge, null, true);
   }
   hub.on((e) => {
     if (e.type === 'active') cleared = false;
