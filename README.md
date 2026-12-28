@@ -120,7 +120,7 @@ Open [`gamemaster.html`](https://chriskm235.github.io/HotFire/gamemaster.html), 
 
 Pick a failure, tune it, choose when it starts (immediately or at the next ignition, after an optional delay), how fast it grows, and when it ends (when cleared, after a set time, or at shutdown). **Hard start** and **Fuel starvation** are one-click anomalies that trip the Pc and O/F redlines on the next firing. **Random fault** picks one with random settings and a 2–10 s delay. HotFire shows only that its data comes from the Game Master, never which faults are active, so it works as an operator training drill. Each fault card lists the clues the operator should find.
 
-![The Game Master holding the pulse train, streaming to one HotFire viewer](docs/gamemaster.png)
+![The Game Master on its Failure injection tab, holding the pulse train and streaming to one HotFire viewer](docs/gamemaster.png)
 
 | Category | Failures |
 |---|---|
