@@ -1,8 +1,8 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-27T23:49:49.587Z
-- Result: **46 / 46 tests passed** (169 individual checks)
+- Date: 2026-12-28T00:17:09.435Z
+- Result: **65 / 65 tests passed** (236 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
 
@@ -504,7 +504,7 @@ _The anomaly path end to end: simulator spike, then the redline count and first-
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
 | Pc exceedances > 0 | true | 11 samples above 160 psia | — | PASS |
-| peak Pc > 160 psia | true | 194.8 psia | — | PASS |
+| peak Pc > 160 psia | true | 195.5 psia | — | PASS |
 | time of first exceedance (s) | 1.51 | 1.506 | ± 0.01 | PASS |
 
 ### ✅ Holding PULSE MODE (50 ms on, 100 ms off): over 3.0 s, the GPU mean of the valve-command channel is 1/3
@@ -523,8 +523,212 @@ _In a held burn the valve never re-opens, so an injected fault has to start stra
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
 | before injection: O/F exceedances | 0 | 0 | exact | PASS |
-| during: O/F exceedances > 0 | true | 19883 samples above 2.1 | — | PASS |
-| during: first exceedance within 50 ms of injection | true | 5.2 ms | — | PASS |
-| during: mean O/F = 94 / (0.72 · 57) = 2.29 | 2.2904483 | 2.2875967 | ± 0.03 | PASS |
+| during: O/F exceedances > 0 | true | 19882 samples above 2.1 | — | PASS |
+| during: first exceedance within 50 ms of injection | true | 5.3 ms | — | PASS |
+| during: mean O/F = 94 / (0.72 · 57) = 2.29 | 2.2904483 | 2.2894192 | ± 0.03 | PASS |
 | after 3 s: O/F exceedances (anomaly ended) | 0 | 0 | exact | PASS |
-| after: O/F back to nominal 94 / 57 | 1.6491228 | 1.6491441 | ± 1 % | PASS |
+| after: O/F back to nominal 94 / 57 | 1.6491228 | 1.6491442 | ± 1 % | PASS |
+
+## 8 · Game Master faults: simulator → GPU pipeline
+
+Subject: `src/sim/faults.ts · src/sim/hotfire.ts`
+
+### ✅ Fault timing: armed until the next ignition, ramps in over 1 s, ends after 2 s
+
+_The Game Master can delay a fault, start it at ignition, grow it gradually and end it automatically. This checks those rules on the simulator alone._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| t = 0.4 s: clog state | armed | armed | exact | PASS |
+| t = 0.4 s: vibration (0.5 s delay) state | armed | armed | exact | PASS |
+| t = 0.6 s: vibration state | active | active | exact | PASS |
+| t = 1.6 s: clog state (valve opened at 1.5 s) | active | active | exact | PASS |
+| t = 1.6 s: clog active for (s) | 0.1 | 0.1 | ± 0.001 | PASS |
+| t = 1.6 s: clog strength = 0.1 s / 1 s ramp | 0.1 | 0.1 | ± 0.001 | PASS |
+| t = 3.6 s: clog state | ended | ended | exact | PASS |
+| t = 3.6 s: clog lasted (s) | 2 | 2.00005 | ± 0.001 | PASS |
+| t = 3.6 s: vibration still active (until cleared) | active | active | exact | PASS |
+| after Clear: vibration state | ended | ended | exact | PASS |
+
+### ✅ Sensor open circuit on TC-WALL: the channel pins at full scale (1,400 °C), flat, and every sample is over the 1,000 °C redline
+
+_A burnt-out thermocouple reads full scale. The pipeline must show it as exactly what it is: the top of the calibration range, σ = 0._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| min (°C) | 1,400 | 1,400 | ± 0.01 | PASS |
+| max (°C) | 1,400 | 1,400 | ± 0.01 | PASS |
+| σ (°C) | 0 | 0 | ± 0.001 | PASS |
+| exceedances = every sample | 20,000 | 20,000 | exact | PASS |
+
+### ✅ Frozen sensor on PC during a burn: σ is exactly 0, while the thrust channel keeps moving
+
+_No real sensor is perfectly flat. σ = 0 on one channel, with live data on the others, is the tell-tale._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| PC σ (psia) | 0 | 0 | ± 1.0000e-4 | PASS |
+| PC max − min (psia) | 0 | 0 | ± 1.0000e-4 | PASS |
+| PC frozen near its burn value (psia) | 125 | 124.76997 | ± 3 % | PASS |
+| LC-F σ > 1 N (thrust still live) | true | σ = 1.09 N | — | PASS |
+
+### ✅ Sensor drift of +5 psi/s on PT-OX: over seconds 1–2 the mean reads 250 + 5 × 1.5 = 257.5 psia
+
+_The tank sits at 250 psia with the engine off. A linear drift averaged over [1 s, 2 s] adds rate × 1.5 s._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| PT-OX mean (psia) | 257.5 | 257.49515 | ± 0.05 | PASS |
+| PT-OX max − min ≈ 5 psi/s × 1 s | 5 | 6.4164124 | ± 1.5 | PASS |
+
+### ✅ Calibration error of +10 % on FM-OX: the ox flow reads 10 % high, and the GPU’s O/F follows it, while true Pc is unchanged
+
+_A sensor fault fools every derived value that uses it. O/F = FM-OX / FM-FU, so it reads 1.10 × 94 / 57 = 1.814._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| FM-OX mean = 1.10 × 94 g/s | 103.4 | 103.4064 | ± 1 % | PASS |
+| O/F mean = 1.10 × 94 / 57 | 1.8140351 | 1.8142517 | ± 1 % | PASS |
+| PC mean unchanged (psia) | 125 | 125.004 | ± 1 % | PASS |
+
+### ✅ Ground loop on LC-F (2 % of its 1,200 N span): mean thrust unchanged, σ = 24 N × √(½ + ½·0.35² + 0.4²) = 20.4 N
+
+_The pickup is a 60 Hz sine of amplitude a = 24 N, its 3rd harmonic at 0.35 a, and Gaussian noise of 0.4 a. Their variances add. The 1 s window holds exactly 60 cycles._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| LC-F mean (N), engine off | 0 | 0.096117973 | ± 1 | PASS |
+| LC-F σ (N) | 20.382345 | 20.441446 | ± 2 % | PASS |
+
+### ✅ Intermittent connector on TC-THR (10 glitches/s): the GPU envelope catches both rails, but the glitches are under 5 % of samples
+
+_Each glitch lasts 1–20 ms at full scale or zero. The min/max reduction must keep single glitches that a mean would hide._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| max = full scale (°C) | 1,400 | 1,400 | ± 0.01 | PASS |
+| min = zero counts (°C) | -50 | -50 | ± 0.01 | PASS |
+| 0 < samples over 1,250 °C redline < 5 % | true | 1801 of 40000 | — | PASS |
+
+### ✅ Feed-line ox leak of 12 g/s with the valve shut: FM-OX reads 12 g/s, PT-OX sags 0.8 psi per g/s, P-CELL rises to 0.3 + 7 × 12/151 torr
+
+_The leak is downstream of the flowmeter and upstream of the main valve, so it shows with the engine off: flow with no valve command is the giveaway._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| FV-CMD mean (valve shut) | 0 | 0 | ± 1.0000e-6 | PASS |
+| FM-OX mean (g/s) | 12 | 11.999703 | ± 0.2 | PASS |
+| PT-OX mean = 250 − 0.8 × 12 (psia) | 240.4 | 240.40254 | ± 0.2 | PASS |
+| P-CELL mean (torr) | 0.85629139 | 0.85599762 | ± 0.02 | PASS |
+
+### ✅ Fuel leak of 12 g/s at the injector manifold: flowmeters read normal, but Pc and the GPU’s Isp drop by 139/151
+
+_The leak is downstream of the meter, so the chamber gets 139 of the 151 g/s the meters report. Pc ∝ chamber flow, and Isp = F / (metered ṁ · g0) drops with it._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| FM-FU mean, normal (g/s) | 57 | 56.996819 | ± 1 % | PASS |
+| PC mean = 125 × 139/151 (psia) | 115.06623 | 115.06049 | ± 1 % | PASS |
+| Isp mean = nominal × 139/151 (s) | 276.02288 | 276.0264 | ± 1.5 % | PASS |
+
+### ✅ A 30 % fuel clog: at the filter the injector pressure falls; at the injector orifices it rises toward tank pressure
+
+_Pressure drop across each restriction ∝ flow². Filter clog: PINJ-FU = Pc + 31·r². Injector clog: PINJ-FU = PT-FU − 87·r², where r = FM-FU / 57 and 31 and 87 psi are the injector and feed-line drops at nominal flow._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| filter: FM-FU ≈ 70 % of 57 g/s | 39.9 | 39.993847 | ± 2 % | PASS |
+| filter: PINJ-FU = PC + 31·r² (psia) | 126.43316 | 126.43403 | ± 1 | PASS |
+| injector: PINJ-FU = PT-FU − 87·r² (psia) | 200.72376 | 200.72441 | ± 1 | PASS |
+| filter clog: PINJ-FU below its nominal 156 psia | true | 126.4 psia | — | PASS |
+| injector clog: PINJ-FU above its nominal 156 psia | true | 200.7 psia | — | PASS |
+| both: O/F over its 2.1 redline | true | 2.358 / 2.358 | — | PASS |
+
+### ✅ Cavitation (ox, 80 %): ox flow drops 8–16 % and turns ragged (σ × 4 or more), and the accelerometer σ at least doubles
+
+_Bubbles choke and modulate the flow and their collapse adds broadband crackle near 5.5 kHz. The checks compare the same burn before and after the fault._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| FM-OX mean down 8–16 % | true | 11.8 % | — | PASS |
+| FM-OX σ ≥ 4 × before | true | 0.59 → 3.58 g/s | — | PASS |
+| ACC-X σ ≥ 2 × before | true | 1.67 → 5.18 g | — | PASS |
+
+### ✅ Ox regulator fails open (+60 psi): PT-OX crosses its 300 psia redline and ox flow follows 94 · √((PT-OX − 125) / 118)
+
+_The flow law ties the two channels: with Pc at 125 psia, a normal firing has 118 psi across the ox side._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| PT-OX over 300 psia redline | true | mean 302.0 psia | — | PASS |
+| FM-OX = 94 · √((PT-OX − 125)/118) (g/s) | 115.13394 | 115.12546 | ± 1 % | PASS |
+| FM-FU unchanged (g/s) | 57 | 56.833885 | ± 1 % | PASS |
+
+### ✅ Main valve fails to close (stuck 30 % open): after cutoff FV-CMD is 0, yet flow and Pc continue at 30 %
+
+_FV-CMD records the command, not the valve position. Flow = 30 % × nominal × the √ΔP law, and Pc = 125 × total flow / 151._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| FV-CMD mean (commanded shut) | 0 | 0 | ± 1.0000e-6 | PASS |
+| FM-OX = 0.30 · 94 · √((PT-OX − 125)/118) | 28.775207 | 28.774889 | ± 1.5 % | PASS |
+| PC = 125 × (FM-OX + FM-FU) / 151 | 38.182878 | 38.181568 | ± 1.5 % | PASS |
+
+### ✅ Chugging at 180 Hz, 15 % of Pc: Pc σ = 0.15 × 125 / √2 = 13.3 psia
+
+_A sine of amplitude A has σ = A / √2. The 1 s window holds exactly 180 cycles; normal roughness adds about 1 psia in quadrature._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| PC σ (psia) | 13.258252 | 13.30177 | ± 3 % | PASS |
+| PC mean unchanged (psia) | 125 | 125.00573 | ± 1 % | PASS |
+
+### ✅ Acoustic instability at 6,200 Hz: the GPU FFT peak lands within one bin of 6,200 Hz, the accelerometer trips ±25 g, and the wall overheats
+
+_One FFT bin is 20,000 / 4,096 = 4.88 Hz. The 20 % mode adds 32 g of vibration and 300 °C of wall heating._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| FFT peak (Hz) | 6,200 | 6201.1719 | ± 4.8828125 | PASS |
+| ACC-X over its ±25 g redline | true | 8525 samples | — | PASS |
+| TC-WALL over its 1,000 °C redline | true | max 1201 °C | — | PASS |
+
+### ✅ Ignition failure: flows are normal, but Pc is 7 % of nominal (8.75 psia), the wall stays cold and Isp collapses to 7 %
+
+_Unburnt propellant only cold-flows through the throat, so Pc and thrust fall by the same factor while the metered flow does not._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| FM-OX normal (g/s) | 94 | 93.996948 | ± 1 % | PASS |
+| PC = 0.07 × 125 (psia) | 8.75 | 8.7494278 | ± 2 % | PASS |
+| TC-WALL (°C) | 20 | 20.001526 | ± 2 | PASS |
+| Isp = 0.07 × nominal (s) | 20.989653 | 20.993368 | ± 3 % | PASS |
+
+### ✅ Throat erosion of 4 %/s: after 2–3 s of firing Pc = 125 / 1.10 psia, but thrust stays at nominal
+
+_F = Cf·Pc·At. The throat area grows from 8 % to 12 % over the window (10 % on average); Pc falls in proportion, so the product, the thrust, does not change._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| PC = 125 / 1.10 (psia) | 113.63636 | 113.66413 | ± 1 % | PASS |
+| LC-F = nominal thrust (N) | 444.02237 | 444.07336 | ± 1 % | PASS |
+| c* (design throat area) falls with Pc (m/s) | 1452.8387 | 1453.2974 | ± 1.5 % | PASS |
+
+### ✅ Mysterious 781.25 Hz, 6 g tone with the engine off: the GPU FFT peak is 781.25 Hz at 6.00 g
+
+_781.25 Hz is exactly bin 160 (160 × 20,000 / 4,096), so the Hann-windowed amplitude has no scalloping loss and must equal the injected 6 g._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| FFT peak (Hz) | 781.25 | 781.25 | ± 0.001 | PASS |
+| FFT peak amplitude (g) | 6 | 6.000185 | ± 0.06 | PASS |
+
+### ✅ Vacuum pump trip during a burn: P-CELL climbs over 20 torr and thrust = Cf·Pc·At − (P-CELL − normal)·Ae
+
+_Normal cell pressure while firing is 0.3 + 7 × flow/151 torr. Back-pressure above that pushes on the 40 × At nozzle exit._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| P-CELL over its 20 torr redline | true | mean 30.0 torr | — | PASS |
+| LC-F (N) | 410.12282 | 410.12485 | ± 1 % | PASS |
+| thrust loss > 20 N | true | 33.9 N | — | PASS |

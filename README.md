@@ -4,6 +4,7 @@ A browser-based, real-time viewer for rocket-engine **hot-fire test data**. All 
 
 **▶ Live demo:** `https://<your-github-user>.github.io/<repo>/` (needs a WebGPU browser: current Chrome or Edge, Safari 26+, or Firefox 141+ on Windows)
 **▶ Run the GPU unit tests on your own GPU:** `…/tests.html`
+**▶ Game Master (failure injection):** `…/gamemaster.html`, opened next to the viewer
 
 ![Dashboard](docs/screenshot.jpg)
 
@@ -37,6 +38,20 @@ About 2.4 KB of finished, display-ready numbers comes back to the CPU each frame
           KPIs, redline monitor, table      strip-chart vertex shader   spectrum
 ```
 
+## Game Master: failure injection
+
+Open **Game Master ↗** from the viewer (or `gamemaster.html` directly). It opens in its own window and links to the viewer over a browser `BroadcastChannel`, so the site stays fully static. Pick a failure, tune it, choose when it starts (immediately or at the next ignition, after an optional delay), how fast it grows, and when it ends (when cleared, after a set time, or at shutdown). **Random fault** picks one with random settings and a 2–10 s delay. The viewer shows only a "GM linked" chip, never which faults are active, so it works as an operator training drill. Each fault card lists the clues the operator should find.
+
+| Category | Failures |
+|---|---|
+| Sensors & DAQ | open circuit, frozen sensor, drift, calibration error, ground loop / EMI, intermittent connector (any of 15 channels) |
+| Feed system | propellant leak (feed line or injector manifold), clog (filter or injector orifices), cavitation, pressurant regulator failure, main valve stuck / slow / fails to close |
+| Combustion | hard start, chugging, acoustic instability, ignition failure (no light) |
+| Engine & stand hardware | throat erosion, loss of film cooling, loose thrust-stand mount, mysterious vibration |
+| Facility | vacuum pump trip |
+
+The faults change the simulator's physics or what one sensor reports ([`src/sim/faults.ts`](src/sim/faults.ts), [`src/sim/hotfire.ts`](src/sim/hotfire.ts)). The GPU pipeline does not know they exist: it sees only ADC counts, as it would on a real stand.
+
 ## Testing: built to be audited
 
 The tests are written to be read by an engineer who does not write WebGPU. Each test has:
@@ -47,7 +62,7 @@ The tests are written to be read by an engineer who does not write WebGPU. Each 
 
 Expected values are either worked out by hand in the test file or come from a deliberately simple **float64 CPU reference** ([`src/testing/reference.ts`](src/testing/reference.ts)). The tests call the **production shaders**, with no mocks, through a thin wrapper ([`src/testing/gpu-kit.ts`](src/testing/gpu-kit.ts)).
 
-46 tests and 169 checks in 7 suites ([`src/testing/specs/`](src/testing/specs)). Highlights:
+65 tests and 236 checks in 8 suites ([`src/testing/specs/`](src/testing/specs)). Highlights:
 
 - **Numerical stability.** On a 10⁶ offset with σ = 1 noise, the naive float32 formula `E[x²] − E[x]²` returns a variance of 255,852,544. The shader's shifted Welford/Chan reduction matches float64 to 8 significant digits. The test shows both numbers.
 - **Parallel edge cases.** Window lengths of 1, 255, 256, 257, 4095, 4096, 4097 and 8193 (the workgroup and chunk boundaries). Ring buffers that wrap. Empty windows. Each of 4 channels in one dispatch must see only its own data.
@@ -55,6 +70,7 @@ Expected values are either worked out by hand in the test file or come from a de
 - **Plotting.** A one-sample spike in 500,000 samples stays visible in a 1,000-column chart; keeping every 500th sample would miss it.
 - **FFT.** On-bin sine amplitudes in physical units (g). The Hann neighbouring-bin = ½ property. DC scaling. Every bin against a textbook O(N²) DFT.
 - **End to end.** Simulator → GPU steady-state thrust, O/F, Isp and c\* are within 1 % of ground truth, and an injected hard start trips the Pc redline at the right time. Holding pulse mode gives a valve duty cycle of exactly 1/3. Fuel starvation injected during a held burn trips the O/F redline within 50 ms and clears after 3 s.
+- **Game Master faults.** 18 of the 20 faults have a test (all but loose mount and lost film cooling). Each checks that the operator's clue really appears in the GPU's numbers, with the expected value worked out from the model's equations: e.g. a 781.25 Hz, 6 g tone gives an FFT peak of exactly 781.25 Hz at 6.00 g; a 30 % fuel clog at the filter lowers the injector pressure to Pc + 31·r², at the orifices it raises it to tank − 87·r²; throat erosion drops Pc by 1 / 1.10 while thrust stays put.
 
 The same spec files run in three places:
 
@@ -78,7 +94,7 @@ A sample report from an NVIDIA GPU is in [`docs/TEST_REPORT.md`](docs/TEST_REPOR
 
 All calculation on the data happens on the GPU, from raw ADC counts to the exact numbers on screen. JavaScript does only these things:
 
-- **The simulator** (`src/sim/`): it stands in for the DAQ, so it produces data rather than processing it.
+- **The simulator and the Game Master's faults** (`src/sim/`): they stand in for the DAQ and the hardware, so they produce data rather than process it.
 - **One-time setup tables**: calibration coefficients, and the FFT twiddle and window tables. The FFT tables are computed in float64 on purpose, because WGSL `sin`/`cos` only guarantee ~2⁻¹¹ accuracy.
 - **Scheduling**: how many samples to pull each frame, and where the ring-buffer write head is.
 - **Presentation**: formatting numbers as text, choosing which labels to show, and the frame-rate counter.
@@ -107,6 +123,8 @@ There is no public real-time hot-fire feed. [`DATA_SOURCES.md`](DATA_SOURCES.md)
 ```
 src/config/channels.ts     channel map, calibrations, redlines, engine constants
 src/sim/hotfire.ts         DAQ simulator (valve lag, chug, load-cell ringing, water hammer, resonances)
+src/sim/faults.ts          Game Master fault library: parameters, timing, operator clues
+src/ui/gamemaster.ts       Game Master page; src/ui/gm-link.ts is the message format between the pages
 src/gpu/shaders/*.wgsl     compute + render shaders (each with a header comment stating the math)
 src/gpu/kernels/*.ts       thin TypeScript wrappers that encode each kernel
 src/gpu/engine.ts          per-frame orchestration and readback

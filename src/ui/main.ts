@@ -3,6 +3,7 @@ import { GpuContext } from '../gpu/context';
 import { TelemetryEngine, type Readout } from '../gpu/engine';
 import { ChartRenderer, type ChartSpec } from '../gpu/charts';
 import { HotFireSimulator, PHASES, SEQUENCE_PERIOD_S, type TestMode } from '../sim/hotfire';
+import { GM_CHANNEL, HEARTBEAT_MS, TIMEOUT_MS, type GmToViewer, type ViewerToGm } from './gm-link';
 
 const SAMPLE_RATE = 20_000; // per channel
 const CAPACITY = 1 << 19; // ring: 524,288 samples per channel ≈ 26 s
@@ -149,10 +150,44 @@ async function start() {
   modeSelect.innerHTML =
     '<option value="auto">Full sequence (loop)</option>' +
     PHASES.map((p) => `<option value="${p.id}">Hold: ${p.label}</option>`).join('');
-  modeSelect.addEventListener('change', () => {
-    sim.setMode(modeSelect.value as TestMode);
-    modeSelect.classList.toggle('held', modeSelect.value !== 'auto');
-  });
+  const applyMode = (mode: TestMode) => {
+    sim.setMode(mode);
+    modeSelect.value = mode;
+    modeSelect.classList.toggle('held', mode !== 'auto');
+  };
+  modeSelect.addEventListener('change', () => applyMode(modeSelect.value as TestMode));
+
+  // Game Master: a second page that injects faults over a BroadcastChannel. The viewer
+  // reports state back but never shows which faults are active; that is the operator's job.
+  const gm = new BroadcastChannel(GM_CHANNEL);
+  const viewerId = Math.random().toString(36).slice(2);
+  let gmSeen = -Infinity;
+  gm.onmessage = (e: MessageEvent<GmToViewer>) => {
+    const m = e.data;
+    gmSeen = performance.now();
+    if (m.type === 'add') sim.addFault(m.spec, 'gm', m.uid);
+    else if (m.type === 'clear') sim.clearFault(m.uid);
+    else if (m.type === 'clear-all') sim.clearAllFaults();
+    else if (m.type === 'mode') applyMode(m.mode);
+    if (m.type !== 'hello') reportToGm();
+  };
+  const reportToGm = () =>
+    gm.postMessage({
+      type: 'state',
+      viewerId,
+      t: sim.t,
+      phase: sim.phase(),
+      firing: sim.status().phase.valve(sim.status().tPhase) === 1,
+      paused,
+      mode: sim.testMode,
+      faults: sim.faults,
+    } satisfies ViewerToGm);
+  setInterval(() => {
+    reportToGm();
+    $('gm-chip').hidden = performance.now() - gmSeen > TIMEOUT_MS;
+  }, HEARTBEAT_MS);
+  addEventListener('pagehide', () => gm.postMessage({ type: 'bye', viewerId } satisfies ViewerToGm));
+  $('btn-gm').addEventListener('click', () => window.open('./gamemaster.html', 'hotfire-gm', 'popup,width=1100,height=900'));
 
   // ── hover tooltip (reads back one decimated column from the GPU) ─────────
   let hover: { card: Card; x: number; y: number; frac: number } | null = null;

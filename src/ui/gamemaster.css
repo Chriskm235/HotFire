@@ -1,0 +1,79 @@
+/* Game Master page. Builds on styles.css (theme, top bar, buttons, panels). */
+
+.gm-mark { background: linear-gradient(#dc3c3d, #9887ef); }
+.gm-link.linked .phase-dot { background: var(--good); box-shadow: 0 0 8px var(--good); }
+
+.gm-banner {
+  margin: 12px 16px 0; padding: 10px 14px; border: 1px solid var(--warning); border-radius: 8px;
+  background: #2a2208; color: var(--text-primary);
+}
+.gm-banner button { margin: 0 4px; }
+
+.gm-layout { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 16px; align-items: start; padding: 16px; }
+@media (max-width: 1000px) { .gm-layout { grid-template-columns: 1fr; } }
+
+/* ── fault library ───────────────────────────────────── */
+.gm-library { display: flex; flex-direction: column; gap: 10px; }
+.gm-cat { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-secondary); margin: 8px 0 0; }
+.gm-cat:first-child { margin-top: 0; }
+.gm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 10px; }
+
+.fault-card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+.fault-card.live { border-color: var(--critical); }
+.fc-head { display: flex; align-items: center; gap: 8px; }
+.fc-head h3 { margin: 0; font-size: 14px; font-weight: 600; flex: 1; }
+.fc-summary { color: var(--text-secondary); }
+.fc-live { font-size: 11px; color: var(--critical); font-weight: 600; }
+
+button.primary { background: #1d3550; border-color: var(--accent); }
+button.primary:hover { background: #24436a; }
+button.primary:disabled, button:disabled { opacity: 0.45; cursor: not-allowed; }
+button.sent { border-color: var(--good); color: var(--good); }
+
+.fault-card details summary { cursor: pointer; color: var(--accent); font-weight: 600; font-size: 12px; width: fit-content; }
+.fault-card details[open] summary { margin-bottom: 8px; }
+.fc-form { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 10px; align-items: center; }
+.fc-form > label { color: var(--text-secondary); font-size: 12px; }
+.fc-form .sub-h { grid-column: 1 / -1; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-tertiary); margin-top: 6px; border-top: 1px solid var(--border); padding-top: 8px; }
+.fc-form select, .fc-form input[type='number'] {
+  font: inherit; font-size: 12px; color: var(--text-primary); background: var(--surface-2);
+  border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; min-width: 0;
+}
+.fc-form select { width: 100%; }
+.range-row { display: flex; align-items: center; gap: 8px; }
+.range-row input[type='range'] { flex: 1; min-width: 0; accent-color: var(--accent); }
+.range-row input[type='number'] { width: 76px; font-family: var(--mono); }
+.range-row .unit { color: var(--text-tertiary); font-size: 12px; min-width: 64px; }
+.inline-row { display: flex; align-items: center; gap: 8px; }
+.inline-row input[type='number'] { width: 70px; font-family: var(--mono); }
+.fc-clues { margin-top: 8px; padding: 8px 10px; background: var(--surface-2); border-radius: 6px; color: var(--text-secondary); }
+.fc-clues b { color: var(--text-primary); }
+
+/* ── injected faults ─────────────────────────────────── */
+.gm-faults { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.gm-faults .empty { color: var(--text-tertiary); }
+.gm-fault { border: 1px solid var(--border); border-left: 3px solid var(--text-tertiary); border-radius: 6px; padding: 8px 10px; background: var(--surface-2); }
+.gm-fault.active { border-left-color: var(--critical); }
+.gm-fault.armed { border-left-color: var(--warning); }
+.gf-head { display: flex; align-items: center; gap: 8px; }
+.gf-head b { flex: 1; }
+.gf-state { font-size: 11px; font-weight: 700; letter-spacing: 0.05em; font-family: var(--mono); }
+.gm-fault.active .gf-state { color: var(--critical); }
+.gm-fault.armed .gf-state { color: var(--warning); }
+.gm-fault.ended .gf-state { color: var(--text-tertiary); }
+.gf-head button { padding: 2px 8px; font-size: 12px; }
+.gf-params, .gf-timing { color: var(--text-secondary); font-size: 12px; margin-top: 2px; }
+.gf-timing { color: var(--text-tertiary); }
+.gf-level { height: 3px; background: var(--border); border-radius: 2px; margin-top: 6px; overflow: hidden; }
+.gf-level span { display: block; height: 100%; background: var(--critical); }
+.gm-fault details { margin-top: 4px; font-size: 12px; color: var(--text-secondary); }
+.gm-fault details summary { cursor: pointer; color: var(--accent); }
+.gm-history .gm-fault { opacity: 0.75; }
+.about code { font-family: var(--mono); font-size: 12px; }
+.about p + p { margin-top: 8px; }
+
+/* keep the fault list in view while scrolling the library */
+.gm-side { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
+@media (max-width: 1000px) { .gm-side { position: static; max-height: none; } }
+/* the Game Master's tall top bar scrolls away, so the fault list can use the full height */
+.gm .topbar { position: static; }

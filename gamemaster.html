@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Game Master · hot-fire failure injection</title>
+    <meta name="description" content="Inject customisable failures into the hot-fire telemetry viewer: sensor faults, leaks, clogs, cavitation, instabilities and more." />
+    <link rel="stylesheet" href="./src/ui/styles.css" />
+    <link rel="stylesheet" href="./src/ui/gamemaster.css" />
+  </head>
+  <body class="gm">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark gm-mark" aria-hidden="true"></span>
+        <div>
+          <h1>Game Master</h1>
+          <p class="sub">Failure injection for the hot-fire viewer · the operator sees only the telemetry</p>
+        </div>
+      </div>
+      <div class="phase gm-link" id="gm-link" role="status" aria-live="polite">
+        <span class="phase-dot" aria-hidden="true"></span>
+        <span id="gm-link-text">Looking for the viewer…</span>
+        <span class="phase-time" id="gm-link-time"></span>
+      </div>
+      <nav class="controls" aria-label="Game Master controls">
+        <label class="mode-pick">
+          <span>Test mode</span>
+          <select id="gm-mode" disabled></select>
+        </label>
+        <button type="button" id="gm-random" title="Inject one fault picked at random, with random settings, starting 2–10 s from now">Random fault</button>
+        <button type="button" id="gm-clear-all">Clear all faults</button>
+        <button type="button" id="gm-open-viewer">Open viewer ↗</button>
+      </nav>
+    </header>
+
+    <div class="gm-banner" id="gm-banner" hidden>
+      No viewer is open. <button type="button" id="gm-banner-open">Open the viewer</button> in its own window (a hidden tab pauses it), then inject faults here and watch them there.
+    </div>
+
+    <main class="gm-layout">
+      <section class="gm-library" id="gm-library" aria-label="Fault library"></section>
+      <aside class="side gm-side">
+        <section class="panel" aria-labelledby="gm-active-h">
+          <h2 id="gm-active-h">Injected faults <span class="muted" id="gm-active-count"></span></h2>
+          <ul class="gm-faults" id="gm-active"></ul>
+        </section>
+        <section class="panel" aria-labelledby="gm-history-h">
+          <h2 id="gm-history-h">Ended</h2>
+          <ul class="gm-faults gm-history" id="gm-history"></ul>
+        </section>
+        <section class="panel about">
+          <h2>How it works</h2>
+          <p>This page and the viewer talk through a browser <code>BroadcastChannel</code>, so both must be open in the same browser. The viewer runs the simulator, and every fault here changes either its physics (flows, pressures, valve, combustion, structure, vacuum cell) or what one sensor reports. The GPU pipeline is unchanged: it sees only ADC counts, as it would on a real stand.</p>
+          <p>The viewer does not say which faults are active. Use it as a training drill: inject something, then ask the operator what went wrong.</p>
+        </section>
+      </aside>
+    </main>
+    <script type="module" src="./src/ui/gamemaster.ts"></script>
+  </body>
+</html>

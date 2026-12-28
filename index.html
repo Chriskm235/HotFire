@@ -21,6 +21,7 @@
         <span id="phase-name">Starting…</span>
         <span class="phase-time" id="phase-time"></span>
       </div>
+      <span class="gm-chip" id="gm-chip" hidden title="A Game Master page is linked and may inject failures">GM linked</span>
       <nav class="controls" aria-label="Controls">
         <label class="mode-pick">
           <span>Test mode</span>
@@ -37,6 +38,7 @@
           <button type="button" id="btn-hardstart" title="Chamber-pressure spike at the next ignition (immediately if the engine is firing)">Inject hard start</button>
           <button type="button" id="btn-starve" title="Fuel flow drops 28 % for the next firing (immediately if the engine is firing), so O/F goes over its redline">Inject fuel starvation</button>
         </div>
+        <button type="button" id="btn-gm" title="Open the Game Master page in another window to inject failures">Game Master ↗</button>
         <a class="link" href="./tests.html">Run GPU unit tests →</a>
       </nav>
     </header>
@@ -105,6 +107,7 @@
               <li>FFT the vibration channel,</li>
               <li>finish every displayed number: mean, σ, chart axes, redline positions and timings.</li>
             </ol>
+            <p>Open the <b>Game Master</b> in a second window to inject leaks, clogs, sensor failures, instabilities and more, then diagnose them here.</p>
             <p>Charts draw straight from GPU buffers. About 2.4 KB of finished numbers comes back each frame, and JavaScript only formats them as text. <a href="./tests.html">Every kernel is unit-tested →</a></p>
           </section>
         </aside>

@@ -10,6 +10,7 @@ export default defineConfig({
       input: {
         main: fileURLToPath(new URL('./index.html', import.meta.url)),
         tests: fileURLToPath(new URL('./tests.html', import.meta.url)),
+        gamemaster: fileURLToPath(new URL('./gamemaster.html', import.meta.url)),
       },
     },
   },

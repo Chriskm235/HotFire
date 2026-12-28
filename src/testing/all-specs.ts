@@ -5,5 +5,6 @@ import { decimateSuite } from './specs/decimate.spec';
 import { fftSuite } from './specs/fft.spec';
 import { finalizeSuite } from './specs/finalize.spec';
 import { pipelineSuite } from './specs/pipeline.spec';
+import { faultsSuite } from './specs/faults.spec';
 
-export const ALL_SUITES = [calibrateSuite, derivedSuite, statsSuite, decimateSuite, fftSuite, finalizeSuite, pipelineSuite];
+export const ALL_SUITES = [calibrateSuite, derivedSuite, statsSuite, decimateSuite, fftSuite, finalizeSuite, pipelineSuite, faultsSuite];
