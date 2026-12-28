@@ -89,7 +89,7 @@ About 2.4 KB of finished, display-ready numbers comes back to the CPU each frame
 
 The **Timeline** is a thin notched bar with its own full-width row in the pinned top bar, under the **Telemetry / Engine schematic** tabs, so it stays in reach however far you scroll and its width never changes. It covers the whole run since the source connected, with notches and timestamps along it, the playhead, and a shaded window. Click or drag anywhere on it, or press **← / →** (Shift for 10 s steps) wherever the focus is on the page, except in a text field or the Data source dialog. Every view then moves to that moment: the KPIs, strip charts, redline monitor, statistics table, spectrum and the engine schematic and its inspector. Drag the handles at either end of the shaded window to set a custom timeframe: the start handle moves the start, the end handle moves the end (the playhead), and dragging the end to the right edge follows live again. A focused handle moves 0.1 s per arrow key (Shift for 1 s). A custom timeframe deselects the 1 / 5 / 10 / 20 s buttons, and its length shows beside the time. **▶ Play** replays from the playhead at real time. While you look back, a green **● Go Live** button in the top bar takes you back to the newest data (as does End on the timeline). New data keeps arriving meanwhile.
 
-![Reviewing a hard start 33 s after it happened: the timeline shows the run, the views show the 8 s before the playhead](docs/timeline.png)
+![Reviewing a hard start 37 s after it happened: the timeline's handles set a custom 4.1 s timeframe around it, so no window-length button is selected, and every view shows just that span](docs/timeline.png)
 
 How it can show the past:
 
