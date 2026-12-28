@@ -2,6 +2,8 @@
 
 **HotFire** is a browser-based, real-time viewer for rocket-engine **hot-fire test data**. All data processing runs in **WebGPU compute shaders**, and every kernel has **human-readable, auditable unit tests** that run on a real GPU. It only reads data: anything that speaks its [ingest API](docs/API.md) can feed it, in CSV, TSV, JSON, NDJSON, binary arrays or WAV, over a WebSocket, `postMessage`, a `BroadcastChannel`, a JavaScript call or a dropped file.
 
+HotFire also watches its own data. A **failure detector** flags anomalies on any sensor, marks them on the charts and the engine schematic, and works out which failures could explain each one, ruling causes out as the test goes on. A **Log** tab records every state change, milestone, warning, error and diagnosis, each with a button that moves the timeline to that moment.
+
 The **Game Master** is a separate tool that generates the data: a simulated test stand with a failure-injection console and an operator console for firing it, used to test HotFire and to train operators. It talks to HotFire through the same public API as any other source.
 
 Built to explore GPU-side reduction of high-rate hot-fire telemetry, and test design that a test engineer can audit line by line.
@@ -60,14 +62,14 @@ Each frame, the GPU processes whatever arrived (320,000 samples/s from the Game 
 |---|---|---|
 | 1. Calibrate | [`calibrate.wgsl`](src/hotfire/gpu/shaders/calibrate.wgsl) | ADC counts → engineering units with a per-channel cubic (identity for sources already in engineering units), written into a 2¹⁹-sample-per-channel ring buffer |
 | 2. Derive | [`derived.wgsl`](src/hotfire/gpu/shaders/derived.wgsl) | Per-sample **O/F, Isp, c\***, gated off below 10 g/s of either propellant |
-| 3. Reduce | [`stats.wgsl`](src/hotfire/gpu/shaders/stats.wgsl) | Count, mean, σ, min and max for all 19 channels over the window (up to 400,000 samples each, **7.6 M values per frame**), plus **redline exceedance counts and the first-exceedance index** |
+| 3. Reduce | [`stats.wgsl`](src/hotfire/gpu/shaders/stats.wgsl) | Count, mean, σ, min and max for all 19 channels over the window (up to 400,000 samples each, **7.6 M values per frame**), plus **redline exceedance counts and the first-exceedance index**. The same reduction runs again over the newest 100 ms at the live end, for the [failure detector](#failure-detection) |
 | 4. Decimate | [`decimate.wgsl`](src/hotfire/gpu/shaders/decimate.wgsl) | Min/max envelope with one column per screen pixel, so a single 50 µs spike is never dropped |
 | 5. Spectrum | [`fft.wgsl`](src/hotfire/gpu/shaders/fft.wgsl) | Radix-2 Stockham FFT (N = 4096, Hann) of the injector accelerometer, plus the dominant-peak search and its frequency in Hz |
 | 6. Finalize | [`finalize.wgsl`](src/hotfire/gpu/shaders/finalize.wgsl) | The finishing math for display: mean = K + mean(x − K), variance = M2/n, σ, chart autoscale, redline heights, window length and "first exceeded N s ago", plus the hover tooltip's time and value range |
 | 7. Draw | [`render.wgsl`](src/hotfire/gpu/shaders/render.wgsl) | Vertex shaders read the envelope and finalized results directly. Sample data never makes a round trip through JavaScript to be plotted |
 | 8. Remember | [`history.wgsl`](src/hotfire/gpu/shaders/history.wgsl) | Every 256 samples (12.8 ms at 20 kHz) become one block summary (n, mean, M2, min, max, redline exceedances) kept for the whole run, for the [timeline](#timeline) |
 
-About 2.4 KB of finished, display-ready numbers comes back to the CPU each frame. JavaScript only formats them as text: it does no arithmetic on the data (see [What runs on the CPU](#what-runs-on-the-cpu)). The spectrum's frequency axis follows the source's sample rate.
+About 3.6 KB of finished, display-ready numbers comes back to the CPU each frame. JavaScript formats them as text, and the failure detector compares them with what the stand should read; neither does any arithmetic on the samples (see [What runs on the CPU](#what-runs-on-the-cpu)). The spectrum's frequency axis follows the source's sample rate.
 
 ```
  any source ──f32 values (EU or counts)──▶ calibrate ─▶ ring buffer (GPU, 19 ch × 524,288 f32)
@@ -78,7 +80,7 @@ About 2.4 KB of finished, display-ready numbers comes back to the CPU each frame
                     ▼                                       │                    │
               finalize (mean, σ, axes, redlines,            │                    │
                         timing, hover probe)                │                    │
-                    │  ~2.4 KB readback, text only          │                    │
+                    │  ~3.6 KB readback, text only          │                    │
                     ▼                                       ▼                    ▼
           KPIs, redline monitor, table             strip-chart vertex shader   spectrum
 
@@ -87,7 +89,7 @@ About 2.4 KB of finished, display-ready numbers comes back to the CPU each frame
 
 ## Timeline
 
-The **Timeline** is a thin notched bar with its own full-width row in the pinned top bar, under the **Telemetry / Engine schematic** tabs, so it stays in reach however far you scroll and its width never changes. It covers the whole run since the source connected, with notches and timestamps along it, the playhead, and a shaded window. Click or drag anywhere on it, or press **← / →** (Shift for 10 s steps) wherever the focus is on the page, except in a text field or the Data source dialog. Every view then moves to that moment: the KPIs, strip charts, redline monitor, statistics table, spectrum and the engine schematic and its inspector. Drag the handles at either end of the shaded window to set a custom timeframe: the start handle moves the start, the end handle moves the end (the playhead), and dragging the end to the right edge follows live again. A focused handle moves 0.1 s per arrow key (Shift for 1 s). A custom timeframe deselects the 1 / 5 / 10 / 20 s buttons, and its length shows beside the time. **▶ Play** replays from the playhead at real time. While you look back, a green **● Go Live** button in the top bar takes you back to the newest data (as does End on the timeline). New data keeps arriving meanwhile.
+The **Timeline** is a thin notched bar with its own full-width row in the pinned top bar, under the **Telemetry / Engine schematic / Log** tabs, so it stays in reach however far you scroll and its width never changes. It covers the whole run since the source connected, with notches and timestamps along it, the playhead, and a shaded window. Click or drag anywhere on it, or press **← / →** (Shift for 10 s steps) wherever the focus is on the page, except in a text field or the Data source dialog. Every view then moves to that moment: the KPIs, strip charts, redline monitor, statistics table, spectrum, the engine schematic and its inspector, and the failure detector's markers, which show the anomalies that were open at the playhead. Drag the handles at either end of the shaded window to set a custom timeframe: the start handle moves the start, the end handle moves the end (the playhead), and dragging the end to the right edge follows live again. A focused handle moves 0.1 s per arrow key (Shift for 1 s). A custom timeframe deselects the 1 / 5 / 10 / 20 s buttons, and its length shows beside the time. **▶ Play** replays from the playhead at real time. While you look back, a green **● Go Live** button in the top bar takes you back to the newest data (as does End on the timeline). New data keeps arriving meanwhile.
 
 ![Reviewing a hard start 37 s after it happened: the timeline's handles set a custom 4.1 s timeframe around it, so no window-length button is selected, and every view shows just that span](docs/timeline.png)
 
@@ -108,6 +110,7 @@ HotFire's **Engine schematic** tab is a live P&ID-style drawing of the stand: he
 - **Heat.** Every part with a thermocouple glows orange with the temperature it reads, relative to the range that part is expected to see: the chamber with its wall (TC-WALL, room temperature to its 1000 °C redline), the throat and nozzle (TC-THR, room temperature to its 1250 °C redline), and the ox and fuel feed lines, whose heat fills their thermocouple bubbles (TC-OXF, TC-FUF) across the 10–30 °C propellant band, so the pipes keep their propellant colours. So a full glow on the engine means a part at its redline, and a feed thermocouple shows how warm its propellant is. The chamber lights up as its wall heats and fades as it cools after shutdown.
 - **Inspector.** Click any part or sensor and an inspector opens at the side (a slide-in drawer on narrow screens). It shows GPU strip charts and live values for every sensor on that part with μ, σ, min, max and redline status, what it is connected to (clickable), how it affects the other readings ("injector pressure = Pc + 38 psi × (flow/nominal)²"), and which failure modes can start there.
 - **Alarms.** A part or sensor over a redline turns red, and a status line names it, e.g. *Combustion chamber · O/F*.
+- **Anomalies.** An amber triangle (warning) or red circle (error) marker sits on the sensor where the [failure detector](#failure-detection) found something wrong, with a count when there is more than one. Click it to open the anomaly inspector. A part's inspector lists the anomalies on that part.
 - **Stand state.** If the source reports the stand's discretes ([`state` messages](docs/API.md#state-the-stands-discretes-optional)), a badge in the top bar shows the firing-control state and how long it has held (*ARMED · 4.2 s*), on every tab. Clicking it opens the DAQ and sequencer on the schematic. The helium isolation, tank pressurisation and vent valves, the GN₂ injector purge and the vacuum pumps are drawn on their lines, filled when open, and a vent or purge line flows while its valve is open. The inspectors list them too. The states are kept sample by sample for the whole run, so scrubbing the timeline back shows the stand as it was at the playhead. A source that sends no discretes sees the drawing without them.
 
 ![Engine schematic during a held burn, with the combustion chamber's inspector open](docs/schematic.png)
@@ -115,6 +118,45 @@ HotFire's **Engine schematic** tab is a live P&ID-style drawing of the stand: he
 **Links into HotFire.** `#schematic` opens this tab, and `#schematic/chamber` also opens that part's inspector (part ids are in [`schematic-model.ts`](src/hotfire/schematic-model.ts), e.g. `injector`, `tank-ox`, `feed-fu`, `valve`). They combine with the data-source options, e.g. `?source=ws://localhost:8080#schematic/injector`.
 
 The drawing only places GPU readouts; its one calculation (line speed = measured flow ÷ nominal) is tested, as is the map itself: every channel drawn on the right part, every connection real, and every set point quoted in an explanation read from the shared operating point. HotFire keeps its own catalogue of failure-mode names for the inspector; a test checks it against the Game Master's library both ways.
+
+## Failure detection
+
+Every frame, the GPU reduces the newest 100 ms of every channel at the live end (step 3 above). The failure detector checks those finished numbers against what the stand should be doing in its current state: valve shut, starting, steady firing, pulsing or shutting down. It looks for two kinds of anomaly:
+
+- **Sensor anomalies**: a channel reading something no healthy sensor would. It is pinned at the end of its range, spikes to full scale and back, is frozen (σ = 0, which real sensors never show), or is far noisier than usual for the state.
+- **Process anomalies**: a value outside a safe margin of what the other sensors say it should be. Examples are chamber pressure low or high for the metered flow, thrust that disagrees with Pc, flow that disagrees with tank pressure, a run tank off its set point, flow or combustion with the main valve shut, a hot wall or a chamber that never heats, the vacuum cell high or rising, thrust ringing after a start or stop, a strong tone on the accelerometers, and a pressure spike at ignition.
+
+Each anomaly is a **warning** (outside the margin) or an **error** (far outside it, or a reading that cannot be real), and a warning can escalate. An anomaly must persist before it opens and stay clear before it closes, so one noisy frame raises nothing. Where nothing could be judged, the detector does not guess: it does not compare thrust with Pc while the chamber pressure sensor is itself pinned, for example.
+
+Anomalies appear as warning or error symbols on the engine schematic, on each affected strip chart's header, in the Telemetry tab's **Failure detector** panel, in the part inspectors and on the **Log** tab, whose badge counts what is open now. Click any of them to open the **anomaly inspector**. It shows what was seen and when, on which part and channels, with **Go to T+** and **Show on schematic** buttons, and a ranked list of **failures that could explain it**.
+
+![Helium ingestion injected during a burn: the detector flags chamber pressure low for the metered flow, and the inspector names helium ingestion as the likely cause after ruling out seven others](docs/anomaly.png)
+
+**Possible causes.** Each anomaly lists the failure modes that could produce it, taken from HotFire's own failure-mode catalogue ([`failure-modes.ts`](src/hotfire/failure-modes.ts)). It uses the same names as the Game Master's fault library, and a test checks the two match both ways. HotFire still never imports the Game Master and never knows which fault is injected. Each candidate has its own evidence test on the other channels. Some examples:
+
+- A manifold leak loses propellant steadily, so a low Pc with a steady flow points to a leak. When Pc and the flow both wander, the cause is helium bubbles instead.
+- Thrust that agrees with Pc rules out a fault in the Pc transducer.
+- A Pc that reads nominal while a flowmeter is off points to the flowmeter, not the feed.
+- A crackle near 5.5 kHz on the accelerometers is cavitation.
+
+**Monitoring as the state changes.** The detector keeps judging every open anomaly as the stand moves through valve opening, steady firing, cutoff and the next burn. A cause that the new evidence contradicts is **ruled out** and stays ruled out, with the evidence and its time. A cause is marked **likely** when its evidence is distinctive or it is the only one left. Each verdict is written to the log. A clog injected at the start of a pulse train, for example, is raised in under 0.5 s, and by the end of the run the regulator and the main valve have been ruled out and the clog is likely.
+
+**Coverage.** A test (suite 14) injects each Game Master fault into a simulated run and requires the detector to decide that the true cause is likely. It covers 24 cases: the six sensor faults; a feed-line leak, clog, cavitation, helium ingestion, a regulator failure and a main valve that fails to close; hard start, chugging, acoustic instability, no light, throat erosion and lost film cooling; a loose thrust-stand mount, a mysterious vibration and a vacuum pump trip. Fault-free runs of the full sequence, a held burn and a held pulse train must raise no anomaly at all.
+
+**Limitations.** A main valve that strokes slowly and helium arriving as gas slugs raise no anomaly yet. Some anomalies leave more than one cause **possible** when the numbers cannot tell them apart, for example a regulator fault and a drifting tank-pressure sensor while the engine is off. A noisy load cell can show briefly as thrust ringing before its noise anomaly opens.
+
+## Log
+
+The **Log** tab is the run's record, newest first. It holds:
+
+- **State changes** from the source's discretes: the firing-control state and every valve opening or closing.
+- **Milestones**: stream started and ended, main valve opened, steady firing (with Pc, thrust and O/F), main valve pulsing, and how each firing ended. A firing ends with its length and peak Pc, as a short firing, or as a pulsed firing with its valve duty cycle.
+- **Warnings and errors** from the failure detector, including escalations and clears.
+- **Diagnoses**: each cause ruled out or found likely, with the evidence.
+
+Filter by **All**, **State and milestones**, **Warnings and errors** or **Diagnosis**. **Go to** on any row moves the timeline to that moment, so every chart, the schematic and the detector's markers show the stand as it was then. **Inspect** opens the anomaly. The side panel lists every anomaly this run, with its time and cause summary, and explains how the detector works. `#log` opens the tab directly.
+
+![The Log tab after helium ingestion during a burn: the warning, the diagnoses that ruled causes out and named helium ingestion, and the milestones of the burn and pulse train that followed](docs/log.png)
 
 ## Game Master: simulator and failure injection
 
@@ -169,7 +211,7 @@ The tests are written to be read by an engineer who does not write WebGPU. Each 
 
 Expected values are either worked out by hand in the test file or come from a deliberately simple **float64 CPU reference** ([`src/testing/reference.ts`](src/testing/reference.ts)). The tests call the **production shaders**, with no mocks, through a thin wrapper ([`src/testing/gpu-kit.ts`](src/testing/gpu-kit.ts)).
 
-106 tests and 597 checks in 13 suites ([`src/testing/specs/`](src/testing/specs)). Highlights:
+115 tests and 683 checks in 14 suites ([`src/testing/specs/`](src/testing/specs)). Highlights:
 
 - **Numerical stability.** On a 10⁶ offset with σ = 1 noise, the naive float32 formula `E[x²] − E[x]²` returns a variance of 255,852,544. The shader's shifted Welford/Chan reduction matches float64 to 8 significant digits. The test shows both numbers.
 - **Parallel edge cases.** Window lengths of 1, 255, 256, 257, 4095, 4096, 4097 and 8193 (the workgroup and chunk boundaries). Ring buffers that wrap. Empty windows. Each of 4 channels in one dispatch must see only its own data.
@@ -182,6 +224,7 @@ Expected values are either worked out by hand in the test file or come from a de
 - **Ingest API.** The same numbers sent as CSV, TSV, JSON columns, records, rows, NDJSON, interleaved float32, planar uint16 and hand-built WAV files give the same samples. Every Game Master recording format reads back as the data it was made from. Channel names match however they are written; gaps hold the last value; bad stream fields are refused with a message naming them; replays are paced at their sample rate and an over-full live queue drops the oldest samples and counts them. On the GPU, engineering units pass through unchanged and counts are calibrated. A last test reads every source file and fails if HotFire and the Game Master import each other.
 - **Operator console.** ARM is refused, naming what is missing, until every permissive is met, and the plumbing locks once armed. The valve opens exactly countdown × 20,000 samples after FIRE (plus any HOLD) and stays open exactly the loaded number of samples. HotFire's GPU sees Pc, thrust and O/F within 1–2 % of nominal. A 5-pulse train is 5 × 1,000 open samples, 3,000 apart. The post-fire purge reads 35 psia in both manifolds and the stand returns to SAFE after 3 s. A hard start aborts 0.5 ms after Pc first passes 160 psia, about 6 ms after T−0. No light aborts after exactly 0.35 s. A burnt-out thermocouple aborts after 100 ms, and with its redline inhibited the burn runs to the end. A vented tank falls to 14.7 + 235·e⁻⁴ psia in 6 s and refills at 60 psi/s. Losing the DAQ mid-countdown recycles it.
 - **Stand discretes.** A state change pushed between two batches of samples comes out of HotFire's queue on exactly the sample it applies from, whether the frame loop drains it in chunks of 1, 7, 300 or 4,096 samples, and still lands right after an over-full live queue drops samples. Running the Game Master through HotFire's hub, ARMED starts on the sample after the command, FIRING on the first sample FV-CMD is open, and ABORT (with the purge) on the first sample it is shut after a hard start. Bad state fields are refused with a message naming them, partial valve updates keep the rest, and the console, the drawing and the shared valve list name the same seven valves.
+- **Failure detection.** The 100 ms monitor window matches a float64 reference over its 2,000 samples, even while the view looks elsewhere. Fault-free runs raise no anomaly. Each of 24 Game Master faults, injected into a simulated run, opens the expected anomaly, and the detector decides that the true cause is likely. A clog injected mid-run is raised within 0.5 s; later firings rule out the regulator and the main valve while the anomaly stays open. The log keeps entries in time order and names stand changes as an operator would.
 - **Timeline.** Each 256-sample block summary matches a float64 reference over its samples; scrubbing back within the ring gives exactly the numbers shown live; a window rebuilt from blocks after its samples have left the ring matches the full-rate result on all 19 channels through a hard start (worst mean difference about 10⁻⁷); after the store fills and merges twice, every 1,024-sample block still matches the reference; a single 50 µs spike that left the ring long ago still shows in the chart column it belongs to, and counts as one redline exceedance, when the playhead goes back to it.
 
 The same spec files run in three places:
@@ -214,6 +257,7 @@ All calculation on the data happens on the GPU, from raw values to the exact num
 - **One-time setup tables**: calibration coefficients, and the FFT twiddle and window tables. The FFT tables are computed in float64 on purpose, because WGSL `sin`/`cos` only guarantee ~2⁻¹¹ accuracy.
 - **Scheduling**: how many samples to pull each frame, pacing replays, where the ring-buffer write head is, and which blocks to summarise or merge next.
 - **The playhead**: which sample index to look at, and the time labels that go with it (T+ seconds, the axis under the timeline).
+- **The failure detector**: comparing the GPU's finished statistics with expectations. It forms ratios such as Pc against the Pc expected for the metered flow, or thrust against Pc, checks them against margins, and judges each candidate cause. It never reads samples: everything it uses was reduced on the GPU in the 100 ms monitor window. The log is the list of what it found.
 - **Presentation**: formatting numbers as text, choosing which labels to show, the frame-rate and samples-per-second counters, and the schematic's line-animation speed (measured flow ÷ nominal, tested).
 
 The Game Master is a data source, not part of HotFire: its simulator, faults and recording writer (which converts counts to engineering units for EU recordings) run on the CPU in its own worker, as a DAQ would.
@@ -275,6 +319,11 @@ src/hotfire/                 the viewer: reads data, never makes it
   schematic.ts               schematic tab and inspector (places GPU readouts on the drawing)
   failure-modes.ts           failure-mode names the inspector shows
   stand-log.ts               the stand's discretes over the run, by sample, for the schematic's timeline
+  detect/detector.ts         failure detector: anomaly rules, candidate causes and the evidence that rules them in or out
+  detect/expectations.ts     what the stand should read: margins, typical noise, sensor ranges, known resonances
+  run-log.ts                 the run log: state changes, milestones, anomalies and diagnoses
+  log-view.ts                Log tab
+  anomaly-view.ts            anomaly inspector and severity symbols
 
 src/gamemaster/              the simulator: makes data, never displays it
   main.ts                    Game Master page: tabs, fault console, test mode, recordings

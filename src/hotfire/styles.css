@@ -371,3 +371,113 @@ body.reviewing .tl-time { color: var(--warning); }
 .topbar .phase #phase-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topbar .phase .phase-time { flex: none; }
 @media (max-width: 1700px) { .topbar .brand .sub { display: none; } }
+
+/* ── failure detector: symbols, markers, the anomaly inspector ───────── */
+.sev { display: inline-block; flex: none; position: relative; width: 15px; height: 13px; vertical-align: -2px; }
+.sev.warning { background: var(--warning); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.sev.error { background: var(--critical); border-radius: 50%; width: 13px; }
+.sev::after { content: '!'; position: absolute; inset: 0; text-align: center; font: 800 10px/14px var(--font); color: #111; }
+.sev.warning::after { top: 1px; }
+.sev.error::after { color: #fff; line-height: 13px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.small { font-size: 11.5px; }
+
+/* on a strip chart's header */
+.anom-btn { display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); font: 700 10.5px var(--mono); line-height: 1; flex: none; }
+.anom-btn.warning { border-color: var(--warning); }
+.anom-btn.error { border-color: var(--critical); }
+.anom-btn[hidden] { display: none; }
+
+/* the Log tab's count of open anomalies: its space is always kept, so the tab row never shifts */
+.tab-badge { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 999px; font: 700 10px/16px var(--mono); text-align: center; background: var(--warning); color: #111; }
+.tab-badge.error { background: var(--critical); color: #fff; }
+.tab-badge[hidden] { display: inline-block; visibility: hidden; }
+
+/* anomaly rows (Telemetry's detector panel, the Log tab's list, a part's inspector) */
+.anom-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.anom-list li.ok { display: flex; gap: 8px; align-items: baseline; color: var(--text-secondary); }
+.anom-list li.ok .icon { color: var(--good); font-weight: 700; width: 14px; text-align: center; }
+.anom-list li.cleared .anom-row { opacity: 0.6; }
+.anom-row { display: flex; align-items: flex-start; gap: 8px; width: 100%; text-align: left; padding: 6px 8px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; font-weight: 400; }
+.anom-row:hover { border-color: var(--text-secondary); }
+.anom-row .sev { margin-top: 2px; }
+.anom-row > span:nth-child(2) { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+.anom-row b { font-weight: 600; }
+.anom-row .muted { font-size: 11.5px; }
+.anom-row .go { color: var(--accent); font-size: 11px; white-space: nowrap; align-self: center; }
+
+/* markers on the schematic's sensor bubbles */
+.schem .anom-mark { cursor: pointer; outline: none; }
+.schem .anom-mark path { fill: var(--warning); stroke: #111; stroke-width: 1.5; stroke-linejoin: round; }
+.schem .anom-mark circle { fill: var(--critical); stroke: #111; stroke-width: 1.5; }
+.schem .anom-mark .anom-bang { fill: #111; font: 800 12px var(--font); }
+.schem .anom-mark.error .anom-bang { fill: #fff; }
+.schem .anom-mark .anom-n { fill: var(--text-primary); font: 700 10px var(--mono); }
+.schem .anom-mark:hover path, .schem .anom-mark:hover circle,
+.schem .anom-mark:focus-visible path, .schem .anom-mark:focus-visible circle { stroke: var(--text-primary); stroke-width: 2.5; }
+.schem .anom-mark.error { animation: anom-pulse 1.6s ease-in-out infinite; }
+@keyframes anom-pulse { 50% { filter: drop-shadow(0 0 5px rgba(220, 60, 61, 0.95)); } }
+.inspector .insp-anoms[hidden] { display: none; }
+
+/* the anomaly inspector: a floating panel, not modal, so the timeline stays usable */
+.anom-dialog {
+  position: fixed; inset: calc(var(--masthead-h, 76px) + 12px) 16px auto auto; margin: 0; z-index: 40;
+  width: min(460px, calc(100vw - 32px)); max-height: calc(100vh - var(--masthead-h, 76px) - 28px); overflow: auto;
+  background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--border); border-radius: 10px;
+  padding: 12px 16px 16px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
+}
+.anom-top { display: flex; justify-content: space-between; align-items: center; }
+.anom-close { padding: 2px 8px; line-height: 1.4; }
+.anom-card { margin-top: 6px; }
+.anom-card + .anom-card { border-top: 1px solid var(--border); padding-top: 12px; margin-top: 14px; }
+.anom-card h2 { display: flex; gap: 8px; align-items: flex-start; font-size: 15px; margin: 4px 0 2px; }
+.anom-card h2 .sev { margin-top: 3px; }
+.anom-status { color: var(--text-secondary); font-size: 12px; margin: 0 0 6px; }
+.anom-detail { font-size: 11.5px; background: var(--surface-2); border-radius: 6px; padding: 6px 8px; margin: 6px 0; }
+.anom-where { font-size: 12px; color: var(--text-secondary); margin: 6px 0 8px; }
+.anom-card .inline-row button { font-size: 12px; padding: 3px 10px; }
+.anom-card h3 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-secondary); margin: 14px 0 8px; }
+.anom-card h3 .muted { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.causes { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.cause { display: grid; grid-template-columns: 70px 1fr; gap: 8px; padding: 7px 9px; border-radius: 6px; background: var(--surface-2); border-left: 3px solid var(--border); font-size: 12.5px; }
+.cause .verdict { font: 700 10px var(--mono); text-transform: uppercase; letter-spacing: 0.04em; padding-top: 2px; }
+.cause.likely { border-left-color: var(--accent); }
+.cause.likely .verdict { color: var(--accent); }
+.cause.possible .verdict { color: var(--text-primary); }
+.cause.ruled-out { opacity: 0.55; }
+.cause.ruled-out b { text-decoration: line-through; }
+.cause .how { font-size: 11.5px; color: var(--text-secondary); margin-top: 3px; }
+.cause .why { font-size: 11.5px; margin-top: 3px; }
+
+/* ── the Log tab ─────────────────────────────────────── */
+.log-view { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 16px; align-items: start; }
+.log-view[hidden] { display: none; }
+.log-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px 16px; margin-bottom: 8px; }
+.log-top .seg button { font-size: 12px; padding: 3px 10px; }
+.log-scroll { max-height: calc(100vh - var(--masthead-h, 76px) - 150px); min-height: 240px; overflow: auto; }
+.log-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.log-table th { text-align: left; color: var(--text-secondary); font-weight: 400; font-size: 11px; position: sticky; top: 0; z-index: 1; background: var(--surface-1); padding: 4px 8px; }
+.log-table td { padding: 6px 8px; border-top: 1px solid var(--border); vertical-align: top; }
+.log-table td.t { white-space: nowrap; font-size: 11.5px; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+.log-table td.kind { white-space: nowrap; }
+.log-table td.kind > span:last-child { margin-left: 6px; color: var(--text-secondary); font-size: 11.5px; }
+.log-table td.msg .detail { color: var(--text-secondary); font: 11px var(--mono); margin-top: 2px; overflow-wrap: anywhere; }
+.log-table td.act { white-space: nowrap; text-align: right; }
+.log-table td.act button { padding: 2px 8px; font-size: 11.5px; margin-left: 4px; }
+.log-table tr.k-error td.msg { color: #ff9e9e; }
+.log-table tr.k-warning td.msg { color: #ffd27a; }
+.log-table tr.k-diagnosis td.msg { color: var(--text-secondary); }
+.log-table tr.picked td { background: rgba(51, 140, 237, 0.14); }
+.log-table tr.empty td { padding: 18px 8px; }
+.kind-icon { display: inline-block; width: 15px; text-align: center; font-size: 12px; }
+.kind-icon.state { color: var(--accent); }
+.kind-icon.milestone { color: #e76624; }
+.kind-icon.diagnosis { color: #c9c0f7; font-weight: 700; }
+.anom-panel { position: sticky; top: calc(var(--masthead-h, 76px) + 12px); max-height: calc(100vh - var(--masthead-h, 76px) - 28px); overflow: auto; }
+.det-about { margin-top: 12px; font-size: 12px; color: var(--text-secondary); }
+.det-about summary { cursor: pointer; font-weight: 600; }
+.det-about p { margin: 6px 0; }
+@media (max-width: 1300px) {
+  .log-view { grid-template-columns: 1fr; }
+  .anom-panel { position: static; max-height: none; }
+}

@@ -56,9 +56,24 @@ export interface ReadoutView {
   blockSize: number;
 }
 
+/** The failure detector's view: the newest samples at the live end, whatever the timeline shows. */
+export interface MonitorReadout {
+  /** Statistics of the `MONITOR_SECONDS` before `end`, per channel. */
+  stats: WindowStats[];
+  /** Stream sample index just after the monitored samples (the newest sample when it was taken). */
+  end: number;
+  /** Spectrum peak of the 4096 samples before `end`, when the view was live (the FFT follows the view); else null. */
+  peak: { amplitude: number; hz: number } | null;
+}
+
+/** Length of the failure detector's monitor window. */
+export const MONITOR_SECONDS = 0.1;
+
 export interface Readout {
   window: WindowStats[];
   now: WindowStats[];
+  /** The live end, for the failure detector (null before any data). */
+  monitor: MonitorReadout | null;
   peak: { bin: number; amplitude: number; hz: number };
   /** Hover tooltip for the column under the mouse, if a probe was requested. */
   probe: (ProbeResult & { channel: number; position: number }) | null;
@@ -71,7 +86,8 @@ const RB = {
   now: NUM_CH * FINAL_BYTES,
   peak: 2 * NUM_CH * FINAL_BYTES,
   probe: 2 * NUM_CH * FINAL_BYTES + 16,
-  end: 2 * NUM_CH * FINAL_BYTES + 16 + PROBE_BYTES,
+  monitor: 2 * NUM_CH * FINAL_BYTES + 16 + PROBE_BYTES,
+  end: 3 * NUM_CH * FINAL_BYTES + 16 + PROBE_BYTES,
 };
 
 export class TelemetryEngine {
@@ -83,6 +99,10 @@ export class TelemetryEngine {
   /** Display-ready window results; the strip charts read their axes and redlines from here. */
   readonly windowFinal: GPUBuffer;
   readonly nowFinal: GPUBuffer;
+  /** The failure detector's monitor window at the live end (see MonitorReadout). */
+  private readonly monitorStats: GPUBuffer;
+  private readonly monitorFinal: GPUBuffer;
+  private monitorSent: { end: number; live: boolean } | null = null;
   private readonly probeOut: GPUBuffer;
   readonly envelope: GPUBuffer;
   readonly fft: FftKernel;
@@ -135,6 +155,8 @@ export class TelemetryEngine {
     this.nowStats = ctx.storage('now-stats', NUM_CH * STATS_BYTES);
     this.windowFinal = ctx.storage('window-final', NUM_CH * FINAL_BYTES);
     this.nowFinal = ctx.storage('now-final', NUM_CH * FINAL_BYTES);
+    this.monitorStats = ctx.storage('monitor-stats', NUM_CH * STATS_BYTES);
+    this.monitorFinal = ctx.storage('monitor-final', NUM_CH * FINAL_BYTES);
     this.probeOut = ctx.storage('probe', PROBE_BYTES);
     this.envelope = ctx.storage('envelope', NUM_CH * MAX_BUCKETS * 8);
 
@@ -267,6 +289,13 @@ export class TelemetryEngine {
       this.fft.encode(enc, { ring: this.ring, channel: CH.ACC_X, start: this.slotOf(fftStart), window: 'hann' });
     }
     this.view = { end, live: end === this.totalSamples, fullRate, spectrum, blockSize: this.history.blockSize };
+    // the failure detector watches the live end, whatever the timeline shows
+    const total = this.totalSamples;
+    const monitorCount = Math.min(Math.round(MONITOR_SECONDS * fs), total);
+    if (monitorCount > 0) {
+      this.reduceAt(enc, total, monitorCount, this.monitorStats);
+      this.finalize.encode(enc, { stats: this.monitorStats, limits: this.limits, minHalfSpan: this.minHalfSpan, channels: NUM_CH, sampleRate: fs, out: this.monitorFinal });
+    }
     if (this.probe) {
       this.finalize.encodeProbe(enc, { stats: this.windowStats, envelope: this.envelope, channel: this.probe.channel, position: this.probe.position, buckets: this.buckets, sampleRate: fs, out: this.probeOut });
     }
@@ -278,6 +307,8 @@ export class TelemetryEngine {
       this.probeSent = this.probe ? { ...this.probe } : null;
       this.viewSent = this.view;
       if (this.probeSent) enc.copyBufferToBuffer(this.probeOut, 0, this.readback, RB.probe, PROBE_BYTES);
+      this.monitorSent = monitorCount > 0 ? { end: total, live: this.view.live } : null;
+      if (this.monitorSent) enc.copyBufferToBuffer(this.monitorFinal, 0, this.readback, RB.monitor, NUM_CH * FINAL_BYTES);
       this.readbackQueued = true;
     }
   }
@@ -297,6 +328,9 @@ export class TelemetryEngine {
         now: decodeFinal(data, NUM_CH, RB.now),
         peak: { bin: peak.getUint32(0, true), amplitude: peak.getFloat32(4, true), hz: peak.getFloat32(8, true) },
         probe: this.probeSent ? { ...this.probeSent, ...decodeProbe(data, RB.probe) } : null,
+        monitor: this.monitorSent
+          ? { stats: decodeFinal(data, NUM_CH, RB.monitor), end: this.monitorSent.end, peak: this.monitorSent.live ? { amplitude: peak.getFloat32(4, true), hz: peak.getFloat32(8, true) } : null }
+          : null,
         view: this.viewSent,
       };
     } finally {

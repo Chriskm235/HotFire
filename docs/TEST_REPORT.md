@@ -1,8 +1,8 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-28T20:37:06.536Z
-- Result: **107 / 107 tests passed** (617 individual checks)
+- Date: 2026-12-28T22:14:34.781Z
+- Result: **115 / 115 tests passed** (683 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
 
@@ -1081,10 +1081,10 @@ _HotFire must work with any data source, and the Game Master must be replaceable
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| files found | true | 38 | — | PASS |
+| files found | true | 43 | — | PASS |
 | imports that cross between HotFire and the Game Master (shared may import only shared) | none | none | exact | PASS |
 
-> Read 38 files (24 HotFire, 10 Game Master, 4 shared) and 118 relative imports.
+> Read 43 files (29 HotFire, 10 Game Master, 4 shared) and 144 relative imports.
 
 ## 11 · Timeline: the whole run as block summaries, and scrubbing back through it
 
@@ -1439,3 +1439,175 @@ _The Game Master’s console, HotFire’s schematic and the shared valve list mu
 | parts listing a valve that does not exist | none | none | exact | PASS |
 | the DAQ and sequencer part shows the firing-control state | true | daq | — | PASS |
 | new stand drawing is hidden for sources without discretes (class stand-only) | true | PG-401 markup | — | PASS |
+
+## 14 · Failure detection: anomalies and their likely causes
+
+Subject: `src/hotfire/detect/detector.ts · expectations.ts · src/hotfire/run-log.ts`
+
+### ✅ The monitor window is the newest 100 ms at the live end, even while the timeline shows an older moment
+
+_The detector must watch the stand now, whatever the operator is reviewing. This checks the GPU’s monitor statistics against a float64 reduction of the last 2,000 samples._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| view end (the timeline playhead) | 2,500 | 2,500 | exact | PASS |
+| monitor end (the newest sample) | 6,000 | 6,000 | exact | PASS |
+| monitor samples | 2,000 | 2,000 | exact | PASS |
+| monitor mean Pc (psia) | 116.64175 | 116.64175 | ± 0.001 | PASS |
+| monitor σ Pc (psia) | 14.289453 | 14.289454 | ± 0.001 | PASS |
+| monitor min Pc | 93.755028 | 93.755028 | ± 1.0000e-4 | PASS |
+| monitor max Pc | 139.56664 | 139.56664 | ± 1.0000e-4 | PASS |
+| spectrum peak passed on while reviewing (it belongs to the view) | none | none | exact | PASS |
+
+### ✅ A healthy stand raises no anomaly: auto sequence, a steady burn and pulse mode
+
+_A detector that cries wolf gets ignored. Every rule must stay quiet through starts, stops, pulse trains and purges on a healthy stand._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| auto, 22 s: anomalies | none | none | exact | PASS |
+| auto: a steady firing is logged | true | 9 milestones | — | PASS |
+| auto: the pulse train is logged as one pulsed firing | true | 9 milestones | — | PASS |
+| burn, 8 s: anomalies | none | none | exact | PASS |
+| pulse, 8 s: anomalies | none | none | exact | PASS |
+
+> Milestones: 1.5 Main valve opened: firing · 2.1 Steady firing: Pc 125.0 psia, thrust 444.0 N, O/F 1.649 · 4.6 Main valve closed: firing lasted 3.10 s, peak Pc 131.0 psia · 6.5 Main valve pulsing · 6.5 Pulsed firing: 3.00 s at about 33 % valve duty, peak Pc 130.9 psia · 15.5 Main valve opened: firing · 16.2 Steady firing: Pc 125.0 psia, thrust 444.0 N, O/F 1.649 · 18.5 Main valve closed: firing lasted 3.00 s, peak Pc 130.8 psia · 20.5 Main valve pulsing
+
+### ✅ Sensor faults: each raises its anomaly and the true cause comes out likely
+
+_A broken sensor must not be mistaken for a broken engine. The detector checks each suspect channel against the channels that should agree with it._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| sensor-open: anomaly "pinned:8" raised | true | “TC-WALL pinned at full scale (1400.0 °C)” at T+ 0.60 s | — | PASS |
+| sensor-open: verdict on “Sensor open circuit” | likely | likely | exact | PASS |
+| sensor-stuck: anomaly "pc-low" raised | true | “No combustion: chamber pressure near zero with propellant flowing” at T+ 2.10 s | — | PASS |
+| sensor-stuck: verdict on “Frozen sensor” | likely | likely | exact | PASS |
+| sensor-drift: anomaly "tank-high:0" raised | true | “Ox run-tank pressure high” at T+ 2.20 s | — | PASS |
+| sensor-drift: verdict on “Sensor drift on PT-OX” | likely | likely | exact | PASS |
+| sensor-bias: anomaly "flow-high:0" raised | true | “Ox flow high” at T+ 2.10 s | — | PASS |
+| sensor-bias: verdict on “Calibration error on FM-OX” | likely | likely | exact | PASS |
+| sensor-noise: anomaly "noisy:7" raised | true | “LC-F unusually noisy” at T+ 1.00 s | — | PASS |
+| sensor-noise: verdict on “Ground loop / EMI pickup” | likely | likely | exact | PASS |
+| sensor-intermittent: anomaly "glitch:9" raised | true | “TC-THR spikes to full scale and back” at T+ 0.90 s | — | PASS |
+| sensor-intermittent: verdict on “Intermittent connector” | likely | likely | exact | PASS |
+
+> sensor-open → pinned:8: +sensor-open −sensor-stuck −sensor-intermittent · evidence: jumped from 20.0 °C straight to the rail and stays flat
+
+> sensor-stuck → pc-low: ?no-light ?leak ?gas-ingestion ?throat-erosion +sensor-stuck ?sensor-bias@PC ?sensor-drift@PC −sensor-bias · evidence: Pc σ = 0 while firing
+
+> sensor-drift → tank-high:0: −regulator +sensor-bias@PT-OX +sensor-drift@PT-OX · evidence: FM-OX stayed at nominal while firing
+
+> sensor-bias → flow-high:0: ?leak −regulator +sensor-bias@FM-OX +sensor-drift@FM-OX · evidence: Pc is nominal (125.0 psia), as if the flow had not changed
+
+> sensor-noise → noisy:7: ?loose-mount −chug +sensor-noise · evidence: only LC-F is noisy; PC are quiet
+
+> sensor-intermittent → glitch:9: +sensor-intermittent ?sensor-open · evidence: brief spikes to the end of the range between normal readings
+
+### ✅ Feed-system faults: leaks, clogs, cavitation, helium, regulator and valve
+
+_Each changes the flows and pressures in its own pattern; the detector tells them apart by which side moved and what the tank, Pc and cell pressure did._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| leak: anomaly "flow-shut:0" raised | true | “FM-OX reads 12.0 g/s with the main valve shut” at T+ 0.60 s | — | PASS |
+| leak: verdict on “Propellant leak” | likely | likely | exact | PASS |
+| clog: anomaly "flow-low:1" raised | true | “Fuel flow low” at T+ 2.10 s | — | PASS |
+| clog: verdict on “Clog / partial blockage” | likely | likely | exact | PASS |
+| cavitation: anomaly "flow-low:0" raised | true | “Ox flow low” at T+ 2.10 s | — | PASS |
+| cavitation: verdict on “Cavitation” | likely | likely | exact | PASS |
+| gas-ingestion: anomaly "pc-low" raised | true | “Chamber pressure low for the metered flow” at T+ 2.10 s | — | PASS |
+| gas-ingestion: verdict on “Helium ingestion” | likely | likely | exact | PASS |
+| regulator: anomaly "flow-high:0" raised | true | “Ox flow high” at T+ 2.10 s | — | PASS |
+| regulator: verdict on “Pressurant regulator failure” | likely | likely | exact | PASS |
+| valve: anomaly "burning-shut" raised | true | “Combustion continues after cutoff” at T+ 0.60 s | — | PASS |
+| valve: verdict on “Main valve malfunction” | likely | likely | exact | PASS |
+
+> leak → flow-shut:0: +leak −valve −sensor-bias@FM-OX −sensor-drift@FM-OX · evidence: PT-OX sagging (240.4 psia)
+
+> clog → flow-low:1: +clog −valve ?cavitation −regulator −sensor-bias@FM-FU −sensor-drift@FM-FU · evidence: only this side dropped, with its tank pressure normal
+
+> cavitation → flow-low:0: ?clog −valve +cavitation −regulator −sensor-bias@FM-OX −sensor-drift@FM-OX · evidence: crackle at 5933 Hz in the vibration spectrum
+
+> gas-ingestion → pc-low: −no-light −leak +gas-ingestion −throat-erosion −sensor-stuck −sensor-bias@PC −sensor-drift@PC −sensor-bias · evidence: Pc (σ 1.6 psia) and the flow wander as bubbles pass
+
+> regulator → flow-high:0: ?leak +regulator −sensor-bias@FM-OX −sensor-drift@FM-OX · evidence: PT-OX 300.1 psia vs 243 psia normal
+
+> valve → burning-shut: +valve −sensor-stuck −sensor-bias@PC −sensor-drift@PC · evidence: 46.1 g/s still flowing
+
+### ✅ Combustion faults: hard start, chug, acoustic instability, no light, throat erosion, film-cooling loss
+
+_Rough or missing combustion must be told apart from sensor noise: the detector uses the vibration spectrum and the agreement between Pc, thrust and the injector pressures._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| hard-start: anomaly "hard-start" raised | true | “Pressure spike at ignition” at T+ 1.60 s | — | PASS |
+| hard-start: verdict on “Hard start” | likely | likely | exact | PASS |
+| chug: anomaly "noisy:0" raised | true | “PC unusually noisy” at T+ 2.10 s | — | PASS |
+| chug: verdict on “Chugging (low-frequency instability)” | likely | likely | exact | PASS |
+| acoustic: anomaly "noisy:0" raised | true | “PC unusually noisy” at T+ 2.10 s | — | PASS |
+| acoustic: verdict on “Acoustic combustion instability” | likely | likely | exact | PASS |
+| no-light: anomaly "pc-low" raised | true | “No combustion: chamber pressure near zero with propellant flowing” at T+ 2.10 s | — | PASS |
+| no-light: verdict on “Ignition failure (no light)” | likely | likely | exact | PASS |
+| throat-erosion: anomaly "thrust-high" raised | true | “Thrust high for the chamber pressure” at T+ 3.60 s | — | PASS |
+| throat-erosion: verdict on “Throat erosion” | likely | likely | exact | PASS |
+| cooling-loss: anomaly "temp-high:8" raised | true | “TC-WALL high” at T+ 3.50 s | — | PASS |
+| cooling-loss: verdict on “Loss of film cooling” | likely | likely | exact | PASS |
+
+> hard-start → hard-start: +hard-start −sensor-intermittent · evidence: both injector manifold pressures spiked with Pc: the pressure spike was real
+
+> chug → noisy:0: +chug −acoustic −gas-ingestion −cavitation −sensor-noise · evidence: a 181 Hz tone in the vibration spectrum
+
+> acoustic → noisy:0: −chug +acoustic −gas-ingestion −cavitation −sensor-noise · evidence: a strong 6201 Hz peak with Pc rough
+
+> no-light → pc-low: +no-light +leak −gas-ingestion ?throat-erosion −sensor-stuck ?sensor-bias@PC ?sensor-drift@PC −sensor-bias · evidence: TC-WALL still 20.0 °C after 2.9 s of flow
+
+> throat-erosion → thrust-high: +throat-erosion −sensor-stuck ?sensor-bias@PC ?sensor-drift@PC −sensor-bias@LC-F −sensor-drift@LC-F · evidence: Pc is 89 % of what the metered flow gives, thrust is not
+
+> cooling-loss → temp-high:8: +cooling-loss −acoustic −sensor-open −sensor-bias@TC-WALL −sensor-drift@TC-WALL · evidence: Pc, flows and combustion are all normal: only the wall is too hot
+
+### ✅ Stand and facility faults: loose thrust mount, mysterious vibration, vacuum pump trip
+
+_Faults outside the engine show up in the load cell, the accelerometers and the cell pressure, not in the combustion numbers._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| loose-mount: anomaly "thrust-ringing" raised | true | “Thrust rings after a start or stop” at T+ 1.70 s | — | PASS |
+| loose-mount: verdict on “Loose thrust-stand mount” | likely | likely | exact | PASS |
+| vibration: anomaly "vib-tone" raised | true | “A strong tone on the accelerometers” at T+ 3.70 s | — | PASS |
+| vibration: verdict on “Mysterious vibration” | likely | likely | exact | PASS |
+| vacuum-pump: anomaly "cell-high" raised | true | “Vacuum cell pressure high” at T+ 2.20 s | — | PASS |
+| vacuum-pump: verdict on “Vacuum pump trip” | likely | likely | exact | PASS |
+
+> loose-mount → thrust-ringing: +loose-mount −hard-start −sensor-noise@LC-F ?valve · evidence: Pc is steady: the stand rings, not the engine
+
+> vibration → vib-tone: +vibration −cavitation · evidence: a steady 781 Hz tone with Pc steady: it is not combustion
+
+> vacuum-pump → cell-high: +vacuum-pump −leak −no-light −sensor-bias@P-CELL −sensor-drift@P-CELL · evidence: every other cause has been ruled out
+
+### ✅ Causes are weighed as the stand changes state: a clog that starts as a burn ends is diagnosed at the next steady firing
+
+_An anomaly seen at the end of a burn cannot be explained yet: the detector keeps it open through the shutdown and the pulse train, then eliminates causes when the next steady firing gives evidence._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| anomaly "Fuel flow low" raised during the first burn | true | T+ 4.30 s | — | PASS |
+| clog: verdict | likely | likely | exact | PASS |
+| clog: decided during the second burn (after 15.5 s), not during the shutdown | true | T+ 16.70 s | — | PASS |
+| main valve malfunction: verdict | ruled-out | ruled-out | exact | PASS |
+| regulator: verdict | ruled-out | ruled-out | exact | PASS |
+| anomaly still open (the clog persists) | none | none | exact | PASS |
+
+> Log for this anomaly: 4.30 Fuel flow low · 16.70 Likely cause of “Fuel flow low”: Clog / partial blockage · 16.70 Ruled out for “Fuel flow low”: Main valve malfunction · 16.70 Ruled out for “Fuel flow low”: Pressurant regulator failure · 16.70 Ruled out for “Fuel flow low”: Calibration error on FM-FU · 16.70 Ruled out for “Fuel flow low”: Sensor drift on FM-FU
+
+### ✅ The run log keeps entries in time order and words the stand’s state changes
+
+_The Log tab’s Go to button moves the timeline to an entry’s sample, so each entry must carry the right sample and sit in order even when it arrives late._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| order by sample | 100,200,300,300 | 100,200,300,300 | exact | PASS |
+| same sample: order of arrival | c,d | c,d | exact | PASS |
+| over the limit (4): the oldest goes | b,c,d,e | b,c,d,e | exact | PASS |
+| first report: only what is on | Firing control: SAFE | HV-101 Helium isolation: OPEN | Firing control: SAFE | HV-101 Helium isolation: OPEN | exact | PASS |
+| a change: only what changed | Firing control: ARMED | VV-202 Ox tank vent: OPEN | Firing control: ARMED | VV-202 Ox tank vent: OPEN | exact | PASS |

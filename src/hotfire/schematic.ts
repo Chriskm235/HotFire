@@ -13,6 +13,8 @@ import type { ChartSpec } from './gpu/charts';
 import { NOMINAL } from '../shared/operating-point';
 import { FAILURE_MODES } from './failure-modes';
 import { nf, hexToRgb } from './format';
+import type { Anomaly } from './detect/detector';
+import { causeSummary, sevIcon, shownSeverity, worstOf } from './anomaly-view';
 import {
   COMPONENT_BY_ID, NOMINAL_SPEED, RESOURCES, RESOURCE_BY_ID, SCHEMATIC_VIEWBOX, SENSOR_MARKS,
   HEAT_GLOWS, flowFraction, heatGlow, outputsOf, schematicSvg, type ComponentId, type Resource,
@@ -44,6 +46,17 @@ export interface SchematicOptions {
   colorOf: (ch: number) => string;
   /** Called when inspector canvases appear or disappear, so the host can size them. */
   onLayout: () => void;
+  /** An anomaly marker (or an inspector row) was chosen: open the anomaly inspector on these. */
+  onAnomalies: (ids: number[]) => void;
+}
+
+/** Where an anomaly's marker goes: on the bubble of its first channel that has one. */
+function markOf(a: Anomaly): (typeof SENSOR_MARKS)[number] | null {
+  for (const ch of a.channels) {
+    const m = SENSOR_MARKS.find((k) => k.ch === ch || k.also === ch);
+    if (m) return m;
+  }
+  return null;
 }
 
 /** Which part a channel's redline belongs to: the part its bubble is drawn on, or for GPU-derived values, where they come from. */
@@ -72,6 +85,10 @@ export class Schematic {
   private valveRows: Array<{ tag: string; cell: HTMLElement }> = [];
   private standCell: HTMLElement | null = null;
   private stand: StandView = { reported: false, state: null, forSeconds: null };
+  /** Anomalies active at the readout's last sample, and what was last drawn for them. */
+  private anomalies: Anomaly[] = [];
+  private anomKey = '';
+  private readonly anomLayer: SVGGElement;
 
   constructor(
     host: HTMLElement,
@@ -88,12 +105,17 @@ export class Schematic {
     this.svg = host.querySelector('svg')!;
     this.svg.classList.add('no-stand');
     this.svg.querySelectorAll<SVGPathElement>('path.flow').forEach((el) => this.flows.push({ el, key: el.dataset.rate! }));
+    this.anomLayer = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    this.anomLayer.classList.add('anom-layer');
+    this.svg.append(this.anomLayer);
 
     legend.innerHTML = RESOURCES.map(
       (r) => `<span class="lg-item"><svg width="34" height="12" aria-hidden="true"><path class="pipe r-${r.id}" d="M2,6 H32"/><path class="flow r-${r.id} still" d="M2,6 H32"/></svg>${r.name}</span>`,
     ).join('') + '<span class="lg-item"><svg width="16" height="16" aria-hidden="true"><circle class="lg-bubble" cx="8" cy="8" r="6.5"/></svg>Sensor (live value beside it)</span>';
 
     const pick = (target: EventTarget | null) => {
+      const mark = (target as Element | null)?.closest<SVGElement>('[data-anoms]');
+      if (mark) return opts.onAnomalies(mark.dataset.anoms!.split(',').map(Number));
       const el = (target as Element | null)?.closest<SVGElement>('[data-comp]');
       if (!el) return;
       this.select(el.dataset.comp as ComponentId, el.dataset.ch === undefined ? undefined : Number(el.dataset.ch));
@@ -108,6 +130,8 @@ export class Schematic {
     panel.addEventListener('click', (e) => {
       const t = e.target as HTMLElement;
       if (t.closest('.insp-close')) this.select(null);
+      const an = t.closest<HTMLElement>('[data-anoms]');
+      if (an) opts.onAnomalies(an.dataset.anoms!.split(',').map(Number));
       const go = t.closest<HTMLElement>('[data-goto]');
       if (go) this.select(go.dataset.goto as ComponentId);
     });
@@ -197,6 +221,10 @@ export class Schematic {
         <button type="button" class="insp-close" aria-label="Close inspector" title="Close (Esc)">✕</button>
       </header>
       <p class="what">${c.what}</p>
+      <section class="insp-anoms" data-anom-section hidden>
+        <h3>Anomalies <span class="muted">· from the failure detector</span></h3>
+        <ul class="anom-list"></ul>
+      </section>
       <section>
         <h3>Sensor readings <span class="muted" data-window></span></h3>
         ${c.sensorNote ? `<p class="note">${c.sensorNote}</p>` : ''}
@@ -236,7 +264,45 @@ export class Schematic {
       });
     }
     this.panel.scrollTop = 0;
+    this.anomKey = '';
+    this.drawAnomalies();
     this.opts.onLayout();
+  }
+
+  /** The failure detector's anomalies active at the readout's last sample (now, or the playhead). */
+  setAnomalies(list: Anomaly[]): void {
+    this.anomalies = list;
+    this.drawAnomalies();
+  }
+
+  /** Markers on the sensor bubbles, and the selected part's anomalies in its inspector. */
+  private drawAnomalies(): void {
+    const key = this.anomalies.map((a) => `${a.id}:${shownSeverity(a)}:${causeSummary(a)}`).join('|') + '#' + this.selected;
+    if (key === this.anomKey) return;
+    this.anomKey = key;
+    const byMark = new Map<number, Anomaly[]>();
+    for (const a of this.anomalies) {
+      const m = markOf(a);
+      if (m) byMark.set(m.ch, [...(byMark.get(m.ch) ?? []), a]);
+    }
+    this.anomLayer.innerHTML = [...byMark]
+      .map(([ch, list]) => {
+        const m = SENSOR_MARKS.find((k) => k.ch === ch)!;
+        const sev = worstOf(list.map((a) => ({ ...a, severity: shownSeverity(a) })))!;
+        const shape = sev === 'error' ? '<circle r="9"/>' : '<path d="M0,-10 L10,8 H-10 Z"/>';
+        const count = list.length > 1 ? `<text class="anom-n" x="11" y="-7">${list.length}</text>` : '';
+        const title = list.map((a) => `${a.title}. ${causeSummary(a)}`).join('\n');
+        return `<g class="anom-mark ${sev}" data-anoms="${list.map((a) => a.id).join(',')}" transform="translate(${m.x + 14},${m.y - 15})" tabindex="0" role="button" aria-label="${list.length} anomal${list.length === 1 ? 'y' : 'ies'} on ${CHANNELS[ch].tag}: inspect"><title>${title.replace(/[<&]/g, '')}</title>${shape}<text class="anom-bang" y="${sev === 'error' ? 4 : 5}" text-anchor="middle">!</text>${count}</g>`;
+      })
+      .join('');
+    const section = this.panel.querySelector<HTMLElement>('[data-anom-section]');
+    if (!section || !this.selected) return;
+    const comp = COMPONENT_BY_ID[this.selected];
+    const mine = this.anomalies.filter((a) => a.comp === this.selected || a.channels.some((ch) => comp.sensors.includes(ch)));
+    section.hidden = mine.length === 0;
+    section.querySelector('ul')!.innerHTML = mine
+      .map((a) => `<li><button type="button" class="anom-row" data-anoms="${a.id}">${sevIcon(shownSeverity(a))}<span><b>${a.title}</b><span class="muted">${causeSummary(a)}</span></span><span class="go">Inspect →</span></button></li>`)
+      .join('');
   }
 
   /** New GPU readout (≈10 Hz): live values on the drawing, flow speeds, inspector numbers, the stand's discretes. */

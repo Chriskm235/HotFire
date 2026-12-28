@@ -17,6 +17,11 @@ import { StandLog } from './stand-log';
 import { renderStandBadge } from './stand-badge';
 import { COMPONENT_BY_ID, type ComponentId } from './schematic-model';
 import { nf, hexToRgb } from './format';
+import { FailureDetector, type Anomaly } from './detect/detector';
+import { RunLog, detectorEntry, standChanges } from './run-log';
+import { LogView } from './log-view';
+import { AnomalyInspector, causeSummary, sevIcon, shownSeverity, worstOf } from './anomaly-view';
+import type { StandSnapshot } from '../shared/stand';
 
 const DEFAULT_RATE = 20_000; // per channel, until a source says otherwise
 const CAPACITY = 1 << 19; // ring: 524,288 samples per channel ≈ 26 s at 20 kHz
@@ -76,6 +81,9 @@ async function start() {
     crosshair: HTMLElement;
     t0: HTMLElement;
     tEnd: HTMLElement;
+    /** Warning / error symbol for the failure detector's anomalies on this channel. */
+    anom: HTMLButtonElement;
+    anomKey: string;
   }
   const cards: Card[] = [];
   const chartsEl = $('charts');
@@ -90,7 +98,7 @@ async function start() {
       const root = document.createElement('article');
       root.className = 'chart';
       root.innerHTML = `
-        <div class="chart-head"><span class="chart-tag">${c.tag}</span><span class="chart-name">${c.name}</span><span class="chart-now">—</span></div>
+        <div class="chart-head"><span class="chart-tag">${c.tag}</span><span class="chart-name">${c.name}</span><button type="button" class="anom-btn" hidden></button><span class="chart-now">—</span></div>
         <div class="chart-body">
           <canvas aria-label="${c.name} strip chart"></canvas>
           <div class="axis-y"><span>—</span><span>—</span></div>
@@ -113,7 +121,10 @@ async function start() {
         crosshair: root.querySelector('.crosshair')!,
         t0: root.querySelector('.t0')!,
         tEnd: root.querySelector('.t-end')!,
+        anom: root.querySelector('.anom-btn')!,
+        anomKey: '',
       };
+      card.anom.addEventListener('click', () => inspector.open(card.anom.dataset.anoms!.split(',').map(Number)));
       cards.push(card);
       attachHover(card);
     });
@@ -127,7 +138,40 @@ async function start() {
       renderer.prune(); // free the GPU contexts of the inspector charts it just replaced
       resize();
     },
+    onAnomalies: (ids) => inspector.open(ids),
   });
+
+  // ── failure detection and the run log ──────────────────────────────────────
+  const detector = new FailureDetector();
+  const runLog = new RunLog();
+  /** Last monitor window the detector has seen, the stand state last logged, and whether the stream's end is logged. */
+  let lastMonitorEnd = -1;
+  let prevStand: StandSnapshot | null = null;
+  let endLogged = false;
+  const gotoSample = (sample: number) => seek(sample);
+  const inspector = new AnomalyInspector($<HTMLDialogElement>('anom-dialog'), {
+    sampleRate: () => engine.sampleRate,
+    clock,
+    goto: gotoSample,
+    showPart: (id) => {
+      showView('schematic');
+      schem.select(id);
+    },
+    find: (id) => detector.anomalies.find((a) => a.id === id),
+  });
+  const logView = new LogView($('log-body'), $('log-filter'), $('log-summary'), runLog, {
+    sampleRate: () => engine.sampleRate,
+    clock,
+    goto: gotoSample,
+    inspect: (id) => inspector.open([id]),
+  });
+  /** Anomaly rows (Telemetry's detector panel, the Log tab's list) open the inspector. */
+  for (const id of ['det-list', 'anom-list']) {
+    $(id).addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-anoms]');
+      if (b) inspector.open(b.dataset.anoms!.split(',').map(Number));
+    });
+  }
 
   // Keep canvas backing stores at device-pixel resolution.
   const resize = () => {
@@ -148,8 +192,8 @@ async function start() {
   resize();
 
   // ── view tabs ─────────────────────────────────────────────────────────────
-  type View = 'telemetry' | 'schematic';
-  const tabs: Record<View, HTMLElement> = { telemetry: $('tab-telemetry'), schematic: $('tab-schematic') };
+  type View = 'telemetry' | 'schematic' | 'log';
+  const tabs: Record<View, HTMLElement> = { telemetry: $('tab-telemetry'), schematic: $('tab-schematic'), log: $('tab-log') };
   let view: View = 'telemetry';
   const showView = (v: View, focus = false) => {
     view = v;
@@ -163,7 +207,8 @@ async function start() {
     $('kpis').hidden = v !== 'telemetry';
     if (focus) tabs[v].focus();
     schem.visible = v === 'schematic';
-    history.replaceState(null, '', v === 'schematic' ? '#schematic' : location.pathname + location.search);
+    history.replaceState(null, '', v === 'telemetry' ? location.pathname + location.search : `#${v}`);
+    if (v === 'log') logView.render();
     resize();
   };
   for (const k of Object.keys(tabs) as View[]) {
@@ -181,7 +226,7 @@ async function start() {
     const part = location.hash.split('/')[1];
     showView('schematic');
     if (part && part in COMPONENT_BY_ID) schem.select(part as ComponentId);
-  }
+  } else if (location.hash === '#log') showView('log');
 
   // ── controls ──────────────────────────────────────────────────────────────
   /** The timeframe's length. A preset button sets it; dragging a timeframe handle on the timeline makes it custom. */
@@ -438,6 +483,12 @@ async function start() {
   hub.on((e) => {
     if (e.type === 'active') {
       standLog.clear();
+      detector.reset();
+      runLog.clear();
+      lastMonitorEnd = -1;
+      prevStand = null;
+      endLogged = false;
+      if (e.stream) runLog.add(0, 'state', `Stream started: ${e.stream.meta.source}`, `${e.stream.meta.sampleRate.toLocaleString('en-US')} Hz per channel · ${e.stream.transport}`);
       engine.setSampleRate(e.stream?.meta.sampleRate ?? DEFAULT_RATE);
       ingestedAt.length = 0;
       setFollow(true);
@@ -620,7 +671,11 @@ async function start() {
         const got = hub.queue.take(n, staging);
         if (got.count === 0) break;
         // the stand's state changes travel with the samples, so each lands on the sample it applies from
-        for (const m of got.marks) standLog.record(engine.totalSamples + m.offset, m.state);
+        for (const m of got.marks) {
+          standLog.record(engine.totalSamples + m.offset, m.state);
+          for (const text of standChanges(prevStand, m.state)) runLog.add(engine.totalSamples + m.offset, 'state', text);
+          prevStand = m.state;
+        }
         engine.ingest(enc, staging.subarray(0, NUM_RAW * got.count), got.count, got.units);
         ingestedAt.push([now, got.count]);
         n -= got.count;
@@ -638,6 +693,16 @@ async function start() {
     if (hub.active) schem.tick(dt);
     ctx.submit(enc);
     engine.afterSubmit().catch((e) => console.error(e));
+
+    // The failure detector reads the GPU's newest 100 ms at the live end, once per new window, on every tab.
+    const mon = engine.latest?.monitor;
+    if (hub.active && mon && mon.end > lastMonitorEnd) {
+      lastMonitorEnd = mon.end;
+      for (const ev of detector.update({ end: mon.end, sampleRate: engine.sampleRate, stats: mon.stats, peak: mon.peak, absent })) {
+        const d = detectorEntry(ev);
+        runLog.add(ev.at, d.kind, d.text, d.detail, d.anomaly);
+      }
+    }
 
     if (now - lastDom > 100) {
       lastDom = now;
@@ -688,6 +753,10 @@ async function start() {
       const quiet = (performance.now() - s.lastDataAt) / 1000;
       $('phase-time').textContent =
         health === 'ended' ? `ended · ${s.ended}` : health === 'stalled' ? `no data for ${quiet.toFixed(0)} s` : (s.status?.detail ?? '');
+      if (health === 'ended' && !endLogged) {
+        endLogged = true;
+        runLog.add(engine.totalSamples, 'state', `Stream ended: ${s.ended}`);
+      }
     }
     // measured ingest rate over the last second
     const now = performance.now();
@@ -788,6 +857,64 @@ async function start() {
     const stand = { reported: standLog.reported, state: standLog.stateAt(at), forSeconds: since === null ? null : (r.view.end - since) / engine.sampleRate };
     renderStandBadge(standBadge, stand, v.live);
     schem.update(r, stand);
+    showAnomalies(detector.activeAt(at), v.live, endT);
+  }
+
+  /** The detector's anomalies at the readout's last sample (now, or the playhead) on every view. */
+  let detKey: string | null = null;
+  let listKey: string | null = null;
+  function showAnomalies(active: Anomaly[], live: boolean, endT: number) {
+    schem.setAnomalies(active);
+    for (const card of cards) {
+      const mine = active.filter((a) => a.channels.includes(card.spec.channel));
+      const key = mine.map((a) => `${a.id}:${shownSeverity(a)}`).join(',');
+      if (key === card.anomKey) continue;
+      card.anomKey = key;
+      card.anom.hidden = mine.length === 0;
+      card.root.classList.toggle('anomalous', mine.length > 0);
+      if (!mine.length) continue;
+      const sev = worstOf(mine.map((a) => ({ ...a, severity: shownSeverity(a) })))!;
+      card.anom.className = `anom-btn ${sev}`;
+      card.anom.dataset.anoms = mine.map((a) => a.id).join(',');
+      card.anom.innerHTML = `${sevIcon(sev)}${mine.length > 1 ? `<span>${mine.length}</span>` : ''}`;
+      card.anom.title = `${mine.map((a) => `${a.title}. ${causeSummary(a)}`).join('\n')}\nClick to inspect`;
+      card.anom.setAttribute('aria-label', `${mine.length} anomal${mine.length === 1 ? 'y' : 'ies'} on ${CHANNELS[card.spec.channel].tag}: inspect`);
+    }
+    // Telemetry's detector panel
+    $('det-when').textContent = live ? '· now' : `· at T+ ${clock(endT)}`;
+    const row = (a: Anomaly) =>
+      `<li><button type="button" class="anom-row" data-anoms="${a.id}">${sevIcon(shownSeverity(a))}<span><b>${a.title}</b><span class="muted">${causeSummary(a)}</span></span><span class="go">Inspect →</span></button></li>`;
+    const dk = `${live}|${detector.anomalies.length}|` + active.map((a) => `${a.id}:${shownSeverity(a)}:${causeSummary(a)}`).join('|');
+    if (dk !== detKey) {
+      detKey = dk;
+      $('det-list').innerHTML = active.length
+        ? active.map(row).join('')
+        : `<li class="ok"><span class="icon" aria-hidden="true">✓</span>No anomalies ${live ? 'now' : 'at the playhead'}${detector.anomalies.length ? ` · ${detector.anomalies.length} this run, in the Log tab` : ''}</li>`;
+    }
+    // the Log tab's badge counts what is open now, whatever the playhead shows
+    const open = detector.open;
+    const badge = $('log-badge');
+    badge.hidden = open.length === 0;
+    badge.className = `tab-badge ${worstOf(open) ?? ''}`;
+    badge.textContent = String(open.length);
+    badge.title = `${open.length} anomal${open.length === 1 ? 'y' : 'ies'} open now`;
+    if (view === 'log') {
+      logView.render();
+      const all = detector.anomalies;
+      const lk = all.map((a) => `${a.id}:${shownSeverity(a)}:${a.end}:${causeSummary(a)}`).join('|');
+      if (lk !== listKey) {
+        listKey = lk;
+        $('anoms-count').textContent = all.length ? `· ${all.length} · ${open.length} open` : '';
+        $('anom-list').innerHTML = all.length
+          ? all
+              .slice()
+              .reverse()
+              .map((a) => `<li class="${a.end === null ? '' : 'cleared'}"><button type="button" class="anom-row" data-anoms="${a.id}">${sevIcon(shownSeverity(a))}<span><b>${a.title}</b><span class="muted">T+ ${clock(a.start / engine.sampleRate)}${a.end === null ? ' · open' : ` → ${clock(a.end / engine.sampleRate)}`} · ${causeSummary(a)}</span></span><span class="go">Inspect →</span></button></li>`)
+              .join('')
+          : '<li class="ok"><span class="icon" aria-hidden="true">✓</span>None so far</li>';
+      }
+    }
+    inspector.refresh();
   }
 
   /** No source: blank every readout rather than show zeros that look like measurements. */
@@ -804,6 +931,7 @@ async function start() {
     for (const row of rows) for (let i = 1; i <= 5; i++) row.children[i].textContent = '';
     $('spec-peak').textContent = '';
     renderStandBadge(standBadge, null, true);
+    showAnomalies([], true, 0);
   }
   hub.on((e) => {
     if (e.type === 'active') cleared = false;

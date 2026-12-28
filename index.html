@@ -42,6 +42,7 @@
           <div class="tabs" role="tablist" aria-label="Views">
             <button type="button" role="tab" id="tab-telemetry" aria-controls="view-telemetry" aria-selected="true">Telemetry</button>
             <button type="button" role="tab" id="tab-schematic" aria-controls="view-schematic" aria-selected="false" tabindex="-1">Engine schematic</button>
+            <button type="button" role="tab" id="tab-log" aria-controls="view-log" aria-selected="false" tabindex="-1">Log <span class="tab-badge" id="log-badge" hidden></span></button>
           </div>
           <span class="tl-state" id="tl-state">● Live</span>
           <button type="button" id="tl-play" aria-pressed="false" title="Play from the playhead at real time (Space)">▶ Play</button>
@@ -126,6 +127,11 @@
         <section class="charts" id="charts" aria-label="Strip charts"></section>
 
         <aside class="side">
+          <section class="panel" aria-labelledby="det-h">
+            <h2 id="det-h">Failure detector <span class="muted" id="det-when"></span></h2>
+            <ul class="anom-list" id="det-list"></ul>
+          </section>
+
           <section class="panel" aria-labelledby="redline-h">
             <h2 id="redline-h">Redline monitor <span class="muted" id="redline-window"></span></h2>
             <ul class="redlines" id="redlines"><li class="ok"><span class="icon" aria-hidden="true">✓</span>No exceedances in window</li></ul>
@@ -164,7 +170,7 @@
               <li>summarise every 256 samples into a block kept for the whole run, so the timeline can go back to any moment.</li>
             </ol>
             <p>For a drill, open the <b>Game Master</b>: it simulates the stand, streams the data here, and lets an instructor inject leaks, clogs, sensor failures and instabilities for you to diagnose.</p>
-            <p>Charts draw straight from GPU buffers. About 2.4 KB of finished numbers comes back each frame, and JavaScript only formats them as text. <a href="./tests.html">Every kernel is unit-tested →</a></p>
+            <p>Charts draw straight from GPU buffers. About 3.6 KB of finished numbers comes back each frame, and JavaScript only formats them as text and checks them for anomalies. <a href="./tests.html">Every kernel is unit-tested →</a></p>
           </section>
         </aside>
       </div>
@@ -181,8 +187,43 @@
         </section>
         <aside class="panel inspector" id="inspector" aria-label="Component inspector" hidden></aside>
       </div>
+
+      <div class="log-view" id="view-log" role="tabpanel" aria-labelledby="tab-log" hidden>
+        <section class="panel log-panel">
+          <div class="log-top">
+            <h2>Run log <span class="muted" id="log-summary"></span></h2>
+            <div class="seg" role="group" aria-label="Show" id="log-filter">
+              <button type="button" data-filter="all" aria-pressed="true">All</button>
+              <button type="button" data-filter="events">State and milestones</button>
+              <button type="button" data-filter="alerts">Warnings and errors</button>
+              <button type="button" data-filter="diagnosis">Diagnosis</button>
+            </div>
+          </div>
+          <div class="log-scroll">
+            <table class="log-table">
+              <thead><tr><th scope="col">Time</th><th scope="col">Type</th><th scope="col">Event</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+              <tbody id="log-body"></tbody>
+            </table>
+          </div>
+          <p class="muted small">Newest first. <b>Go to</b> moves the timeline to the moment an entry happened, so every chart, the schematic and the detector's markers show the stand as it was then. State changes come from the source's reported discretes; milestones, anomalies and diagnoses from HotFire's failure detector.</p>
+        </section>
+        <aside class="panel anom-panel" aria-labelledby="anoms-h">
+          <h2 id="anoms-h">Anomalies this run <span class="muted" id="anoms-count"></span></h2>
+          <ul class="anom-list" id="anom-list"></ul>
+          <details class="det-about">
+            <summary>How the failure detector works</summary>
+            <p>Every frame the GPU reduces the newest 100 ms of every channel, whatever the timeline shows. The detector compares those numbers with what a healthy stand does, and with each other:</p>
+            <ul class="bullets">
+              <li><b>Sensors reading what they should not:</b> pinned to the end of their range, frozen, spiking to a rail, or noisier than their usual σ.</li>
+              <li><b>Values outside a safe margin:</b> Pc too low for the metered flow, thrust that does not match Pc, flows off nominal, tank pressures off their regulator setting, flow or combustion with the valve shut, an overheating wall, a rising cell pressure, a pressure spike at ignition, an unknown vibration tone.</li>
+            </ul>
+            <p>Each anomaly lists the failures from HotFire's own catalogue that could cause it. Each failure has a test that rules it out, or marks it likely, from the other channels. The tests run on every update while the anomaly lasts, so as the stand changes state (a firing starts, the valve shuts), causes are eliminated.</p>
+          </details>
+        </aside>
+      </div>
     </main>
 
+    <dialog class="anom-dialog" id="anom-dialog" aria-label="Anomaly inspector"></dialog>
     <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
     <script type="module" src="./src/hotfire/main.ts"></script>
   </body>
