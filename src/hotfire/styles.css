@@ -298,7 +298,8 @@ svg.schem { width: 100%; height: auto; display: block; user-select: none; }
 .go-live:hover { background: #12c22e; border-color: #12c22e; }
 
 /* ── timeline: one row with the view tabs; the track is a thin notched bar ── */
-.timeline { padding: 0 20px 4px; }
+.timeline { padding: 0 20px 3px; }
+.tl-bar { margin-bottom: 4px; }
 .tl-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .tl-bar .tabs { margin-right: 4px; }
 .tl-bar .tabs [role='tab'] { padding: 6px 12px; }
@@ -308,7 +309,7 @@ body.reviewing .tl-state { color: var(--warning); }
 .tl-time { font: 600 12px var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tl-res { color: var(--text-secondary); font-size: 11px; white-space: nowrap; }
 .tl-res.coarse { color: var(--warning); }
-.tl-scrub { flex: 1 1 320px; min-width: 240px; padding-top: 2px; }
+.tl-scrub { padding: 2px 0 0; } /* its own full-width row, so its width never depends on the text beside it */
 .tl-track {
   position: relative; height: 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 3px;
   cursor: ew-resize; touch-action: none;
