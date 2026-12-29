@@ -4,19 +4,12 @@
  * functions. Each monitor window is one call into Lua that runs them all and returns flat results,
  * since a call across the JS/Lua boundary costs far more than the Lua it runs.
  */
-import { LuaFactory, type LuaEngine } from 'wasmoon';
+import type { LuaEngine } from 'wasmoon';
+import { newLuaEngine } from '../../shared/lua-engine';
 import type { ChannelSet } from '../../shared/spec/channel-set';
 import { expandRules, type ExpandedRule } from '../../shared/spec/failures';
 import type { FailuresDef } from '../../shared/spec/types';
-import WASM_URL from 'wasmoon/dist/glue.wasm?url';
 import PRELUDE from './prelude.lua?raw';
-
-let factory: LuaFactory | null = null;
-async function newEngine(): Promise<LuaEngine> {
-  // the browser fetches the Lua WebAssembly from where Vite put it; Node (Vitest) reads it from the package
-  factory ??= new LuaFactory(typeof document === 'undefined' ? undefined : WASM_URL);
-  return factory.createEngine({ openStandardLibs: true, injectObjects: false, enableProxy: true, traceAllocations: false });
-}
 
 /** Stand state for one window, as the host tracks it from the firing command. */
 export interface HostState {
@@ -60,7 +53,7 @@ export class LuaHost {
    * the rule (or "failures.library"), and no host: a detector with half its rules would mislead.
    */
   static async create(set: ChannelSet, def: FailuresDef): Promise<{ host: LuaHost | null; errors: string[] }> {
-    const lua = await newEngine();
+    const lua = await newLuaEngine();
     const errors: string[] = [];
     try {
       lua.doStringSync(PRELUDE);

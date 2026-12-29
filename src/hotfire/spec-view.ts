@@ -5,7 +5,7 @@
  * (shared/spec/validate.ts), and the draft can be applied (kept in this browser, then the page
  * reloads on it) or exported as a `*.hotfire.json` bundle only when it passes them.
  */
-import { EXAMPLES, clearSavedSpec, saveSpec, type ActiveSpec } from './active-spec';
+import { EXAMPLES, clearSavedSpec, saveSpec, type ActiveSpec } from '../shared/spec/active-spec';
 import type { EngineSpec } from '../shared/spec/types';
 import { bundleFileName, serializeBundle, validateSpec } from '../shared/spec/validate';
 import { checkFailures } from './detect/lua-host';
@@ -455,7 +455,7 @@ export class SpecView {
     const ok = errors.length === 0;
     el.className = `spec-status ${ok ? 'ok' : 'bad'}`;
     el.innerHTML = ok
-      ? `✓ Passes every check · ${d.sensors.length} sensors, ${d.derived.length} derived, ${d.constants.length} constants${d.failures ? `, ${d.failures.rules.length} failure rules` : ''}. ${this.edited ? 'Apply it to run it, or export it.' : 'This is the spec running now.'}`
+      ? `✓ Passes every check · ${d.sensors.length} sensors, ${d.derived.length} derived, ${d.constants.length} constants${d.failures ? `, ${d.failures.rules.length} failure rules` : ''}${d.simulation ? `, a Game Master simulation with ${d.failures?.modes.filter((m) => m.symptoms).length ?? 0} failures it can inject` : ''}. ${this.edited ? 'Apply it to run it, or export it.' : 'This is the spec running now.'}`
       : `<b>⚠ ${errors.length} problem${errors.length === 1 ? '' : 's'}</b> (fix them to apply or export)<ul>${errors
           .slice(0, 12)
           .map((x) => `<li>${esc(x)}</li>`)

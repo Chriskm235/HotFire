@@ -3,7 +3,7 @@
  * (see ingest/) and shows it; it never generates data itself. The Game Master
  * (src/gamemaster/) is one such source.
  */
-import { loadActiveSpec } from './active-spec';
+import { loadActiveSpec } from '../shared/spec/active-spec';
 import { SpecView } from './spec-view';
 import { GpuContext } from './gpu/context';
 import { TelemetryEngine, type Readout } from './gpu/engine';

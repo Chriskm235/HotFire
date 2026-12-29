@@ -170,6 +170,7 @@ export function initConsole(send: (c: ConsoleCommand) => void, setMode: (mode: '
 
   function render(state: SimState) {
     const s = state.console;
+    if (!s) return; // a spec simulation has no operator console
     if (!snap) build(s);
     snap = s;
     const ctl = s.inControl;

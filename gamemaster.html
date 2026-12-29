@@ -43,6 +43,8 @@
       The simulator is running, but no HotFire viewer is listening. <button type="button" id="gm-banner-open">Open HotFire</button> in its own window (a hidden tab pauses its display), then inject faults here and watch them there.
     </div>
 
+    <div class="gm-banner gm-note" id="gm-spec-note" role="status" hidden></div>
+
     <nav class="gm-tabs" role="tablist" aria-label="Game Master views">
       <button type="button" role="tab" id="tab-faults" aria-controls="gm-tab-faults" aria-selected="true">Failure injection</button>
       <button type="button" role="tab" id="tab-console" aria-controls="gm-tab-console" aria-selected="false" tabindex="-1">Operator console</button>
@@ -73,8 +75,8 @@
         </section>
         <section class="panel about">
           <h2>How it works</h2>
-          <p>The Game Master is a <b>data source</b> for HotFire, separate from it. A worker thread runs the stand simulator in real time: 16 channels of 16-bit ADC counts at 20 kHz. It streams them to every HotFire viewer in this browser over a <code>BroadcastChannel</code>, using HotFire's public ingest protocol, the same one a real DAQ gateway would use.</p>
-          <p>Every fault here changes either the simulator's physics (flows, pressures, valve, combustion, structure, vacuum cell) or what one sensor reports. HotFire's GPU pipeline does not know faults exist: it sees only the data.</p>
+          <p id="gm-about-sim">The Game Master is a <b>data source</b> for HotFire, separate from it. A worker thread runs the stand simulator in real time: 16 channels of 16-bit ADC counts at 20 kHz. It streams them to every HotFire viewer in this browser over a <code>BroadcastChannel</code>, using HotFire's public ingest protocol, the same one a real DAQ gateway would use.</p>
+          <p id="gm-about-faults">Every fault here changes either the simulator's physics (flows, pressures, valve, combustion, structure, vacuum cell) or what one sensor reports. HotFire's GPU pipeline does not know faults exist: it sees only the data.</p>
           <p>HotFire does not say which faults are active. Use it as a training drill: inject something, then ask the operator what went wrong.</p>
         </section>
       </aside>

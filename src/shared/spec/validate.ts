@@ -7,6 +7,7 @@
 import { ExprError, parse, references, typeOf } from './expr';
 import { validateSchematic } from './schematic';
 import { validateFailures } from './failures';
+import { validateSimulation, validateSymptoms } from './simulation';
 import { ID_PATTERN, SPEC_FORMAT, SPEC_VERSION, type EngineSpec } from './types';
 
 /** Most channels (sensors + derived) a spec may have: the GPU ring and history buffers grow with every channel. */
@@ -178,7 +179,9 @@ export function validateSpec(input: unknown): SpecCheck {
       const fl = (p as { faults?: unknown }).faults;
       if (Array.isArray(fl)) for (const k of fl) if (!modes.has(k)) err(`schematic.parts[${i}] (${String(p.id)})`, `faults: "${String(k)}" is not a failure mode of the failure library`);
     });
+    if (isObj(s.failures) && Array.isArray(s.failures.modes)) validateSymptoms(s.failures.modes, sensors, err);
   }
+  if (s.simulation !== undefined) validateSimulation(s.simulation, sensors, err);
 
   return errors.length ? { spec: null, errors } : { spec: { constants: [], derived: [], ...(s as object) } as unknown as EngineSpec, errors };
 }

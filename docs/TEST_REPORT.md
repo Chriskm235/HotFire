@@ -1,8 +1,8 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-29T04:26:20.503Z
-- Result: **140 / 140 tests passed** (941 individual checks)
+- Date: 2026-12-29T04:56:23.209Z
+- Result: **147 / 147 tests passed** (993 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
 
@@ -1084,10 +1084,10 @@ _HotFire must work with any data source, and the Game Master must be replaceable
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| files found | true | 53 | — | PASS |
+| files found | true | 58 | — | PASS |
 | imports that cross between HotFire and the Game Master (shared may import only shared) | none | none | exact | PASS |
 
-> Read 53 files (33 HotFire, 10 Game Master, 10 shared) and 170 relative imports.
+> Read 58 files (32 HotFire, 13 Game Master, 13 shared) and 192 relative imports.
 
 ## 11 · Timeline: the whole run as block summaries, and scrubbing back through it
 
@@ -2037,7 +2037,7 @@ _Each candidate's test is evidence from other channels. The same symptom must po
 | … with the thrust as the evidence | true | thrust reads 2600.0 N: the motor is burning and PC does not see it | — | PASS |
 | Cf high from a load cell reading 3300 N with Pc in its band | −throat-erosion +loadcell@LC-F −sensor-bias@PC | −throat-erosion +loadcell@LC-F −sensor-bias@PC | exact | PASS |
 | Cf high as Pc sags with thrust steady | +throat-erosion ?loadcell@LC-F ?sensor-bias@PC | +throat-erosion ?loadcell@LC-F ?sensor-bias@PC | exact | PASS |
-| … with the Pc history as the evidence | true | PC fell 7 % in 2 s while Cf rose | — | PASS |
+| … with the Pc history as the evidence | true | PC fell 8 % in 2 s, steadily, while Cf rose | — | PASS |
 
 ### ✅ Rules on a channel the source does not send are skipped
 
@@ -2070,9 +2070,140 @@ _The detector runs once per 100 ms monitor window on the main thread. All of a w
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| the solid motor: under 2 ms per window | true | 0.067 ms | — | PASS |
-| the biprop: under 2 ms per window | true | 0.333 ms | — | PASS |
+| the solid motor: under 2 ms per window | true | 0.065 ms | — | PASS |
+| the biprop: under 2 ms per window | true | 0.320 ms | — | PASS |
 
-> 0.067 ms per window for 13 rules and 11 channels
+> 0.065 ms per window for 13 rules and 11 channels
 
-> 0.333 ms per window for the biprop's 83 rules and 19 channels
+> 0.320 ms per window for the biprop's 83 rules and 19 channels
+
+## 18 · Game Master simulation from an engine spec
+
+Subject: `src/shared/spec/simulation.ts, src/gamemaster/sim/spec-sim.ts, src/gamemaster/sim/sim-prelude.lua`
+
+### ✅ The simulation and each failure’s symptoms are validated with the rest of the spec
+
+_A model or a symptom that names a sensor the spec does not have, or a knob with no sensible default, would make the Game Master inject something no one can find. Each mistake must be reported where it is._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| the solid motor: problems | none | none | exact | PASS |
+| failure modes with symptoms | 9 | 9 | exact | PASS |
+| a sample rate that is not a whole multiple of the model rate → “whole multiple of the model rate” | true | simulation.sampleRate: must be a whole multiple of the model rate (1000 steps per second) | — | PASS |
+| no phases → “must list at least one phase” | true | simulation.phases: must list at least one phase | — | PASS |
+| two phases with one id → “duplicate phase id "pad"” | true | simulation.phases[1] (pad): duplicate phase id "pad" | — | PASS |
+| a phase of no length → “seconds must be a number above 0” | true | simulation.phases[0] (pad): seconds must be a number above 0 | — | PASS |
+| a pulse with no off time → “pulse must give on and off times” | true | simulation.phases[1] (fire): pulse must give on and off times in seconds, both above 0 | — | PASS |
+| an empty model → “needs Lua that defines step()” | true | simulation.model: needs Lua that defines step() | — | PASS |
+| a symptom with neither script → “needs a physics or a sensors script” | true | failures.modes[4] (igniter).symptoms: needs a physics or a sensors script (or both) | — | PASS |
+| a symptom without clues → “needs clues” | true | failures.modes[4] (igniter).symptoms: needs clues: what an operator should be able to spot | — | PASS |
+| a sensor knob naming no sensor → “"TC_NOWHERE" is not a sensor id” | true | failures.modes[0] (sensor-open).symptoms.params[0] (channel): "TC_NOWHERE" is not a sensor id | — | PASS |
+| a number knob whose default is out of its range → “default must be between min and max” | true | failures.modes[6] (throat-erosion).symptoms.params[0] (rate): default must be between min and max | — | PASS |
+| a choice knob whose default is not an option → “default must be one of the options” | true | failures.modes[0] (sensor-open).symptoms.params[1] (rail): default must be one of the options | — | PASS |
+| an unknown start → “start must be now, next-ignition or firing” | true | failures.modes[4] (igniter).symptoms.timing: start must be now, next-ignition or firing | — | PASS |
+
+### ✅ Lua errors in the model and in symptom scripts name their place; an error at run time is reported once
+
+_The model and the symptoms are code someone typed. A syntax error must say where and refuse the simulation; an error while it runs must be reported, not stop the data._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| the solid motor’s Lua compiles | none | none | exact | PASS |
+| a syntax error in the model names simulation.model | true | simulation.model:36: <name> or '...' expected near 'if' | — | PASS |
+| a model without step() is refused | true | simulation.model: it must define a function step() | — | PASS |
+| a syntax error in a symptom names the mode, the script and line 3 | true | failures.modes[6] (throat-erosion).symptoms.physics:3: unexpected symbol near 'end' | — | PASS |
+| a run-time error is reported once (not every step) | 1 | 1 | exact | PASS |
+| … naming the mode and the sensor | true | failures.modes[7] (loadcell).symptoms.sensors:1: no sensor "LC_X" | — | PASS |
+| … and the data keeps coming | true | 4500 values | — | PASS |
+
+### ✅ The sequence and the samples: the firing command on its exact sample, readings in range, tones at their frequency, the same run from the same seed
+
+_The Game Master writes the firing command from the spec’s phases and fills in the samples between model steps. The command must change on the sample its phase starts, a reading must never leave its transducer’s range, a tone must come out at its frequency, and a run must be reproducible._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| IGN_CMD first on: sample (1.5 s × 5 kHz) | 7500 | 7500 | exact | PASS |
+| … and exactly 1 for the whole 3.7 s fire phase | true | true | — | PASS |
+| … then 0 | 0 | 0 | exact | PASS |
+| samples outside their sensor’s range | 0 | 0 | exact | PASS |
+| ACC_RAD in the burn: a tone at 180 Hz (amplitude about 4 g) | true | 4.08 g | — | PASS |
+| … and not at 200 Hz | true | 0.02 g | — | PASS |
+| the same seed gives the same samples | true | identical | — | PASS |
+
+### ✅ A failure starts and ends when its timing says
+
+_The Game Master can start a failure now, when the engine is firing, or at the next ignition, after a delay, ramp it in, and end it after a time or at shutdown. The lifecycle runs in Lua, step by step, so the start lands on the model step the firing command turns on._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| at 1 s, next ignition: armed | armed | armed | exact | PASS |
+| active since the command came on: 0.5 s | 0.5 | 0.5 | ± 1.0000e-9 | PASS |
+| a 2 s ramp, 0.5 s in: level 0.25 | 0.25 | 0.25 | ± 1.0000e-9 | PASS |
+| lasting 1 s: ended after 1 s | ended | ended | exact | PASS |
+| ending at shutdown: ended when the command went off | ended | ended | exact | PASS |
+| … after 1.699 s (from 3.501 s to 5.2 s) | 1.699 | 1.699 | ± 1.0000e-6 | PASS |
+| clear all: none left live | none | none | exact | PASS |
+
+### ✅ Two healthy firings raise no anomaly in the detector
+
+_The model alone, simulated from the spec through the GPU into the spec’s failure library, must look healthy to it: two passes of the sequence, a fresh motor each, with the thermocouples still warm from the first._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| anomalies | none | none | exact | PASS |
+| Lua errors | none | none | exact | PASS |
+| firings logged | 2 | 2 | exact | PASS |
+
+> Milestones: IGN-CMD on: firing · Steady firing: PC 789 psia, LC-F 2647 N, F (lbf) 595 lbf · IGN-CMD off: firing lasted 3.70 s, peak PC 999 psia · IGN-CMD on: firing · Steady firing: PC 789 psia, LC-F 2647 N, F (lbf) 595 lbf · IGN-CMD off: firing lasted 3.70 s, peak PC 998 psia
+
+### ✅ Every failure the Game Master injects is found, and its cause judged, by the spec’s own rules
+
+_This closes the loop the spec promises: the symptoms the Game Master produces are what the failure library looks for. Each failure is injected into a simulated run; the rule must open, and the true cause must come out likely, or, where the sensors cannot tell it from another, possible and never ruled out._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| TC-NOZ open circuit (burn-out to full scale): rail:TC_NOZ opens, sensor-open@TC-NOZ is | likely | likely | exact | PASS |
+| P-AMB open circuit to the bottom of its range: rail:P_AMB opens, sensor-open@P-AMB is | likely | likely | exact | PASS |
+| PC frozen in the burn: frozen:PC opens, sensor-frozen@PC is | likely | likely | exact | PASS |
+| the DAQ stalls in the burn: frozen:LC_F opens, daq-fault is | likely | likely | exact | PASS |
+| the DAQ drops out: rail:TC_FWD opens, daq-fault is | likely | likely | exact | PASS |
+| … and the log’s peak PC is the igniter’s pop, not a burn | true | IGN-CMD off: firing lasted 3.70 s, peak PC 41 psia | — | PASS |
+| a dud igniter: hang-fire opens, igniter is | likely | likely | exact | PASS |
+| an open firing circuit: hang-fire opens, firing-circuit is | possible | possible | exact | PASS |
+| … and nothing else is judged likely | true | ?igniter ?firing-circuit −sensor-bias@PC | — | PASS |
+| a PC transducer reading 98 % low: hang-fire opens, sensor-bias@PC is | likely | likely | exact | PASS |
+| a load cell reading 30 % high: cf-high opens, loadcell@LC-F is | likely | likely | exact | PASS |
+| throat erosion: cf-high opens, throat-erosion is | likely | likely | exact | PASS |
+| an insulation breach in the burn: case-heating opens, insulation-breach is | likely | likely | exact | PASS |
+
+> TC-NOZ open circuit (burn-out to full scale): +sensor-open@TC-NOZ −daq-fault (every other cause has been ruled out)
+
+> P-AMB open circuit to the bottom of its range: +sensor-open@P-AMB −daq-fault (every other cause has been ruled out)
+
+> PC frozen in the burn: +sensor-frozen@PC −daq-fault (every other cause has been ruled out)
+
+> the DAQ stalls in the burn: −sensor-frozen@LC-F +daq-fault (every other cause has been ruled out)
+
+> the DAQ drops out: −sensor-open@TC-FWD +daq-fault (every other cause has been ruled out)
+
+> a dud igniter: +igniter −firing-circuit −sensor-bias@PC (PC rose to 41.0 psia after the command: the igniter fired but did not light the grain)
+
+> an open firing circuit: ?igniter ?firing-circuit −sensor-bias@PC
+
+> a PC transducer reading 98 % low: −igniter −firing-circuit +sensor-bias@PC (thrust reads 282.6 N: the motor is burning and PC does not see it)
+
+> a load cell reading 30 % high: −throat-erosion +loadcell@LC-F −sensor-bias@PC (thrust reads 3258.5 N, over its 3050.0 N band, with PC in its band)
+
+> throat erosion: +throat-erosion ?loadcell@LC-F ?sensor-bias@PC (PC fell 26 % in 2 s, steadily, while Cf rose)
+
+> an insulation breach in the burn: +insulation-breach −sensor-bias@TC-AFT (PC dropped 11 % in 1 s: gas is escaping)
+
+### ✅ The simulation runs far faster than real time
+
+_The Game Master runs in a worker and streams live. A second of the solid motor (9 channels at 5 kHz, 1,000 Lua model steps) must take a small part of a second to make._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| under 100 ms per simulated second | true | 12.0 ms | — | PASS |
+
+> 12.0 ms of work per simulated second

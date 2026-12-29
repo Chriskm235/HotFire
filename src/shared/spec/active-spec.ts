@@ -1,16 +1,16 @@
 /**
- * Which engine spec HotFire runs. In order:
+ * Which engine spec runs, in HotFire and in the Game Master (they share this browser's storage). In order:
  *   1. `?engine=<example id>` in the URL: one of the built-in examples (not saved);
  *   2. a spec the user imported or edited, kept in this browser (localStorage);
  *   3. the example biprop thruster.
  * A saved spec that no longer passes the checks is set aside with its problems shown, rather
  * than half-loaded.
  */
-import bipropJson from '../shared/spec/examples/biprop-100lbf.hotfire.json';
-import solidJson from '../shared/spec/examples/solid-motor.hotfire.json';
-import { ChannelSet } from '../shared/spec/channel-set';
-import type { EngineSpec } from '../shared/spec/types';
-import { serializeBundle, validateSpec } from '../shared/spec/validate';
+import bipropJson from './examples/biprop-100lbf.hotfire.json';
+import solidJson from './examples/solid-motor.hotfire.json';
+import { ChannelSet } from './channel-set';
+import type { EngineSpec } from './types';
+import { serializeBundle, validateSpec } from './validate';
 
 export interface ExampleSpec {
   spec: EngineSpec;
@@ -26,7 +26,7 @@ const example = (json: unknown, blurb: string): ExampleSpec => {
 
 export const EXAMPLES: ExampleSpec[] = [
   example(bipropJson, 'The Game Master simulates this stand, faults included. It has the full engine schematic and failure detector.'),
-  example(solidJson, 'No propellant flow: the GPU derives the thrust coefficient instead. Its schematic shows the motor on its thrust stand. Play its example recording to see it run.'),
+  example(solidJson, 'No propellant flow: the GPU derives the thrust coefficient instead. Its schematic shows the motor on its thrust stand. The Game Master simulates it from this spec, its nine failures included.'),
 ];
 
 const KEY = 'hotfire.engine-spec';

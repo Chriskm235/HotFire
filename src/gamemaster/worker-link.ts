@@ -7,16 +7,18 @@
  * can show the fault list. Running in a worker keeps the data flowing when the
  * Game Master's window is in the background, where browsers slow page timers down.
  */
-import type { FaultSnapshot, FaultSpec } from './sim/faults';
-import type { Anomaly, TestMode } from './sim/hotfire';
+import type { FaultSnapshot, FaultTiming, ParamValue } from './sim/faults';
+import type { Anomaly } from './sim/hotfire';
 import type { ConsoleCommand, ConsoleSnapshot } from './sim/console';
 import type { RecordingFormat, RecordingUnits } from './recording';
 
 export type PageToWorker =
-  | { type: 'add'; uid: string; spec: FaultSpec }
+  /** kind: a fault of the biprop's library, or a failure mode id of the spec's. */
+  | { type: 'add'; uid: string; spec: { kind: string; params: Record<string, ParamValue>; timing: FaultTiming } }
   | { type: 'clear'; uid: string }
   | { type: 'clear-all' }
-  | { type: 'mode'; mode: TestMode }
+  /** 'auto', a phase id to hold, or (the biprop) 'console'. */
+  | { type: 'mode'; mode: string }
   | { type: 'inject'; anomaly: Anomaly }
   | { type: 'run'; running: boolean }
   | { type: 'console'; command: ConsoleCommand }
@@ -32,19 +34,21 @@ export interface SimState {
   clock: string;
   firing: boolean;
   running: boolean;
-  mode: TestMode;
+  mode: string;
   armed: Anomaly[];
-  faults: FaultSnapshot[];
+  faults: Array<Omit<FaultSnapshot, 'kind'> & { kind: string }>;
   /** HotFire viewers heard from recently, and how many of them are showing this stream. */
   viewers: number;
   showing: number;
-  /** The stand controller, for the operator console tab. */
-  console: ConsoleSnapshot;
+  /** The stand controller, for the operator console tab (the biprop only). */
+  console?: ConsoleSnapshot;
 }
 
 export type WorkerToPage =
   | SimState
   | { type: 'recording'; name: string; mime: string; bytes: ArrayBuffer }
-  | { type: 'recording-error'; message: string };
+  | { type: 'recording-error'; message: string }
+  /** The spec's simulation could not start, or its Lua failed while running. */
+  | { type: 'sim-error'; message: string };
 
 export const STATE_MS = 200;

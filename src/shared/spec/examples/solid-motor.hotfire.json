@@ -549,81 +549,208 @@
         "id": "sensor-open",
         "name": "Sensor open circuit",
         "category": "Sensors & DAQ",
-        "summary": "A broken wire or dead transducer: the channel pins to one end of its range."
+        "summary": "A broken wire or dead transducer: the channel pins to one end of its range.",
+        "symptoms": {
+          "clues": "The channel jumps to a flat line at the top or bottom of its range with no noise, whatever the motor does.",
+          "params": [
+            {
+              "key": "channel",
+              "label": "Sensor",
+              "type": "channel",
+              "default": "TC_NOZ"
+            },
+            {
+              "key": "rail",
+              "label": "Fails to",
+              "type": "choice",
+              "default": "high",
+              "options": [
+                { "value": "high", "label": "Top of the range (thermocouple burn-out)" },
+                { "value": "low", "label": "Bottom of the range" }
+              ]
+            }
+          ],
+          "sensors": "pin(p.channel, p.rail)"
+        }
       },
       {
         "id": "sensor-frozen",
         "name": "Sensor frozen",
         "category": "Sensors & DAQ",
-        "summary": "The channel repeats one value exactly: a stuck transducer or a channel the DAQ stopped updating."
+        "summary": "The channel repeats one value exactly: a stuck transducer or a channel the DAQ stopped updating.",
+        "symptoms": {
+          "clues": "A perfectly flat trace (σ = 0) that no longer follows the burn, while the other channels move.",
+          "params": [
+            { "key": "channel", "label": "Sensor", "type": "channel", "default": "PC" }
+          ],
+          "sensors": "-- hold the reading the sensor had when the fault started\nif mem.v == nil then mem.v = get(p.channel) end\nout(p.channel, mem.v)\nquiet(p.channel)"
+        }
       },
       {
         "id": "sensor-bias",
         "name": "Sensor reading off",
         "category": "Sensors & DAQ",
-        "summary": "A transducer reading high or low: a calibration error, a loose thermocouple, a damaged diaphragm."
+        "summary": "A transducer reading high or low: a calibration error, a loose thermocouple, a damaged diaphragm.",
+        "symptoms": {
+          "clues": "The channel is steady but wrong. A Pc transducer reading low can hide a real burn: thrust says the motor is burning while PC stays near ambient.",
+          "params": [
+            { "key": "channel", "label": "Sensor", "type": "channel", "default": "PC" },
+            {
+              "key": "gain",
+              "label": "Gain error",
+              "type": "number",
+              "min": -100,
+              "max": 100,
+              "step": 1,
+              "unit": "%",
+              "default": -98
+            },
+            {
+              "key": "offset",
+              "label": "Offset",
+              "type": "number",
+              "min": -500,
+              "max": 500,
+              "step": 1,
+              "unit": "in the sensor’s unit",
+              "default": 0
+            }
+          ],
+          "sensors": "local v = get(p.channel)\nout(p.channel, v * (1 + level * p.gain / 100) + level * p.offset)"
+        }
       },
       {
         "id": "daq-fault",
         "name": "DAQ fault",
         "category": "Sensors & DAQ",
-        "summary": "The data acquisition itself: a failed input card or a lost connection shows on many channels at once."
+        "summary": "The data acquisition itself: a failed input card or a lost connection shows on many channels at once.",
+        "symptoms": {
+          "clues": "Every channel at once: all of them frozen at their last value (a stalled DAQ), or all at the bottom of their ranges (a lost connection).",
+          "params": [
+            {
+              "key": "mode",
+              "label": "Failure",
+              "type": "choice",
+              "default": "stall",
+              "options": [
+                {
+                  "value": "stall",
+                  "label": "Stalls: every channel repeats its last value"
+                },
+                {
+                  "value": "dropout",
+                  "label": "Drops out: every channel reads the bottom of its range"
+                }
+              ]
+            }
+          ],
+          "sensors": "for _, id in ipairs(SENSORS) do\n  if id ~= firingCommand then\n    if p.mode == 'dropout' then\n      pin(id, 'low')\n    else\n      if mem[id] == nil then mem[id] = get(id) end\n      out(id, mem[id])\n      quiet(id)\n    end\n  end\nend"
+        }
       },
       {
         "id": "igniter",
         "name": "Igniter failure",
         "category": "Combustion",
-        "summary": "A dud igniter, or one too weak to light the grain: no pressure rise after the fire command."
+        "summary": "A dud igniter, or one too weak to light the grain: no pressure rise after the fire command.",
+        "symptoms": {
+          "clues": "The fire command comes on and PC gives a small pop from the igniter, but the grain never lights: no pressure rise, no thrust.",
+          "timing": { "endAtShutdown": true },
+          "physics": "fx.dud = true"
+        }
       },
       {
         "id": "firing-circuit",
         "name": "Firing circuit open",
         "category": "Facility",
-        "summary": "The fire command never reaches the igniter: a safe/arm switch, a relay or the firing line."
+        "summary": "The fire command never reaches the igniter: a safe/arm switch, a relay or the firing line.",
+        "symptoms": {
+          "clues": "The fire command comes on and nothing happens at all: no igniter pop on PC, no pressure rise, no thrust.",
+          "timing": { "endAtShutdown": true },
+          "physics": "fx.noFire = true"
+        }
       },
       {
         "id": "throat-erosion",
         "name": "Nozzle throat erosion",
         "category": "Engine & stand hardware",
-        "summary": "The throat wears wider during the burn: chamber pressure sags and Cf computed with the original throat area rises."
+        "summary": "The throat wears wider during the burn: chamber pressure sags and Cf computed with the original throat area rises.",
+        "symptoms": {
+          "clues": "While the motor burns, PC sags steadily as the throat widens, thrust falls less than PC does, and the Cf the GPU computes with the design throat area climbs out of its band.",
+          "params": [
+            {
+              "key": "rate",
+              "label": "Throat area growth",
+              "type": "number",
+              "min": 1,
+              "max": 20,
+              "step": 0.5,
+              "unit": "% per s of burn",
+              "default": 6
+            }
+          ],
+          "physics": "-- the throat only wears while hot gas flows through it\nif burning then mem.g = (mem.g or 0) + p.rate / 100 * level * dt end\nfx.throat = (fx.throat or 1) * (1 + (mem.g or 0))"
+        }
       },
       {
         "id": "loadcell",
         "name": "Load cell fault",
         "category": "Sensors & DAQ",
-        "summary": "The load cell or its amplifier reads off: thrust out of step with chamber pressure."
+        "summary": "The load cell or its amplifier reads off: thrust out of step with chamber pressure.",
+        "symptoms": {
+          "clues": "Thrust reads high (or low) while PC is normal, so the computed Cf leaves its band.",
+          "params": [
+            {
+              "key": "gain",
+              "label": "Gain error",
+              "type": "number",
+              "min": -50,
+              "max": 50,
+              "step": 1,
+              "unit": "%",
+              "default": 30
+            }
+          ],
+          "sensors": "local v = get('LC_F')\nout('LC_F', v * (1 + level * p.gain / 100))"
+        }
       },
       {
         "id": "insulation-breach",
         "name": "Case insulation breach",
         "category": "Engine & stand hardware",
-        "summary": "Hot gas reaching the case wall through failed liner or insulation: the case heats fast, and a burn-through vents pressure."
+        "summary": "Hot gas reaching the case wall through failed liner or insulation: the case heats fast, and a burn-through vents pressure.",
+        "symptoms": {
+          "clues": "TC-AFT climbs far faster than in a normal burn, TC-FWD heats too, and PC drops as gas escapes through the breach.",
+          "params": [
+            {
+              "key": "size",
+              "label": "Breach",
+              "type": "number",
+              "min": 10,
+              "max": 100,
+              "step": 5,
+              "unit": "% of the worst case",
+              "default": 100
+            }
+          ],
+          "timing": { "start": "firing", "rampS": 1, "endAtShutdown": true },
+          "physics": "fx.breach = math.max(fx.breach or 0, level * p.size / 100)"
+        }
       }
     ],
     "rules": [
       {
         "id": "rail:{ch}",
         "title": "{tag} pinned to a rail",
-        "each": [
-          "PC",
-          "LC_F",
-          "TC_FWD",
-          "TC_AFT",
-          "TC_NOZ",
-          "ACC_AX",
-          "ACC_RAD",
-          "P_AMB"
-        ],
-        "channels": [
-          "{ch}"
-        ],
+        "each": ["PC", "LC_F", "TC_FWD", "TC_AFT", "TC_NOZ", "ACC_AX", "ACC_RAD", "P_AMB"],
+        "channels": ["{ch}"],
         "sensor": true,
         "check": "local a, b = range(ch)\nlocal e = 0.002 * (b - a)\nlocal now = tag(ch) .. ' ' .. f1(m(ch)) .. ' ' .. unit(ch)\nif lo(ch) >= b - e then return 2, tag(ch) .. ' pinned at the top of its range', now .. ', full scale ' .. f1(b) end\nif hi(ch) <= a + e then return 2, tag(ch) .. ' pinned at the bottom of its range', now .. ', range starts at ' .. f1(a) end\nreturn 0",
         "candidates": [
           {
             "mode": "sensor-open",
             "on": "{ch}",
-            "because": "a broken wire or dead transducer drives its input to the end of the ADC range"
+            "because": "a broken wire or dead transducer drives its input to the end of the ADC range",
+            "test": "-- every other channel stopped too: one sensor cannot do that, the DAQ can\nfor _, id in ipairs(SENSORS) do\n  if id ~= ch and id ~= 'IGN_CMD' and sd(id) > 0 then return nil end\nend\nreturn ruled_out('every channel on the DAQ stopped at the same time: not one sensor')"
           },
           {
             "mode": "daq-fault",
@@ -635,20 +762,16 @@
       {
         "id": "frozen:{ch}",
         "title": "{tag} frozen during the burn",
-        "each": [
-          "PC",
-          "LC_F"
-        ],
-        "channels": [
-          "{ch}"
-        ],
+        "each": ["PC", "LC_F"],
+        "channels": ["{ch}"],
         "sensor": true,
         "check": "-- only judged while burning: at rest a quiet channel can be steady to the last count\nif not burning() then return nil end\n-- a reading at either end of the range is the rail rule's\nlocal a, b = range(ch)\nif m(ch) <= a + 0.002 * (b - a) or m(ch) >= b - 0.002 * (b - a) then return 0 end\nif count(ch) > 10 and sd(ch) == 0 then return 1, nil, tag(ch) .. ' has read exactly ' .. f1(m(ch)) .. ' ' .. unit(ch) .. ' for the whole window' end\nreturn 0",
         "candidates": [
           {
             "mode": "sensor-frozen",
             "on": "{ch}",
-            "because": "a stuck transducer or a channel the DAQ stopped updating repeats its last value"
+            "because": "a stuck transducer or a channel the DAQ stopped updating repeats its last value",
+            "test": "-- every other channel stopped too: one sensor cannot do that, the DAQ can\nfor _, id in ipairs(SENSORS) do\n  if id ~= ch and id ~= 'IGN_CMD' and sd(id) > 0 then return nil end\nend\nreturn ruled_out('every channel on the DAQ stopped at the same time: not one sensor')"
           },
           {
             "mode": "daq-fault",
@@ -661,23 +784,19 @@
         "id": "hang-fire",
         "title": "No ignition: fire command on, no chamber pressure",
         "part": "igniter",
-        "channels": [
-          "IGN_CMD",
-          "PC",
-          "LC_F"
-        ],
+        "channels": ["IGN_CMD", "PC", "LC_F"],
         "persist": 0,
         "check": "if command ~= 'on' or onFor < 1 then return 0 end\n-- a burn that has ended is not a hang-fire: Pc must not have risen since the command (the last 3 s are kept)\nif recentMax('PC', math.min(onFor, 3)) >= minPc then return 0 end\nif m('PC') < minPc then return 2, nil, 'IGN-CMD on for ' .. f1(onFor) .. ' s; PC ' .. f1(m('PC')) .. ' psia, under the ' .. f1(minPc) .. ' psia of a burn' end\nreturn 0",
         "candidates": [
           {
             "mode": "igniter",
             "because": "a dud igniter gives no flame to light the grain",
-            "test": "if m('LC_F') > 200 then return ruled_out('thrust reads ' .. f1(m('LC_F')) .. ' N: the motor is burning') end"
+            "test": "if m('LC_F') > 200 then return ruled_out('thrust reads ' .. f1(m('LC_F')) .. ' N: the motor is burning') end\n-- the igniter's own gas gives a small pop on PC even when the grain does not light\nlocal pk = recentMax('PC', math.min(onFor + 0.2, 3)) -- from just before the command\nif pk > m('PC') + 10 then return likely('PC rose to ' .. f1(pk) .. ' psia after the command: the igniter fired but did not light the grain') end"
           },
           {
             "mode": "firing-circuit",
             "because": "an open firing line or safe/arm switch never fires the igniter",
-            "test": "if m('LC_F') > 200 then return ruled_out('thrust reads ' .. f1(m('LC_F')) .. ' N: the igniter fired') end"
+            "test": "if m('LC_F') > 200 then return ruled_out('thrust reads ' .. f1(m('LC_F')) .. ' N: the igniter fired') end\nlocal pk = recentMax('PC', math.min(onFor + 0.2, 3)) -- from just before the command\nif pk > m('PC') + 10 then return ruled_out('PC rose to ' .. f1(pk) .. ' psia after the command: the igniter fired, so the circuit works') end"
           },
           {
             "mode": "sensor-bias",
@@ -691,18 +810,14 @@
         "id": "cf-high",
         "title": "Thrust coefficient above its band",
         "part": "nozzle",
-        "channels": [
-          "CF",
-          "PC",
-          "LC_F"
-        ],
+        "channels": ["CF", "PC", "LC_F"],
         "persist": 0.3,
         "check": "if not firing or m('PC') < minPc then return nil end\nlocal v, tol = expected('CF')\nif not v then return nil end\nif m('CF') > v + tol then return 1, nil, 'Cf ' .. fmt(m('CF'), 3) .. ', expected ' .. fmt(v, 2) .. ' ± ' .. fmt(tol, 2) end\nreturn 0",
         "candidates": [
           {
             "mode": "throat-erosion",
             "because": "a wider throat lowers Pc more than thrust, so F ÷ (Pc · At) with the original At rises",
-            "test": "local fv, ft = expected('LC_F')\nif fv and m('LC_F') > fv + ft then return ruled_out('thrust itself reads high (' .. f1(m('LC_F')) .. ' N): erosion lowers thrust') end\nlocal p = past('PC', 2)\nif p and m('PC') < 0.97 * p then return likely('PC fell ' .. pct(1 - m('PC') / p) .. ' in 2 s while Cf rose') end"
+            "test": "local fv, ft = expected('LC_F')\nif fv and m('LC_F') > fv + ft then return ruled_out('thrust itself reads high (' .. f1(m('LC_F')) .. ' N): erosion lowers thrust') end\n-- erosion wears the throat steadily: PC must have fallen in each of the last two seconds, not in one step\nlocal p2, p1 = past('PC', 2), past('PC', 1)\n-- a fall of more than a third in 2 s is the tail-off at burnout, not wear\nif p2 and m('PC') < 0.67 * p2 then return nil end\nif p2 and p1 and p1 < 0.99 * p2 and m('PC') < 0.99 * p1 then return likely('PC fell ' .. pct(1 - m('PC') / p2) .. ' in 2 s, steadily, while Cf rose') end"
           },
           {
             "mode": "loadcell",
@@ -722,9 +837,7 @@
         "id": "case-heating",
         "title": "Aft case heating fast",
         "part": "motor",
-        "channels": [
-          "TC_AFT"
-        ],
+        "channels": ["TC_AFT"],
         "check": "if not burning() then return nil end\nlocal s = slope('TC_AFT', 1)\nif s and s > 40 then return 2, nil, 'TC-AFT ' .. f1(m('TC_AFT')) .. ' °C, rising ' .. f1(s) .. ' °C/s' end\nreturn 0",
         "candidates": [
           {
@@ -741,5 +854,26 @@
         ]
       }
     ]
+  },
+  "simulation": {
+    "sampleRate": 5000,
+    "modelRate": 1000,
+    "phases": [
+      { "id": "pad", "name": "ON THE PAD · armed", "seconds": 1.5, "command": 0 },
+      {
+        "id": "fire",
+        "name": "FIRE · igniter command on",
+        "seconds": 3.7,
+        "command": 1,
+        "hold": false
+      },
+      {
+        "id": "cool",
+        "name": "COOL-DOWN · next motor loads",
+        "seconds": 4.8,
+        "command": 0
+      }
+    ],
+    "model": "-- The 98 mm motor on its thrust stand, stepped at 1 kHz. Pressures in psi, thrust in N,\n-- temperatures in °C, acceleration in g. A failure's physics script changes the engine through fx:\n--   fx.noFire   the igniter never fires (the firing circuit is open)\n--   fx.dud      the igniter fires but does not light the grain\n--   fx.throat   throat area ÷ design area (erosion makes it grow)\n--   fx.breach   0–1: hot gas through failed insulation heats the case and vents chamber gas\n-- The model sets the global burning for them to read (it is last step's value in a physics script).\n\nPAMB_KPA = 101.3\nlocal PAMB = PAMB_KPA * kPaToPsi\nlocal IGN_DELAY = 0.06 -- s from the igniter firing to the grain lighting\nlocal BURN_S = 3.14    -- s to burn the web at the design throat\nlocal TAIL_S = 0.11    -- s: tail-off time constant after web burnout\nlocal N = 0.35         -- burn-rate pressure exponent: Pc goes as (burning area ÷ throat area)^(1 / (1 − n))\n\nburning = false\n\n-- each pass of the test sequence fires a fresh motor; the thermocouples cool on from the last one\nfunction restart()\n  firedAt, litAt, outAt = nil, nil, nil -- litAt: when the grain lit, or false if it never will\n  web = 0 -- fraction of the grain's web burned\n  pg = 0  -- chamber pressure above ambient, psi\nend\n\nfunction init()\n  restart()\n  tcFwd, tcAft, tcNoz = 22, 22, 22\nend\n\n-- chamber pressure over the web at the design throat, psi above ambient: progressive, then regressive\nlocal function curve(u) return 735 + 110 * math.sin(math.pi * u * 0.9) - 40 * u end\n-- thrust coefficient: a little higher at higher pressure (better expansion)\nlocal function cf(p) if p < 30 then return 1.2 end return 1.38 + 0.09 * math.min(1, p / 900) end\n\nfunction step()\n  if command > 0.5 and onFor == 0 and not fx.noFire then firedAt = t end\n  -- the igniter lights the grain or does not, once: a dud does not light it later\n  if firedAt and litAt == nil and t >= firedAt + IGN_DELAY then litAt = (not fx.dud) and t or false end\n  -- what the gas can leave through: the throat, and any breach in the case\n  local open = (fx.throat or 1) + 0.3 * (fx.breach or 0)\n  local scale = open ^ (-1 / (1 - N))\n  local target = 0\n  if litAt then\n    if web < 1 then\n      local eq = curve(web) * scale\n      local spike = 260 * math.exp(-((t - litAt - 0.05) ^ 2) / (2 * 0.02 ^ 2)) -- ignition overshoot\n      target = eq + spike\n      web = web + dt / BURN_S * scale ^ N -- the grain burns slower at lower pressure\n      if web >= 1 then outAt = t end\n    else\n      target = curve(1) * scale * math.exp(-(t - outAt) / TAIL_S)\n    end\n  end\n  pg = lag(pg, target, 0.012)\n  -- the igniter's own gas: a small pop whether or not the grain lights\n  local pop = firedAt and 25 * math.exp(-(t - firedAt) / 0.08) or 0\n  burning = litAt and pg > 20 or false\n  out('PC', PAMB + pg + pop, math.sqrt(0.36 + (0.006 * pg) ^ 2))\n  out('LC_F', cf(pg) * pg * psiToPa * throatArea * (fx.throat or 1), 4)\n\n  local b = burning and (fx.breach or 0) or 0\n  tcFwd = lag(tcFwd, burning and 140 + 250 * b or 22, burning and 9 - 6 * b or 60)\n  tcAft = lag(tcAft, burning and 260 + 900 * b or 22, burning and 6 - 4.8 * b or 50)\n  tcNoz = lag(tcNoz, burning and 1050 or 22, burning and 2.2 or 25)\n  out('TC_FWD', tcFwd, 0.3)\n  out('TC_AFT', tcAft, 0.3)\n  out('TC_NOZ', tcNoz, 0.8)\n\n  -- vibration grows with chamber pressure: a 62 Hz stand mode axially, a 180 Hz case tone and a 1.25 kHz ring radially\n  local lv = burning and pg / 800 or 0\n  out('ACC_AX', 0, burning and 1.5 * lv or 0.05)\n  out('ACC_RAD', 0, burning and 1.2 * lv or 0.05)\n  if burning then\n    tone('ACC_AX', 62, 0.8 * lv)\n    tone('ACC_RAD', 180, 4 * lv)\n    band('ACC_RAD', 1250, 8, 0.8 * lv)\n  end\n  out('P_AMB', PAMB_KPA, 0.02)\nend"
   }
 }

@@ -40,7 +40,7 @@ The 98 mm solid motor example ([`solid-motor.hotfire.json`](../src/shared/spec/e
 | `steadyAfter` | Seconds the firing command must be on before `firing` is true (default 0.5). |
 | `settledAfter` | Seconds it must be off before `off` is true (default 1). |
 | `episodes` | Optional wording for the log's firing milestones: `on`, `off` and `pulsing` replace *IGN-CMD on* and the like (the biprop's *Main valve opened*), and `steady` lists the channels quoted when the firing settles (default: the first three headline channels). |
-| `modes[]` | `id`, `name`, `summary`, and an optional `category`: one of *Sensors & DAQ*, *Feed system*, *Combustion*, *Engine & stand hardware*, *Facility* or *Other*. |
+| `modes[]` | `id`, `name`, `summary`, and an optional `category`: one of *Sensors & DAQ*, *Feed system*, *Combustion*, *Engine & stand hardware*, *Facility* or *Other*. A mode's optional `symptoms` say how the Game Master produces it: see [SIMULATION.md](SIMULATION.md). |
 | `rules[].id` | Unique. A rule with `each` must have `{ch}` in its id. |
 | `rules[].title` | What the anomaly is called, unless the check returns a title. |
 | `rules[].part` | The schematic part it shows on. Leave it out to use the part where the first channel's sensor sits. |

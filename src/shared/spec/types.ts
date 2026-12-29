@@ -7,8 +7,9 @@
  *
  * It covers the measured sensors, the quantities derived from them on the GPU, the engine
  * constants those formulas use, how the telemetry is grouped and headlined, and the schematic:
- * the parts, what connects them, and where each sensor sits. A later phase adds the failure
- * library (symptoms and the tests that rule each failure in or out) to the same document.
+ * the parts, what connects them, and where each sensor sits; the failure library (the rules that
+ * find each failure, and the symptoms the Game Master gives it); and the simulation the Game
+ * Master runs to make data for the engine.
  */
 
 /** The `format` field every spec file carries, so a wrong file is refused with a clear message. */
@@ -42,6 +43,8 @@ export interface EngineSpec {
   schematic?: SchematicDef;
   /** What can go wrong, and how the failure detector recognises it. Optional: without it there is no detector. */
   failures?: FailuresDef;
+  /** How the Game Master simulates the engine and stand. Optional: without it the Game Master cannot run this engine. */
+  simulation?: SimulationDef;
 }
 
 export interface GroupDef {
@@ -303,6 +306,80 @@ export interface FailureModeDef {
   category?: FailureCategory;
   /** What it is and how it shows, in plain language, for the operator. */
   summary: string;
+  /** How the Game Master produces it. Optional: a failure without symptoms is detected but not simulated. */
+  symptoms?: SymptomsDef;
+}
+
+// ── simulation (the Game Master) ─────────────────────────────────────────────
+
+/**
+ * How the Game Master simulates the engine. A Lua model steps at `modelRate` and sets what each sensor
+ * truly reads, its noise, and any tones or resonances on it; the Game Master fills in the samples
+ * between steps at `sampleRate` (interpolating, adding the noise, and running each tone and resonance
+ * at the full rate), so the spectrum has real content up to half the sample rate.
+ */
+export interface SimulationDef {
+  /** Samples per second per channel the Game Master streams. A whole multiple of modelRate. */
+  sampleRate: number;
+  /** Model steps per second (default 1000). */
+  modelRate?: number;
+  /** The test sequence, in order. The Game Master loops through it, or holds one phase. */
+  phases: PhaseDef[];
+  /**
+   * Lua: the model. It must define `step()`, called every model step, and may define `init()`, called
+   * at the start, and `restart()`, called each time the sequence starts again (a fresh solid motor, say).
+   */
+  model: string;
+}
+
+export interface PhaseDef {
+  id: string;
+  /** Status text, e.g. BURN. */
+  name: string;
+  seconds: number;
+  /** The firing command's value through the phase (0 or 1). */
+  command: number;
+  /** Pulse the command: on for `on` seconds, off for `off`, repeating. */
+  pulse?: { on: number; off: number };
+  /** Whether the Game Master offers to hold the stand in this phase (default true). */
+  hold?: boolean;
+}
+
+/** When an injected failure starts and stops. */
+export interface FaultTiming {
+  /**
+   * 'now': as soon as any delay has passed. 'next-ignition': when the firing command next turns on.
+   * 'firing': whenever the firing command is on (immediately if it is on already).
+   */
+  start: 'now' | 'next-ignition' | 'firing';
+  /** Seconds to wait after the failure is injected before the start condition is checked. */
+  delayS: number;
+  /** Seconds to grow from nothing to full strength (0 = all at once). */
+  rampS: number;
+  /** Seconds it lasts once active (0 = until cleared). */
+  durationS: number;
+  /** End it when the engine shuts down (not in the gaps of a pulse train). */
+  endAtShutdown: boolean;
+}
+
+/** A knob the Game Master offers for a failure. In the symptom scripts, `p.<key>` is its value. */
+export type SymptomParam =
+  | { key: string; label: string; type: 'number'; min: number; max: number; step: number; unit: string; default: number }
+  | { key: string; label: string; type: 'choice'; options: Array<{ value: string; label: string }>; default: string }
+  /** A sensor id: the listed ones, or every sensor but the firing command. */
+  | { key: string; label: string; type: 'channel'; default: string; options?: string[] };
+
+/** How the Game Master produces a failure. Its scripts are Lua function bodies run every model step while it is active. */
+export interface SymptomsDef {
+  /** What an operator watching the telemetry should be able to spot. */
+  clues: string;
+  params?: SymptomParam[];
+  /** Default timing (each field defaults to: start now, no delay, no ramp, until cleared). */
+  timing?: Partial<FaultTiming>;
+  /** Lua, run before the model's step: change what the engine does, through the `fx` table the model reads. */
+  physics?: string;
+  /** Lua, run after the model's step: change what sensors report, with out(), pin(), quiet() and get(). */
+  sensors?: string;
 }
 
 export interface RuleDef {

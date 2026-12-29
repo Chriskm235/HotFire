@@ -17,6 +17,7 @@ import { ADC_MAX, CH, CHANNELS, ENGINE, NUM_RAW, euToCounts, evalCal } from '../
 import { FEED_MODEL, NOMINAL } from '../../shared/operating-point';
 import { FAULT_BY_KIND, defaultSpec, param, type FaultSnapshot, type FaultSpec, type FaultState, type ParamValue } from './faults';
 import { Rng } from './random';
+import { BandPass } from './band-pass';
 import { STATE_LABEL, StandConsole, type ConsoleCommand } from './console';
 
 export type Anomaly = 'hard-start' | 'fuel-starvation';
@@ -73,29 +74,6 @@ const PURGE_PSIA = 35;
 const PURGE_GAS = 0.03;
 /** Full-scale span of each raw channel in engineering units, for sensor-noise amplitudes. */
 const SPAN = CHANNELS.map((c) => evalCal(c.cal, ADC_MAX) - evalCal(c.cal, 0));
-
-/** Second-order resonator (RBJ band-pass biquad), used to colour noise. */
-class BandPass {
-  private b0: number; private b2: number; private a1: number; private a2: number;
-  private x1 = 0; private x2 = 0; private y1 = 0; private y2 = 0;
-  /** Multiply the output by this to get unit standard deviation from unit white noise. */
-  readonly norm: number;
-  constructor(f0: number, q: number, fs: number) {
-    const w = (2 * Math.PI * f0) / fs;
-    const alpha = Math.sin(w) / (2 * q);
-    const a0 = 1 + alpha;
-    this.b0 = alpha / a0;
-    this.b2 = -alpha / a0;
-    this.a1 = (-2 * Math.cos(w)) / a0;
-    this.a2 = (1 - alpha) / a0;
-    this.norm = 1 / Math.sqrt((Math.PI * f0) / (q * fs));
-  }
-  step(x: number): number {
-    const y = this.b0 * x + this.b2 * this.x2 - this.a1 * this.y1 - this.a2 * this.y2;
-    this.x2 = this.x1; this.x1 = x; this.y2 = this.y1; this.y1 = y;
-    return y;
-  }
-}
 
 interface FaultInstance {
   uid: string;

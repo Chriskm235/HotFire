@@ -1,0 +1,132 @@
+# Simulating an engine from its spec
+
+An engine spec's `simulation` section lets the Game Master simulate that engine: its test sequence, and a Lua **model** of the engine and stand that says what each sensor reads. Each failure mode in the spec's [failure library](FAILURES.md) can carry **symptoms**: Lua that changes what the engine does or what a sensor reports while the Game Master has that failure injected. HotFire's detector runs the same spec's rules, which never see any of this. They see only the data, so the two halves of the spec test each other.
+
+The 98 mm solid motor example ([`solid-motor.hotfire.json`](../src/shared/spec/examples/solid-motor.hotfire.json)) is simulated this way, with symptoms for all nine of its failure modes. To run it, open the Game Master with `?engine=solid-98mm` (or make the solid motor the running spec in HotFire's Engine spec tab): [Game Master](https://chriskm235.github.io/HotFire/gamemaster.html?engine=solid-98mm). The biprop example still runs the Game Master's hand-written TypeScript simulator, with its operator console; a spec with no `simulation` section gets that one too.
+
+## How the samples are made
+
+The model runs in real Lua 5.4 ([wasmoon](https://github.com/ceifa/wasmoon)) in the Game Master's worker, at the **model rate** (1,000 steps a second by default). Each step it sets every sensor's true value, the noise on it, and any tones and resonances. The Game Master then makes the samples between steps at the **sample rate**:
+
+- the value is interpolated across the step (a held or pinned reading stays exactly flat);
+- Gaussian noise with the σ the model set is added to each sample;
+- each tone is a sine whose phase carries on from step to step, so a 180 Hz tone comes out at 180 Hz in HotFire's FFT, well above the model rate;
+- each resonance is noise through a band-pass filter at its frequency, run at the full rate;
+- the reading is clamped to the sensor's range, as an ADC would clamp it;
+- the firing command (`roles.firingCommand`) is written exactly from the sequence.
+
+The Game Master streams the result to HotFire in engineering units, one column per sensor id. The model and every active symptom run in one call into Lua per chunk of steps, which returns every sensor's state for every step as one string. The solid motor (9 channels at 5 kHz) takes about 12 ms of work per simulated second.
+
+## Format
+
+```json
+"simulation": {
+  "sampleRate": 5000,
+  "modelRate": 1000,
+  "phases": [
+    { "id": "pad", "name": "ON THE PAD · armed", "seconds": 1.5, "command": 0 },
+    { "id": "fire", "name": "FIRE · igniter command on", "seconds": 3.7, "command": 1, "hold": false },
+    { "id": "cool", "name": "COOL-DOWN · next motor loads", "seconds": 4.8, "command": 0 }
+  ],
+  "model": "function init() ... end\nfunction step() ... end"
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `sampleRate` | Samples per second per channel. A whole multiple of `modelRate`, at most 100,000. |
+| `modelRate` | Model steps per second, 10 to 10,000 (default 1,000). |
+| `phases[]` | The test sequence, in order: `id`, `name` (the status text), `seconds`, and `command`, the firing command's value through the phase. `pulse: { "on": 0.05, "off": 0.1 }` pulses the command. `hold: false` keeps the phase out of the Game Master's **Hold** list (a solid motor's burn cannot be held). |
+| `model` | Lua that defines `step()`, and optionally `init()` (called once, at the start) and `restart()` (called each time the sequence starts again: a fresh solid motor, say). |
+
+A failure mode's `symptoms`:
+
+```json
+{ "id": "igniter", "name": "Igniter failure", "summary": "...",
+  "symptoms": {
+    "clues": "The fire command comes on and PC gives a small pop from the igniter, but the grain never lights.",
+    "timing": { "endAtShutdown": true },
+    "physics": "fx.dud = true"
+  } }
+```
+
+| Field | Meaning |
+|---|---|
+| `clues` | What an operator watching HotFire should be able to spot. The Game Master shows it on the failure's card. |
+| `params[]` | The knobs the Game Master offers. In the scripts, `p.<key>` is the value. `{ "type": "number", "key", "label", "min", "max", "step", "unit", "default" }`, `{ "type": "choice", "key", "label", "options": [{ "value", "label" }], "default" }`, or `{ "type": "channel", "key", "label", "default", "options"? }`: a sensor id, from the listed ones or every sensor but the firing command. |
+| `timing` | Default timing, which the Game Master's card can change. `start`: `now`, `firing` (whenever the firing command is on) or `next-ignition` (when it next turns on); `delayS` before the start is checked; `rampS` to reach full strength; `durationS` (0: until cleared); `endAtShutdown`. |
+| `physics` | Lua run every step while the failure is active, **before** the model's step: it changes the engine through the `fx` table, which the model reads. |
+| `sensors` | Lua run every step while it is active, **after** the model's step: it changes what sensors report. |
+
+A failure needs a `physics` or a `sensors` script, or both. Failure modes without symptoms are detected but cannot be injected.
+
+## The model's Lua
+
+Each step, before the model runs, these globals are set:
+
+| Name | Value |
+|---|---|
+| `t`, `dt` | Simulated time and the step, seconds |
+| `command` | The firing command's value this step |
+| `phase`, `tPhase` | The phase id, and seconds into it |
+| `onFor`, `offFor` | Seconds the command has been on (0 on the step it turns on), or off |
+| `fx` | A fresh table each step, filled by active failures' physics scripts |
+| constants | Every spec constant: `throatArea`, `psiToPa`, … |
+| `SENSORS` | Every sensor id, in the spec's order |
+| `firingCommand` | The firing command's sensor id |
+
+The model, and the symptom scripts, call:
+
+| Function | What it does |
+|---|---|
+| `out(id, value, noise)` | Set the sensor's true reading this step, and optionally its noise (σ, in its unit). A value carries over to the next step until set again. |
+| `noise(id, σ)` | Set only the noise. |
+| `tone(id, hz, amplitude)` | Add a sine tone this step. |
+| `band(id, hz, q, rms)` | Add a resonance this step: noise through a band-pass filter. |
+| `get(id)` | The value and noise set this step. |
+| `quiet(id)` | No noise, tones or resonances this step: the sensor reads exactly its value. |
+| `pin(id, 'high' or 'low')` | The sensor reads the top or bottom of its range, with no noise. |
+| `range(id)` | The sensor's range, `lo, hi`. |
+| `lag(x, target, tau)` | `x` moved one step toward `target` with time constant `tau` seconds. |
+| `rand()`, `uniform(a, b)`, `gauss()` | Seeded random numbers: the same seed gives the same run. |
+| `clamp(x, a, b)` | |
+
+The model chooses its `fx` knobs and documents them. The solid motor's are `fx.noFire` (the igniter never fires), `fx.dud` (it fires but does not light the grain), `fx.throat` (throat area ÷ design) and `fx.breach` (0–1: hot gas through failed insulation). Several failures can be active at once, so a script combines with what is there: `fx.throat = (fx.throat or 1) * (1 + mem.g)`.
+
+## Symptom scripts
+
+A symptom script is the body of `function(level, age, p, mem)`:
+
+| Argument | Value |
+|---|---|
+| `level` | 0 → 1 while the failure ramps in, then 1 |
+| `age` | Seconds since it became active |
+| `p` | Its knob values: `p.channel`, `p.gain`, … |
+| `mem` | A table of its own that persists while it is active: a held reading, erosion so far |
+
+Some of the solid motor's:
+
+```lua
+-- Frozen sensor (sensors): hold the reading the sensor had when the fault started
+if mem.v == nil then mem.v = get(p.channel) end
+out(p.channel, mem.v)
+quiet(p.channel)
+
+-- Throat erosion (physics): the throat only wears while hot gas flows through it
+if burning then mem.g = (mem.g or 0) + p.rate / 100 * level * dt end
+fx.throat = (fx.throat or 1) * (1 + (mem.g or 0))
+
+-- Load cell fault (sensors)
+local v = get('LC_F')
+out('LC_F', v * (1 + level * p.gain / 100))
+```
+
+`burning` in the erosion script is a global the solid's model sets each step. A physics script runs before the step, so it sees the last step's value.
+
+## Errors
+
+The spec checks report structural mistakes by place, for example *failures.modes[6] (throat-erosion).symptoms.params[0] (rate): default must be between min and max*. The Game Master compiles the Lua when it starts. A syntax error names its place and line (*failures.modes[6] (throat-erosion).symptoms.physics:3: unexpected symbol near 'end'*), and the simulation does not start: the Game Master page says why. An error while it runs (*failures.modes[7] (loadcell).symptoms.sensors:1: no sensor "LC_X"*) is shown once, and that script is skipped for the step; the data keeps coming.
+
+## Tests
+
+Suite 18 of the [test report](TEST_REPORT.md) checks the format and its errors, the samples (the firing command on its exact sample, every reading in range, a tone at its frequency, the same run from the same seed), each failure's timing, and the cost. It also closes the loop: it runs the solid motor through HotFire's GPU pipeline into its detector, healthy and with each failure injected. The healthy runs must raise nothing. Each failure must open the rule that looks for it, with its true cause likely. The one exception is an open firing circuit, which those sensors cannot tell from a dead igniter, so the cause must stay possible and never be ruled out.

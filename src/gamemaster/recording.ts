@@ -20,17 +20,23 @@ export const RECORDING_FORMATS: Array<{ id: RecordingFormat; label: string; ext:
   { id: 'wav', label: 'WAV (float32)', ext: 'wav', mime: 'audio/wav' },
 ];
 
-const TAGS = CHANNELS.slice(0, NUM_RAW).map((c) => c.tag);
-
-/** Value of channel `ch`, sample `i`, from channel-major counts, in the chosen units. */
-function valueAt(counts: ArrayLike<number>, n: number, ch: number, i: number, units: RecordingUnits): number {
-  const x = counts[ch * n + i];
-  return units === 'counts' ? x : evalCal(CHANNELS[ch].cal, x);
+/** One column of a recording: its name, and its value at sample i as text-ready number. */
+interface Column {
+  name: string;
+  value: (i: number) => number;
+  /** Digits after the point (null: write the number as it is). */
+  digits: number | null;
 }
 
-/** Digits to write per channel: enough to keep the ADC's resolution. */
-const DIGITS = CHANNELS.slice(0, NUM_RAW).map((c) => Math.max(3, c.decimals + 3));
-const fmt = (v: number, ch: number, units: RecordingUnits) => (units === 'counts' ? String(v) : String(+v.toFixed(DIGITS[ch])));
+/** The biprop simulator's channel-major counts, as columns in the chosen units. */
+function bipropColumns(counts: ArrayLike<number>, n: number, units: RecordingUnits): Column[] {
+  return CHANNELS.slice(0, NUM_RAW).map((c, ch) => ({
+    name: c.tag,
+    value: (i: number) => (units === 'counts' ? counts[ch * n + i] : evalCal(c.cal, counts[ch * n + i])),
+    // enough digits to keep the ADC's resolution
+    digits: units === 'counts' ? null : Math.max(3, c.decimals + 3),
+  }));
+}
 
 export function writeRecording(
   counts: ArrayLike<number>,
@@ -39,10 +45,22 @@ export function writeRecording(
   format: RecordingFormat,
   units: RecordingUnits,
 ): ArrayBuffer {
-  if (format === 'wav') {
-    if (units !== 'eu') throw new Error('WAV has no place to say the values are ADC counts; write WAV in engineering units');
-    return wavFloat32(counts, n, sampleRate);
-  }
+  if (format === 'wav' && units !== 'eu') throw new Error('WAV has no place to say the values are ADC counts; write WAV in engineering units');
+  return write(bipropColumns(counts, n, units), n, sampleRate, format, units);
+}
+
+/** A spec simulation's engineering units (channel-major float32), one column per sensor id. */
+export function writeSpecRecording(values: Float32Array, n: number, sampleRate: number, format: RecordingFormat, ids: string[]): ArrayBuffer {
+  const cols = ids.map((name, ch) => ({ name, value: (i: number) => values[ch * n + i], digits: 4 }));
+  return write(cols, n, sampleRate, format, 'eu');
+}
+
+function write(cols: Column[], n: number, sampleRate: number, format: RecordingFormat, units: RecordingUnits): ArrayBuffer {
+  const fmt = (c: Column, i: number) => {
+    const v = c.value(i);
+    return c.digits === null ? v : +v.toFixed(c.digits);
+  };
+  if (format === 'wav') return wavFloat32(cols, n, sampleRate);
   const enc = new TextEncoder();
   if (format === 'csv' || format === 'tsv') {
     const d = format === 'csv' ? ',' : '\t';
@@ -50,39 +68,37 @@ export function writeRecording(
       `# source = Game Master simulation`,
       `# sample_rate = ${sampleRate}`,
       `# units = ${units}`,
-      ['t', ...TAGS].join(d),
+      ['t', ...cols.map((c) => c.name)].join(d),
     ];
     for (let i = 0; i < n; i++) {
       const row = [(i / sampleRate).toFixed(6)];
-      for (let ch = 0; ch < NUM_RAW; ch++) row.push(fmt(valueAt(counts, n, ch, i, units), ch, units));
+      for (const c of cols) row.push(String(fmt(c, i)));
       out.push(row.join(d));
     }
     return enc.encode(out.join('\n') + '\n').buffer as ArrayBuffer;
   }
   if (format === 'ndjson') {
-    const out: string[] = [
-      JSON.stringify({ hotfire: 1, type: 'stream', id: 'recording', source: 'Game Master simulation', sampleRate, units }),
-    ];
+    const out: string[] = [JSON.stringify({ hotfire: 1, type: 'stream', id: 'recording', source: 'Game Master simulation', sampleRate, units })];
     for (let i = 0; i < n; i++) {
       const rec: Record<string, number> = { t: +(i / sampleRate).toFixed(6) };
-      for (let ch = 0; ch < NUM_RAW; ch++) rec[TAGS[ch]] = +fmt(valueAt(counts, n, ch, i, units), ch, units);
+      for (const c of cols) rec[c.name] = fmt(c, i);
       out.push(JSON.stringify(rec));
     }
     return enc.encode(out.join('\n') + '\n').buffer as ArrayBuffer;
   }
   // json: one document, stream fields plus one array per channel
   const columns: Record<string, number[]> = {};
-  for (let ch = 0; ch < NUM_RAW; ch++) {
+  for (const c of cols) {
     const col = new Array<number>(n);
-    for (let i = 0; i < n; i++) col[i] = +fmt(valueAt(counts, n, ch, i, units), ch, units);
-    columns[TAGS[ch]] = col;
+    for (let i = 0; i < n; i++) col[i] = fmt(c, i);
+    columns[c.name] = col;
   }
   return enc.encode(JSON.stringify({ source: 'Game Master simulation', sampleRate, units, columns })).buffer as ArrayBuffer;
 }
 
-/** RIFF/WAVE, IEEE float 32-bit, 16 interleaved channels in the stand's standard order. */
-function wavFloat32(counts: ArrayLike<number>, n: number, sampleRate: number): ArrayBuffer {
-  const C = NUM_RAW;
+/** RIFF/WAVE, IEEE float 32-bit, the columns interleaved in order. */
+function wavFloat32(cols: Column[], n: number, sampleRate: number): ArrayBuffer {
+  const C = cols.length;
   const dataBytes = n * C * 4;
   const buf = new ArrayBuffer(44 + dataBytes);
   const dv = new DataView(buf);
@@ -102,7 +118,7 @@ function wavFloat32(counts: ArrayLike<number>, n: number, sampleRate: number): A
   dv.setUint32(40, dataBytes, true);
   let o = 44;
   for (let i = 0; i < n; i++) {
-    for (let ch = 0; ch < C; ch++, o += 4) dv.setFloat32(o, valueAt(counts, n, ch, i, 'eu'), true);
+    for (let ch = 0; ch < C; ch++, o += 4) dv.setFloat32(o, cols[ch].value(i), true);
   }
   return buf;
 }

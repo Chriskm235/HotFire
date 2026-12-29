@@ -1,26 +1,19 @@
 /**
  * Game Master: generates simulated hot-fire data for testing HotFire.
  *
- * The simulator runs in a worker (worker.ts) that streams to every open HotFire
- * viewer through the public ingest protocol, like any other data source. This
- * page controls it: test mode, quick anomalies, the fault library, and
- * recordings to download, and its "Operator console" tab (console-ui.ts) runs
- * the stand the way an operator would. It renders the state the worker reports back.
+ * The simulator runs in a worker that streams to every open HotFire viewer through the
+ * public ingest protocol, like any other data source. It simulates the engine spec HotFire
+ * runs (the same one, from this browser's storage or ?engine=): a spec with a `simulation`
+ * section runs its own Lua model and failure symptoms (spec-worker.ts); any other spec gets
+ * the example biprop's hand-written simulator (worker.ts), with its quick anomalies and the
+ * "Operator console" tab (console-ui.ts). This page controls it: test mode, the failure
+ * library, recordings to download. It renders the state the worker reports back.
  */
-import {
-  CATEGORIES,
-  FAULTS,
-  FAULT_BY_KIND,
-  describeParams,
-  describeTiming,
-  type FaultDef,
-  type FaultSnapshot,
-  type FaultSpec,
-  type FaultTiming,
-  type ParamDef,
-  type ParamValue,
-} from './sim/faults';
-import { PHASES, type Anomaly, type TestMode } from './sim/hotfire';
+import { CATEGORIES, FAULTS, describeTiming, type FaultTiming, type ParamDef, type ParamValue } from './sim/faults';
+import { PHASES, type Anomaly } from './sim/hotfire';
+import { loadActiveSpec } from '../shared/spec/active-spec';
+import { channelOptions, sequenceSeconds, timingOf } from '../shared/spec/simulation';
+import { FAILURE_CATEGORIES } from '../shared/spec/types';
 import { INGEST_CHANNEL } from '../shared/ingest-protocol';
 import { RECORDING_FORMATS, type RecordingFormat, type RecordingUnits } from './recording';
 import { STATE_MS, type PageToWorker, type SimState, type WorkerToPage } from './worker-link';
@@ -29,7 +22,72 @@ import { initConsole } from './console-ui';
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
-const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'game-master-simulator' });
+// ── which engine: the spec HotFire runs ─────────────────────────────────────
+const activeSpec = loadActiveSpec();
+const spec = activeSpec.set.spec;
+/** The spec simulates itself; otherwise the example biprop's simulator runs. */
+const specSim = !!spec.simulation;
+const BIPROP_ID = 'biprop-100lbf';
+
+/** A failure this page offers: the biprop's fault library, or a spec's failure modes that have symptoms. */
+interface Entry {
+  kind: string;
+  category: string;
+  name: string;
+  summary: string;
+  clues: string;
+  params: ParamDef[];
+  timing: FaultTiming;
+}
+type Snapshot = SimState['faults'][number];
+const sensorLabel = (id: string) => {
+  const c = spec.sensors.find((x) => x.id === id);
+  return c ? `${c.tag} · ${c.name}` : id;
+};
+const CATALOGUE: Entry[] = specSim
+  ? (spec.failures?.modes ?? [])
+      .filter((m) => m.symptoms)
+      .map((m) => ({
+        kind: m.id,
+        category: m.category ?? 'Other',
+        name: m.name,
+        summary: m.summary,
+        clues: m.symptoms!.clues,
+        // a sensor knob is a choice of the sensors it offers
+        params: (m.symptoms!.params ?? []).map((p): ParamDef =>
+          p.type === 'channel'
+            ? { key: p.key, label: p.label, type: 'choice', default: p.default, options: channelOptions(p, spec.sensors.map((x) => x.id), spec.roles.firingCommand).map((id) => ({ value: id, label: sensorLabel(id) })) }
+            : p,
+        ),
+        timing: timingOf(m),
+      }))
+  : FAULTS;
+const CATS: readonly string[] = specSim ? FAILURE_CATEGORIES.filter((c) => CATALOGUE.some((e) => e.category === c)) : CATEGORIES;
+const BY_KIND = new Map(CATALOGUE.map((e) => [e.kind, e]));
+/** Test modes: hold any phase the sequence allows. */
+const HOLDS = specSim ? spec.simulation!.phases.filter((p) => p.hold !== false).map((p) => ({ id: p.id, label: p.name })) : PHASES.map((p) => ({ id: p.id, label: p.label }));
+
+/** One-line summary of a fault's settings, e.g. "TC-WALL · Full scale (thermocouple burn-out)". */
+function describeParams(f: Snapshot): string {
+  const def = BY_KIND.get(f.kind);
+  if (!def) return '';
+  return def.params
+    .map((p) => {
+      const v = f.params[p.key] ?? p.default;
+      if (p.type === 'choice') {
+        const o = p.options.find((q) => q.value === String(v));
+        // a sensor is named by its tag
+        return p.key === 'channel' ? (o?.label.split(' · ')[0] ?? String(v)) : (o?.label ?? String(v));
+      }
+      return `${p.label.toLowerCase()} ${v} ${p.unit}`;
+    })
+    .join(' · ');
+}
+
+const worker = specSim
+  ? new Worker(new URL('./spec-worker.ts', import.meta.url), { type: 'module', name: 'game-master-spec-simulator' })
+  : new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'game-master-simulator' });
+if (specSim) worker.postMessage({ type: 'init', spec });
 const send = (m: PageToWorker) => worker.postMessage(m);
 const newUid = () => `gm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 
@@ -52,6 +110,10 @@ worker.onmessage = (e: MessageEvent<WorkerToPage>) => {
   } else if (m.type === 'recording-error') {
     recordBtn.disabled = false;
     $('gm-rec-msg').textContent = `Could not record: ${m.message}`;
+  } else if (m.type === 'sim-error') {
+    const note = $('gm-spec-note');
+    note.hidden = false;
+    note.textContent = `${spec.name}: the simulation's Lua failed. ${m.message}`;
   }
 };
 worker.onerror = (e) => {
@@ -63,25 +125,43 @@ addEventListener('pagehide', () => {
 });
 
 // a separate window, not a tab: browsers pause animation in hidden tabs, which would freeze HotFire's display
-const openViewer = () => window.open('./index.html', 'hotfire-viewer', 'popup,width=1440,height=900');
+// a spec chosen by ?engine= is passed on, so the viewer runs the same engine
+const viewerUrl = activeSpec.origin === 'url' ? `./index.html?engine=${encodeURIComponent(spec.id)}` : './index.html';
+const openViewer = () => window.open(viewerUrl, 'hotfire-viewer', 'popup,width=1440,height=900');
+document.querySelector('.brand .sub')!.textContent = specSim
+  ? `Simulating ${spec.name} from its engine spec · failure injection`
+  : 'Simulated hot-fire data for HotFire · failure injection · operator console';
+if (!specSim && spec.id !== BIPROP_ID) {
+  const note = $('gm-spec-note');
+  note.hidden = false;
+  note.textContent = `HotFire's engine spec, ${spec.name}, has no simulation section, so the Game Master is simulating the example biprop thruster instead.`;
+}
+if (specSim) {
+  // the quick anomalies and the operator console are the biprop stand's
+  document.querySelector<HTMLElement>('.seg[aria-label="Quick anomalies"]')!.hidden = true;
+  $('tab-console').hidden = true;
+  $('gm-about-sim').textContent = `The Game Master is a data source for HotFire, separate from it. A worker thread runs the engine spec's own Lua model of ${spec.name} in real time: ${spec.sensors.length} channels in engineering units at ${(spec.simulation!.sampleRate / 1000).toLocaleString('en')} kHz, the model stepped ${(spec.simulation!.modelRate ?? 1000).toLocaleString('en')} times a second and the samples between filled in with its noise, tones and resonances. It streams them to every HotFire viewer in this browser over a BroadcastChannel, using HotFire's public ingest protocol.`;
+  $('gm-about-faults').textContent = "Each failure here is one of the spec's failure modes, with Lua symptom scripts that change the engine's physics or what a sensor reports. HotFire's detector runs the same spec's rules, which never see the simulation: it sees only the data.";
+}
 $('gm-open-viewer').addEventListener('click', openViewer);
 $('gm-banner-open').addEventListener('click', openViewer);
 
 const modeSelect = $<HTMLSelectElement>('gm-mode');
 modeSelect.innerHTML =
   '<option value="auto">Full sequence (loop)</option>' +
-  PHASES.map((p) => `<option value="${p.id}">Hold: ${p.label}</option>`).join('') +
-  '<option value="console">Operator console</option>';
-const setMode = (mode: TestMode) => {
+  HOLDS.map((p) => `<option value="${p.id}">Hold: ${esc(p.label)}</option>`).join('') +
+  (specSim ? '' : '<option value="console">Operator console</option>');
+const setMode = (mode: string) => {
   send({ type: 'mode', mode });
   if (mode === 'console') showTab('console');
 };
-modeSelect.addEventListener('change', () => setMode(modeSelect.value as TestMode));
+modeSelect.addEventListener('change', () => setMode(modeSelect.value));
 
 // ── tabs: failure injection | operator console ──────────────────────────────
 type Tab = 'faults' | 'console';
 const tabs: Tab[] = ['faults', 'console'];
 function showTab(tab: Tab, focus = false) {
+  if (specSim && tab === 'console') return;
   for (const t of tabs) {
     const on = t === tab;
     const b = $(`tab-${t}`);
@@ -105,8 +185,8 @@ addEventListener('hashchange', () => location.hash === '#console' && showTab('co
 const operatorConsole = initConsole((command) => send({ type: 'console', command }), setMode);
 // ?mode=burn (or prefire, coast, pulse, purge) starts with the stand held in that phase; ?mode=console hands it to the operator console.
 const startMode = new URLSearchParams(location.search).get('mode');
-if (startMode && (startMode === 'console' || PHASES.some((p) => p.id === startMode))) {
-  setMode(startMode as TestMode);
+if (startMode && ((!specSim && startMode === 'console') || HOLDS.some((p) => p.id === startMode))) {
+  setMode(startMode);
   modeSelect.value = startMode;
 }
 
@@ -136,7 +216,7 @@ function renderStatus() {
     modeSelect.value = sim.mode;
     modeSelect.classList.toggle('held', sim.mode !== 'auto');
     // the operator console owns the stand while it is armed or firing: the mode can change only when it is SAFE
-    modeSelect.disabled = sim.console.inControl && !['safe', 'abort'].includes(sim.console.state);
+    modeSelect.disabled = !!sim.console?.inControl && !['safe', 'abort'].includes(sim.console.state);
   }
   quickUpdaters.forEach((u) => u());
 }
@@ -149,9 +229,17 @@ const recordBtn = $<HTMLButtonElement>('gm-rec-go');
 recFormat.addEventListener('change', () => {
   // WAV cannot say its values are counts
   const wav = recFormat.value === 'wav';
-  recUnits.disabled = wav;
+  recUnits.disabled = wav || specSim;
   if (wav) recUnits.value = 'eu';
 });
+if (specSim) {
+  recUnits.value = 'eu';
+  recUnits.disabled = true;
+  const rate = spec.simulation!.sampleRate;
+  $<HTMLSelectElement>('gm-rec-rate').innerHTML = `<option value="${rate}" selected>${(rate / 1000).toLocaleString('en')} kHz</option>`;
+  const seq = sequenceSeconds(spec.simulation!);
+  $<HTMLSelectElement>('gm-rec-seconds').innerHTML = [5, seq, 30].filter((v, i, a) => a.indexOf(v) === i).sort((a, b) => a - b).map((v) => `<option value="${v}"${v === seq ? ' selected' : ''}>${v} s${v === seq ? ' (one sequence)' : ''}</option>`).join('');
+}
 recordBtn.addEventListener('click', () => {
   recordBtn.disabled = true;
   $('gm-rec-msg').textContent = 'Simulating…';
@@ -165,8 +253,13 @@ recordBtn.addEventListener('click', () => {
 });
 
 // ── fault library ───────────────────────────────────────────────────────────
+interface FaultSpec {
+  kind: string;
+  params: Record<string, ParamValue>;
+  timing: FaultTiming;
+}
 interface Card {
-  def: FaultDef;
+  def: Entry;
   root: HTMLElement;
   read: () => FaultSpec;
 }
@@ -207,7 +300,7 @@ function timingControls(t: FaultTiming, id: string): string {
     </div>`;
 }
 
-function buildCard(def: FaultDef): Card {
+function buildCard(def: Entry): Card {
   const root = document.createElement('article');
   root.className = 'fault-card';
   root.dataset.kind = def.kind;
@@ -268,13 +361,13 @@ function buildCard(def: FaultDef): Card {
 }
 
 const library = $('gm-library');
-for (const cat of CATEGORIES) {
+for (const cat of CATS) {
   const h = document.createElement('h2');
   h.className = 'gm-cat';
   h.textContent = cat;
   const grid = document.createElement('div');
   grid.className = 'gm-grid';
-  for (const def of FAULTS.filter((f) => f.category === cat)) {
+  for (const def of CATALOGUE.filter((f) => f.category === cat)) {
     const card = buildCard(def);
     cards.push(card);
     grid.append(card.root);
@@ -285,7 +378,7 @@ for (const cat of CATEGORIES) {
 // ── random fault ────────────────────────────────────────────────────────────
 const randomBtn = $<HTMLButtonElement>('gm-random');
 randomBtn.addEventListener('click', () => {
-  const def = FAULTS[Math.floor(Math.random() * FAULTS.length)];
+  const def = CATALOGUE[Math.floor(Math.random() * CATALOGUE.length)];
   const params: Record<string, ParamValue> = {};
   for (const p of def.params) {
     if (p.type === 'choice') params[p.key] = p.options[Math.floor(Math.random() * p.options.length)].value;
@@ -302,7 +395,7 @@ const clearAll = $<HTMLButtonElement>('gm-clear-all');
 clearAll.addEventListener('click', () => send({ type: 'clear-all' }));
 
 // ── injected faults ─────────────────────────────────────────────────────────
-function stateLabel(f: FaultSnapshot, now: number): string {
+function stateLabel(f: Snapshot, now: number): string {
   if (f.state === 'active') return `ACTIVE ${f.activeFor!.toFixed(1)} s`;
   if (f.state === 'ended') return f.activeFor === null ? 'CANCELLED' : `ENDED after ${f.activeFor.toFixed(1)} s`;
   const wait = f.timing.delayS - (now - f.addedAt);
@@ -311,8 +404,8 @@ function stateLabel(f: FaultSnapshot, now: number): string {
   return f.timing.start === 'firing' ? 'ARMED · next firing' : 'ARMED';
 }
 
-function faultItem(f: FaultSnapshot, now: number): string {
-  const def = FAULT_BY_KIND[f.kind];
+function faultItem(f: Snapshot, now: number): string {
+  const def = BY_KIND.get(f.kind)!;
   const icon = f.state === 'active' ? '●' : f.state === 'armed' ? '◔' : '○';
   return `<li class="gm-fault ${f.state}">
     <div class="gf-head"><b>${esc(def.name)}</b><span class="gf-state"><span aria-hidden="true">${icon}</span> ${stateLabel(f, now)}</span>${

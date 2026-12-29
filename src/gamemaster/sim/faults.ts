@@ -40,21 +40,9 @@ export type ParamDef =
   | { key: string; label: string; type: 'number'; min: number; max: number; step: number; unit: string; default: number }
   | { key: string; label: string; type: 'choice'; options: Array<{ value: string; label: string }>; default: string };
 
-export interface FaultTiming {
-  /**
-   * 'now': as soon as any delay has passed. 'next-ignition': at the next main-valve opening.
-   * 'firing': whenever the valve is open (immediately if the engine is already firing).
-   */
-  start: 'now' | 'next-ignition' | 'firing';
-  /** Seconds to wait after the fault is added before the start condition is checked. */
-  delayS: number;
-  /** Seconds for the fault to grow from nothing to full strength (0 = all at once). */
-  rampS: number;
-  /** Seconds the fault lasts once active (0 = until cleared). */
-  durationS: number;
-  /** End the fault when the engine shuts down (not in the gaps of a pulse train). */
-  endAtShutdown: boolean;
-}
+/** When a fault starts and stops: the same timing an engine spec's failures use. */
+export type { FaultTiming } from '../../shared/spec/types';
+import type { FaultTiming } from '../../shared/spec/types';
 
 export interface FaultDef {
   kind: FaultKind;

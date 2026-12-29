@@ -19,7 +19,8 @@ import {
 } from '../shared/ingest-protocol';
 import { CHANNELS } from '../shared/channels';
 import type { StandSnapshot } from '../shared/stand';
-import { HotFireSimulator, SEQUENCE_PERIOD_S } from './sim/hotfire';
+import { HotFireSimulator, SEQUENCE_PERIOD_S, type TestMode } from './sim/hotfire';
+import type { FaultSpec } from './sim/faults';
 import { writeRecording, RECORDING_FORMATS } from './recording';
 import { blockMessages } from './stream-chunks';
 import { STATE_MS, type PageToWorker, type SimState, type WorkerToPage } from './worker-link';
@@ -132,7 +133,7 @@ self.onmessage = (e: MessageEvent<PageToWorker>) => {
   const m = e.data;
   switch (m.type) {
     case 'add':
-      sim.addFault(m.spec, 'gm', m.uid);
+      sim.addFault(m.spec as FaultSpec, 'gm', m.uid);
       break;
     case 'clear':
       sim.clearFault(m.uid);
@@ -141,7 +142,7 @@ self.onmessage = (e: MessageEvent<PageToWorker>) => {
       sim.clearAllFaults();
       break;
     case 'mode':
-      sim.setMode(m.mode);
+      sim.setMode(m.mode as TestMode);
       break;
     case 'inject':
       sim.inject(m.anomaly);
