@@ -1,8 +1,8 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-28T22:14:34.781Z
-- Result: **115 / 115 tests passed** (683 individual checks)
+- Date: 2026-12-29T00:17:44.435Z
+- Result: **117 / 117 tests passed** (701 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
 
@@ -1504,9 +1504,9 @@ _A broken sensor must not be mistaken for a broken engine. The detector checks e
 
 > sensor-intermittent → glitch:9: +sensor-intermittent ?sensor-open · evidence: brief spikes to the end of the range between normal readings
 
-### ✅ Feed-system faults: leaks, clogs, cavitation, helium, regulator and valve
+### ✅ Feed-system faults: leaks, clogs, cavitation, helium bubbles and slugs, regulator, and a valve that fails to close or closes slowly
 
-_Each changes the flows and pressures in its own pattern; the detector tells them apart by which side moved and what the tank, Pc and cell pressure did._
+_Each changes the flows and pressures in its own pattern; the detector tells them apart by which side moved and what the tank, Pc and cell pressure did. A slug of gas over-speeds its flowmeter at the moment Pc drops; a slow valve leaves Pc and the flow decaying for tens of milliseconds after cutoff._
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
@@ -1516,12 +1516,18 @@ _Each changes the flows and pressures in its own pattern; the detector tells the
 | clog: verdict on “Clog / partial blockage” | likely | likely | exact | PASS |
 | cavitation: anomaly "flow-low:0" raised | true | “Ox flow low” at T+ 2.10 s | — | PASS |
 | cavitation: verdict on “Cavitation” | likely | likely | exact | PASS |
-| gas-ingestion: anomaly "pc-low" raised | true | “Chamber pressure low for the metered flow” at T+ 2.10 s | — | PASS |
-| gas-ingestion: verdict on “Helium ingestion” | likely | likely | exact | PASS |
+| helium bubbles: anomaly "pc-low" raised | true | “Chamber pressure low for the metered flow” at T+ 2.10 s | — | PASS |
+| helium bubbles: verdict on “Helium ingestion” | likely | likely | exact | PASS |
+| helium slugs in the ox line: anomaly "pc-dropout" raised | true | “Chamber pressure drops out as the ox flowmeter spikes” at T+ 2.40 s | — | PASS |
+| helium slugs in the ox line: verdict on “Helium ingestion” | likely | likely | exact | PASS |
+| helium slugs in the fuel line: anomaly "pc-dropout" raised | true | “Chamber pressure drops out as the fuel flowmeter spikes” at T+ 2.40 s | — | PASS |
+| helium slugs in the fuel line: verdict on “Helium ingestion” | likely | likely | exact | PASS |
 | regulator: anomaly "flow-high:0" raised | true | “Ox flow high” at T+ 2.10 s | — | PASS |
 | regulator: verdict on “Pressurant regulator failure” | likely | likely | exact | PASS |
-| valve: anomaly "burning-shut" raised | true | “Combustion continues after cutoff” at T+ 0.60 s | — | PASS |
-| valve: verdict on “Main valve malfunction” | likely | likely | exact | PASS |
+| valve fails to close: anomaly "burning-shut" raised | true | “Combustion continues after cutoff” at T+ 0.60 s | — | PASS |
+| valve fails to close: verdict on “Main valve malfunction” | likely | likely | exact | PASS |
+| valve closes slowly (120 ms stroke): anomaly "slow-cutoff" raised | true | “Chamber pressure decays slowly after cutoff” at T+ 4.70 s | — | PASS |
+| valve closes slowly (120 ms stroke): verdict on “Main valve malfunction” | likely | likely | exact | PASS |
 
 > leak → flow-shut:0: +leak −valve −sensor-bias@FM-OX −sensor-drift@FM-OX · evidence: PT-OX sagging (240.4 psia)
 
@@ -1529,11 +1535,45 @@ _Each changes the flows and pressures in its own pattern; the detector tells the
 
 > cavitation → flow-low:0: ?clog −valve +cavitation −regulator −sensor-bias@FM-OX −sensor-drift@FM-OX · evidence: crackle at 5933 Hz in the vibration spectrum
 
-> gas-ingestion → pc-low: −no-light −leak +gas-ingestion −throat-erosion −sensor-stuck −sensor-bias@PC −sensor-drift@PC −sensor-bias · evidence: Pc (σ 1.6 psia) and the flow wander as bubbles pass
+> helium bubbles → pc-low: −no-light −leak +gas-ingestion −throat-erosion −sensor-stuck −sensor-bias@PC −sensor-drift@PC −sensor-bias · evidence: Pc (σ 1.6 psia) and the flow wander as bubbles pass
+
+> helium slugs in the ox line → pc-dropout: +gas-ingestion −sensor-intermittent@PC −sensor-intermittent@FM-OX −sensor-intermittent@FM-FU −cavitation · evidence: FM-OX over-reads by 23 % at the moment Pc drops: gas, not liquid, is passing the meter
+
+> helium slugs in the fuel line → pc-dropout: +gas-ingestion −sensor-intermittent@PC −sensor-intermittent@FM-OX −sensor-intermittent@FM-FU −cavitation · evidence: FM-FU over-reads by 23 % at the moment Pc drops: gas, not liquid, is passing the meter
 
 > regulator → flow-high:0: ?leak +regulator −sensor-bias@FM-OX −sensor-drift@FM-OX · evidence: PT-OX 300.1 psia vs 243 psia normal
 
-> valve → burning-shut: +valve −sensor-stuck −sensor-bias@PC −sensor-drift@PC · evidence: 46.1 g/s still flowing
+> valve fails to close → burning-shut: +valve −sensor-stuck −sensor-bias@PC −sensor-drift@PC · evidence: 46.1 g/s still flowing
+
+> valve closes slowly (120 ms stroke) → slow-cutoff: +valve −sensor-stuck@PC · evidence: the flowmeters still read up to 8.9 g/s 100 ms after the command: propellant keeps flowing while the valve closes
+
+### ✅ In a pulse train, a slow valve is told from a restriction by the impulse each pulse delivers
+
+_In a 50 ms pulse a valve with a 120 ms stroke never opens fully, so the pulses peak low, as they would with a clog. But a lag only spreads each pulse out: Pc averaged over the train still equals valve duty × full Pc, which a restriction cannot do. A valve stuck part-open lowers both, so the detector leaves the valve and the clog possible._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| slow valve: anomaly "pulse-short" raised | true | “Pulses fall short of full chamber pressure”: pulses peak at 88.3 psia; the tank pressures give 127.2 psia fully open (69 %) | — | PASS |
+| slow valve: main valve malfunction | likely | likely | exact | PASS |
+| slow valve: clog | ruled-out | ruled-out | exact | PASS |
+| valve stuck 30 % open: anomaly "pulse-short" raised | true | pulses peak at 39.4 psia; the tank pressures give 128.1 psia fully open (31 %) | — | PASS |
+| valve stuck 30 % open: main valve malfunction | possible | possible | exact | PASS |
+| valve stuck 30 % open: clog | possible | possible | exact | PASS |
+
+> slow valve: +valve −clog −sensor-bias@PC −sensor-drift@PC · Pc averages 101 % of valve duty × full Pc: each pulse still delivers its full impulse, spread out in time, as a slow valve does
+
+### ✅ At the viewer’s frame rate (an update every 16 ms) the stand stays quiet, and slow valves and gas slugs are still caught
+
+_In the browser the monitor window slides forward about 16 ms per frame instead of 100 ms, so each transient is seen in many overlapping windows. The valve rules time the cutoff from the share of the window the valve was still open, so they must work at both rates._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| healthy auto, 22 s: anomalies | none | none | exact | PASS |
+| healthy pulse, 6 s: anomalies | none | none | exact | PASS |
+| valve closes slowly: anomaly "slow-cutoff" raised | true | “Chamber pressure decays slowly after cutoff” at T+ 4.62 s | — | PASS |
+| valve closes slowly: verdict on “Main valve malfunction” | likely | likely | exact | PASS |
+| helium slugs in the ox line: anomaly "pc-dropout" raised | true | “Chamber pressure drops out as the ox flowmeter spikes” at T+ 2.38 s | — | PASS |
+| helium slugs in the ox line: verdict on “Helium ingestion” | likely | likely | exact | PASS |
 
 ### ✅ Combustion faults: hard start, chug, acoustic instability, no light, throat erosion, film-cooling loss
 

@@ -16,8 +16,12 @@ import { defaultSpec, type FaultKind, type ParamValue } from '../../gamemaster/s
 const FS = 20_000;
 const CHUNK = 2000; // 100 ms: one monitor window per chunk
 
-/** Run the stand for `seconds` with an optional fault (added at 0.5 s, with its default timing), feeding the detector every 100 ms. */
-async function runDetector(t: TestTools, mode: TestMode, seconds: number, fault?: { kind: FaultKind; params?: Record<string, ParamValue>; atS?: number; rampS?: number }) {
+/**
+ * Run the stand for `seconds` with an optional fault (added at 0.5 s, with its default timing), feeding the detector
+ * every `chunk` samples: 100 ms by default, or 320 (16 ms) to update as often as the viewer does at 60 frames/s.
+ */
+async function runDetector(t: TestTools, mode: TestMode, seconds: number, fault?: { kind: FaultKind; params?: Record<string, ParamValue>; atS?: number; rampS?: number }, chunk = CHUNK) {
+  const CHUNK = chunk;
   const engine = new TelemetryEngine(t.gpu.ctx, { sampleRate: FS, capacity: 1 << 18, maxChunk: CHUNK, fftSize: 4096 });
   const sim = new HotFireSimulator(FS, 3);
   sim.setMode(mode);
@@ -50,6 +54,8 @@ const verdicts = (a: Anomaly) => a.candidates.map((c) => `${c.verdict === 'likel
 /** One row of the diagnosis table: the fault, the anomaly it should raise, and the cause that should come out likely. */
 interface Case {
   kind: FaultKind;
+  /** Names the case when one fault kind appears more than once. */
+  label?: string;
   params?: Record<string, ParamValue>;
   rule: string;
   likely: FailureModeId;
@@ -59,14 +65,15 @@ interface Case {
 async function diagnose(t: TestTools, cases: Case[], seconds = 12) {
   for (const c of cases) {
     const { det } = await runDetector(t, 'auto', seconds, { kind: c.kind, params: c.params });
+    const k = c.label ?? c.kind;
     // a rule can fire more than once in a run (e.g. once per firing): take the instance that reached the best verdict
     const all = det.anomalies.filter((x) => x.rule === c.rule);
     const a = all.find((x) => x.candidates.some((k) => k.mode === c.likely && k.on === c.on && k.verdict === 'likely')) ?? all[0];
-    t.isTrue(`${c.kind}: anomaly "${c.rule}" raised`, !!a, a ? `“${a.title}” at T+ ${(a.start / FS).toFixed(2)} s` : `not raised; got ${det.anomalies.map((x) => x.rule).join(', ') || 'none'}`);
+    t.isTrue(`${k}: anomaly "${c.rule}" raised`, !!a, a ? `“${a.title}” at T+ ${(a.start / FS).toFixed(2)} s` : `not raised; got ${det.anomalies.map((x) => x.rule).join(', ') || 'none'}`);
     if (!a) continue;
     const cand = a.candidates.find((x) => x.mode === c.likely && x.on === c.on);
-    t.equal(`${c.kind}: verdict on “${name(c.likely, c.on)}”`, cand?.verdict ?? 'not listed', 'likely');
-    t.note(`${c.kind} → ${c.rule}: ${verdicts(a)}${cand?.why ? ` · evidence: ${cand.why}` : ''}`);
+    t.equal(`${k}: verdict on “${name(c.likely, c.on)}”`, cand?.verdict ?? 'not listed', 'likely');
+    t.note(`${k} → ${c.rule}: ${verdicts(a)}${cand?.why ? ` · evidence: ${cand.why}` : ''}`);
   }
 }
 
@@ -135,17 +142,59 @@ export const detectSuite = suite('14 · Failure detection: anomalies and their l
   ),
 
   test(
-    'Feed-system faults: leaks, clogs, cavitation, helium, regulator and valve',
-    'Each changes the flows and pressures in its own pattern; the detector tells them apart by which side moved and what the tank, Pc and cell pressure did.',
+    'Feed-system faults: leaks, clogs, cavitation, helium bubbles and slugs, regulator, and a valve that fails to close or closes slowly',
+    'Each changes the flows and pressures in its own pattern; the detector tells them apart by which side moved and what the tank, Pc and cell pressure did. A slug of gas over-speeds its flowmeter at the moment Pc drops; a slow valve leaves Pc and the flow decaying for tens of milliseconds after cutoff.',
     (t) =>
       diagnose(t, [
         { kind: 'leak', rule: 'flow-shut:0', likely: 'leak' },
         { kind: 'clog', rule: 'flow-low:1', likely: 'clog' },
         { kind: 'cavitation', rule: 'flow-low:0', likely: 'cavitation' },
-        { kind: 'gas-ingestion', rule: 'pc-low', likely: 'gas-ingestion' },
+        { kind: 'gas-ingestion', label: 'helium bubbles', rule: 'pc-low', likely: 'gas-ingestion' },
+        { kind: 'gas-ingestion', label: 'helium slugs in the ox line', params: { mode: 'slug' }, rule: 'pc-dropout', likely: 'gas-ingestion' },
+        { kind: 'gas-ingestion', label: 'helium slugs in the fuel line', params: { mode: 'slug', side: 'fu' }, rule: 'pc-dropout', likely: 'gas-ingestion' },
         { kind: 'regulator', rule: 'flow-high:0', likely: 'regulator' },
-        { kind: 'valve', rule: 'burning-shut', likely: 'valve' },
+        { kind: 'valve', label: 'valve fails to close', rule: 'burning-shut', likely: 'valve' },
+        { kind: 'valve', label: 'valve closes slowly (120 ms stroke)', params: { mode: 'slow' }, rule: 'slow-cutoff', likely: 'valve' },
       ]),
+  ),
+
+  test(
+    'In a pulse train, a slow valve is told from a restriction by the impulse each pulse delivers',
+    'In a 50 ms pulse a valve with a 120 ms stroke never opens fully, so the pulses peak low, as they would with a clog. But a lag only spreads each pulse out: Pc averaged over the train still equals valve duty × full Pc, which a restriction cannot do. A valve stuck part-open lowers both, so the detector leaves the valve and the clog possible.',
+    async (t) => {
+      const verdict = (a: Anomaly | undefined, mode: FailureModeId) => a?.candidates.find((c) => c.mode === mode && c.on === undefined)?.verdict ?? 'not listed';
+      const slow = (await runDetector(t, 'pulse', 6, { kind: 'valve', params: { mode: 'slow' } })).det.anomalies.find((x) => x.rule === 'pulse-short');
+      t.isTrue('slow valve: anomaly "pulse-short" raised', !!slow, slow ? `“${slow.title}”: ${slow.detail}` : 'not raised');
+      t.equal('slow valve: main valve malfunction', verdict(slow, 'valve'), 'likely');
+      t.equal('slow valve: clog', verdict(slow, 'clog'), 'ruled-out');
+      t.note(`slow valve: ${slow ? verdicts(slow) : ''} · ${slow?.candidates.find((c) => c.mode === 'valve')?.why ?? ''}`);
+      const stuck = (await runDetector(t, 'pulse', 6, { kind: 'valve', params: { mode: 'stuck' } })).det.anomalies.find((x) => x.rule === 'pulse-short');
+      t.isTrue('valve stuck 30 % open: anomaly "pulse-short" raised', !!stuck, stuck ? stuck.detail : 'not raised');
+      t.equal('valve stuck 30 % open: main valve malfunction', verdict(stuck, 'valve'), 'possible');
+      t.equal('valve stuck 30 % open: clog', verdict(stuck, 'clog'), 'possible');
+    },
+  ),
+
+  test(
+    'At the viewer’s frame rate (an update every 16 ms) the stand stays quiet, and slow valves and gas slugs are still caught',
+    'In the browser the monitor window slides forward about 16 ms per frame instead of 100 ms, so each transient is seen in many overlapping windows. The valve rules time the cutoff from the share of the window the valve was still open, so they must work at both rates.',
+    async (t) => {
+      const fast = (mode: TestMode, seconds: number, fault?: { kind: FaultKind; params?: Record<string, ParamValue> }) => runDetector(t, mode, seconds, fault, 320);
+      for (const [mode, s] of [['auto', 22], ['pulse', 6]] as Array<[TestMode, number]>) {
+        const { det } = await fast(mode, s);
+        t.equal(`healthy ${mode}, ${s} s: anomalies`, det.anomalies.map((a) => a.title).join('; ') || 'none', 'none');
+      }
+      for (const [label, fault, rule] of [
+        ['valve closes slowly', { kind: 'valve', params: { mode: 'slow' } }, 'slow-cutoff'],
+        ['helium slugs in the ox line', { kind: 'gas-ingestion', params: { mode: 'slug' } }, 'pc-dropout'],
+      ] as Array<[string, { kind: FaultKind; params: Record<string, ParamValue> }, string]>) {
+        const { det } = await fast('auto', 12, fault);
+        const a = det.anomalies.find((x) => x.rule === rule);
+        t.isTrue(`${label}: anomaly "${rule}" raised`, !!a, a ? `“${a.title}” at T+ ${(a.start / FS).toFixed(2)} s` : `not raised; got ${det.anomalies.map((x) => x.rule).join(', ') || 'none'}`);
+        const likely = fault.kind === 'valve' ? 'valve' : 'gas-ingestion';
+        t.equal(`${label}: verdict on “${name(likely)}”`, a?.candidates.find((c) => c.mode === likely && c.on === undefined)?.verdict ?? 'not listed', 'likely');
+      }
+    },
   ),
 
   test(

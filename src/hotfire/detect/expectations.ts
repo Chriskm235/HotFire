@@ -83,6 +83,14 @@ export const BANDS = {
   toneG: 2,
   /** Seconds after a valve opening in which a Pc spike over the redline counts as a hard start. */
   hardStartS: 0.3,
+  /** Pulse peaks below this fraction of the fully open Pc for the tank pressures fall short. Healthy 50 ms pulses reach it. */
+  pulsePeak: 0.85,
+  /** Pc per unit of valve duty within this fraction of the fully open Pc: each pulse delivers its full impulse. */
+  pulseImpulse: 0.12,
+  /** A flowmeter's 100 ms maximum over this multiple of its mean is a spike (healthy firing stays under 1.03, cavitation 1.12). */
+  fmSpike: 1.18,
+  /** Pc's 100 ms minimum under this fraction of its mean is a dropout (healthy firing stays above 0.96). */
+  pcDip: 0.88,
 } as const;
 
 /** Regulated run-tank pressure, psia: [ox, fuel] with no flow, and while firing. */

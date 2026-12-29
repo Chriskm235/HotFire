@@ -95,6 +95,18 @@ export interface Ctx {
   closedFor: number;
   /** Seconds since the valve last started to open (Infinity before the first opening). */
   sinceOpen: number;
+  /**
+   * The last cutoff after the valve had been open for at least one whole window, while the valve stays shut:
+   * seconds since the command went to 0 (exact, from the valve channel's mean in the window that saw it),
+   * the Pc of the last fully open window, and how long the valve had been open.
+   */
+  cutoff: { ago: number; pcBefore: number; openLen: number } | null;
+  /** While the valve is pulsing: seconds into the pulse train, and Pc per unit of valve duty over the last 2 s (GPU means summed). */
+  pulsing: { seconds: number; pcPerDuty: number | null } | null;
+  /** Highest GPU maximum of a channel over the last `overS` seconds of windows. */
+  recentMax: (ch: number, overS: number) => number;
+  /** Chamber pressure with the valve fully open at these tank pressures: nominal × the tanks' √ΔP flow. */
+  pcFull: () => number;
   firing: boolean;
   off: boolean;
   peak: MonitorInput['peak'];
@@ -161,6 +173,8 @@ const VERDICT_HOLD_S = 0.5;
 /** Seconds the valve must stay shut to end a firing episode (a pulse train's gaps are shorter). */
 const EPISODE_GAP_S = 0.3;
 const HISTORY_S = 3;
+/** Length of the GPU monitor window the detector reads (the engine's MONITOR_SECONDS), s. */
+const MONITOR_WINDOW_S = 0.1;
 
 const tag = (ch: number) => CHANNELS[ch].tag;
 const unit = (ch: number) => CHANNELS[ch].unit;
@@ -910,6 +924,156 @@ function processRules(): Rule[] {
       } },
     ],
   });
+
+  // ── valve timing ──
+  /** A Pc channel that cannot be trusted to follow the chamber. */
+  const pcSuspect = (c: Ctx) => c.isOpen(`pinned:${CH.PC}`) || c.isOpen(`frozen:${CH.PC}`) || c.isOpen(`glitch:${CH.PC}`);
+  /**
+   * Windows that start this long after the cutoff are judged: earlier ones still hold the healthy decay's
+   * first milliseconds, later ones have nothing left to see.
+   */
+  const CUT_FROM_S = 0.005;
+  const CUT_TO_S = 0.12;
+  /**
+   * Highest Pc a healthy cutoff leaves `a` seconds after the command, psia. Measured on the healthy stand: Pc holds
+   * about 6 ms (valve stroke, then the chamber empties), then falls with a ~6 ms time constant. Bound: 8 ms, then 8 ms.
+   */
+  const healthyTail = (pcBefore: number, a: number) => pcBefore * Math.exp(-Math.max(0, a - 0.008) / 0.008) + 3;
+  /** How long after the command the current window starts. */
+  const tailStart = (c: Ctx) => (c.cutoff ? c.cutoff.ago - MONITOR_WINDOW_S : -1);
+  rules.push({
+    id: 'slow-cutoff',
+    title: 'Chamber pressure decays slowly after cutoff',
+    comp: 'valve',
+    channels: [CH.PC, CH.VALVE],
+    persistS: 0,
+    clearS: 0.05, // judged only in the first ~0.1 s after each cutoff: the next clean cutoff clears it
+    holdS: 0,
+    eval: (c) => {
+      const k = c.cutoff;
+      if (!k || k.openLen < 0.3 || k.pcBefore < 30 || pcSuspect(c) || c.isOpen('burning-shut')) return null;
+      const a = tailStart(c);
+      if (a < CUT_FROM_S || a > CUT_TO_S) return null;
+      const pc = c.s[CH.PC];
+      const bound = healthyTail(k.pcBefore, a);
+      // still falling: a valve stuck part-open holds Pc up instead (that is burning-shut's business)
+      return pc.max > bound && pc.min < 0.6 * pc.max
+        ? { level: 1, detail: `Pc still ${f1(pc.max)} psia ${Math.round(a * 1000)} ms after the valve command shut (a valve that closes in a few ms leaves under ${f1(bound)} psia)` }
+        : { level: 0 };
+    },
+    candidates: [
+      {
+        mode: 'valve',
+        because: 'a main valve that strokes slowly keeps passing propellant for tens of milliseconds after the command',
+        test: (c, now) => {
+          if (!now || !c.cutoff) return null;
+          const q = Math.max(c.s[CH.MDOT_OX].max, c.s[CH.MDOT_FU].max);
+          return q > BANDS.flowShutGps[0] ? likely(`the flowmeters still read up to ${f1(q)} g/s ${Math.round(tailStart(c) * 1000)} ms after the command: propellant keeps flowing while the valve closes`) : null;
+        },
+      },
+      { mode: 'sensor-stuck', on: CH.PC, because: 'a frozen Pc transducer holds its last firing value', test: (c, now) => (now && c.sd(CH.PC) > 0 ? out('Pc is moving (σ > 0): it falls, just late') : null) },
+    ],
+  });
+  rules.push({
+    id: 'pulse-short',
+    title: 'Pulses fall short of full chamber pressure',
+    comp: 'valve',
+    channels: [CH.PC, CH.VALVE],
+    persistS: 0.5,
+    clearS: 1,
+    eval: (c) => {
+      const p = c.pulsing;
+      if (!p || p.seconds < 1 || pcSuspect(c)) return null;
+      const full = c.pcFull();
+      const peak = c.recentMax(CH.PC, 0.6);
+      if (full < 30) return null;
+      const r = peak / full;
+      return r < BANDS.pulsePeak ? { level: 1, detail: `pulses peak at ${f1(peak)} psia; the tank pressures give ${f1(full)} psia fully open (${pct(r)})` } : { level: 0 };
+    },
+    candidates: [
+      {
+        mode: 'valve',
+        because: 'a main valve that opens slowly never gets fully open in a short pulse; one stuck part-open never opens fully',
+        test: (c) => {
+          const q = c.pulsing?.pcPerDuty;
+          if (q == null) return null;
+          const r = q / c.pcFull();
+          return Math.abs(r - 1) < BANDS.pulseImpulse ? likely(`Pc averages ${pct(r)} of valve duty × full Pc: each pulse still delivers its full impulse, spread out in time, as a slow valve does`) : null;
+        },
+      },
+      {
+        mode: 'clog',
+        because: 'a restriction in the feed lowers the flow in every pulse',
+        test: (c) => {
+          const q = c.pulsing?.pcPerDuty;
+          if (q == null) return null;
+          const r = q / c.pcFull();
+          return Math.abs(r - 1) < BANDS.pulseImpulse ? out(`Pc averages ${pct(r)} of valve duty × full Pc: the pulses get their full propellant, only later`) : null;
+        },
+      },
+      ...sensorFaultsOn(CH.PC, (c) => {
+        const q = c.pulsing?.pcPerDuty;
+        if (q == null) return null;
+        const r = q / c.pcFull();
+        return Math.abs(r - 1) < BANDS.pulseImpulse ? `Pc averages ${pct(r)} of valve duty × full Pc: a Pc channel reading low would read low on average too` : null;
+      }),
+    ],
+  });
+
+  // ── gas slugs ──
+  /** Flowmeters running well above their own window mean: a turbine over-speeding in a pocket of gas. */
+  const fmSpikes = (c: Ctx) => SIDES.filter((d) => c.m(d.fm) > 0.3 * d.nominal && c.s[d.fm].max > BANDS.fmSpike * c.m(d.fm));
+  const pcDips = (c: Ctx) => c.s[CH.PC].min < BANDS.pcDip * c.m(CH.PC);
+  rules.push({
+    id: 'pc-dropout',
+    title: 'Chamber pressure drops out as a flowmeter spikes',
+    comp: 'chamber',
+    channels: [CH.PC, CH.MDOT_OX, CH.MDOT_FU],
+    persistS: 0,
+    clearS: 2.5, // slugs arrive a few times a second, with quiet windows between them
+    holdS: 0,
+    eval: (c) => {
+      if (!c.firing || pcSuspect(c)) return null;
+      const spikes = fmSpikes(c);
+      if (!pcDips(c) || !spikes.length) return { level: 0 };
+      const d = spikes[0];
+      return {
+        level: 1,
+        title: `Chamber pressure drops out as the ${d.name.toLowerCase()} flowmeter spikes`,
+        detail: `Pc dips to ${f1(c.s[CH.PC].min)} psia (mean ${f1(c.m(CH.PC))}) while ${tag(d.fm)} jumps to ${f1(c.s[d.fm].max)} g/s (mean ${f1(c.m(d.fm))})`,
+      };
+    },
+    candidates: [
+      {
+        mode: 'gas-ingestion',
+        because: 'a pocket of helium passing through the line over-speeds the turbine flowmeter while the chamber gets gas instead of propellant',
+        test: (c, now) => {
+          const d = now ? fmSpikes(c)[0] : undefined;
+          return d ? likely(`${tag(d.fm)} over-reads by ${Math.round((c.s[d.fm].max / c.m(d.fm) - 1) * 100)} % at the moment Pc drops: gas, not liquid, is passing the meter`) : null;
+        },
+      },
+      {
+        mode: 'sensor-intermittent',
+        on: CH.PC,
+        because: 'a loose connector on the Pc channel makes it drop out',
+        test: (c, now) => (now && c.s[CH.THRUST].min < 0.9 * c.m(CH.THRUST) ? out(`thrust dips with Pc (to ${f1(c.s[CH.THRUST].min)} N): the dropout is real`) : null),
+      },
+      ...SIDES.map((d): CandidateDef => ({
+        mode: 'sensor-intermittent',
+        on: d.fm,
+        because: `a loose connector on ${tag(d.fm)} makes it jump`,
+        test: (c, now) => (now && pcDips(c) && c.s[CH.THRUST].min < 0.9 * c.m(CH.THRUST) ? out('Pc and thrust drop at the same moment: the flow really changed') : null),
+      })),
+      {
+        mode: 'cavitation',
+        because: 'vapour cavities at a cavitating venturi choke the flow',
+        test: (c, now) => {
+          const d = now ? fmSpikes(c)[0] : undefined;
+          return d ? out(`${tag(d.fm)} over-reads (${f1(c.s[d.fm].max)} g/s): cavitation lowers the metered flow, it does not raise it`) : null;
+        },
+      },
+    ],
+  });
   return rules;
 }
 
@@ -934,7 +1098,10 @@ const MAX_ANOMALIES = 2000;
 export class FailureDetector {
   private states: RuleState[] = [];
   private nextId = 1;
-  private history: Array<{ t: number; means: number[] }> = [];
+  private history: Array<{ t: number; means: number[]; maxes: number[] }> = [];
+  /** The last cutoff after a whole open window (see Ctx.cutoff), and the Pc of the newest fully open window. */
+  private cutoff: { t: number; pcBefore: number; openLen: number } | null = null;
+  private lastOpenPc = 0;
   private lastEnd = -1;
   private valveState: 'open' | 'closed' | 'mixed' = 'closed';
   private openSince: number | null = null;
@@ -960,6 +1127,8 @@ export class FailureDetector {
     this.closedSince = 0;
     this.lastOpenStart = -Infinity;
     this.firing = null;
+    this.cutoff = null;
+    this.lastOpenPc = 0;
     this.anomalies.length = 0;
   }
 
@@ -985,7 +1154,7 @@ export class FailureDetector {
     // valve: open only if open for the whole window, shut only if shut for all of it
     const v: 'open' | 'closed' | 'mixed' = s[CH.VALVE].min > 0.5 ? 'open' : s[CH.VALVE].max < 0.5 ? 'closed' : 'mixed';
     this.trackValve(v, s, t, at, events);
-    this.history.push({ t, means: s.map((x) => x.mean) });
+    this.history.push({ t, means: s.map((x) => x.mean), maxes: s.map((x) => x.max) });
     while (this.history.length > 2 && this.history[0].t < t - HISTORY_S) this.history.shift();
 
     const openFor = this.openSince !== null ? t - this.openSince : 0;
@@ -1011,6 +1180,23 @@ export class FailureDetector {
       openFor,
       closedFor,
       sinceOpen: t - this.lastOpenStart,
+      cutoff: this.cutoff && v === 'closed' ? { ago: t - this.cutoff.t, pcBefore: this.cutoff.pcBefore, openLen: this.cutoff.openLen } : null,
+      pulsing: this.firing?.pulsingLogged
+        ? {
+            seconds: t - this.firing.start / rate,
+            pcPerDuty: (() => {
+              let pc = 0;
+              let duty = 0;
+              for (const h of this.history) if (h.t > t - 2) { pc += h.means[CH.PC]; duty += h.means[CH.VALVE]; }
+              return duty > 0 ? pc / duty : null;
+            })(),
+          }
+        : null,
+      recentMax: (ch, overS) => this.history.reduce((m, h) => (h.t > t - overS ? Math.max(m, h.maxes[ch]) : m), -Infinity),
+      pcFull: () => {
+        const q = SIDES.reduce((sum, d) => sum + d.nominal * Math.sqrt(Math.max(0, s[d.pt].mean - NOMINAL.pc_psia) / (TANK.firing[d.side] - NOMINAL.pc_psia)), 0);
+        return (NOMINAL.pc_psia * q) / NOMINAL_FLOW;
+      },
       firing,
       off,
       peak: input.peak,
@@ -1052,6 +1238,13 @@ export class FailureDetector {
 
   private trackValve(v: 'open' | 'closed' | 'mixed', s: WindowStats[], t: number, at: number, events: DetectorEvent[]): void {
     const was = this.valveState;
+    if (v === 'open') this.lastOpenPc = s[CH.PC].mean;
+    if (was === 'open' && v !== 'open' && this.openSince !== null) {
+      // the window holds the last of the open run then the shut valve: the open share of it says when the command dropped
+      const w = s[CH.VALVE].n / this.rate;
+      const cut = v === 'mixed' ? t - w + s[CH.VALVE].mean * w : t - w;
+      this.cutoff = { t: cut, pcBefore: this.lastOpenPc, openLen: cut - (this.openSince - w) };
+    } else if (v !== 'closed' && was === 'closed') this.cutoff = null; // the valve opens again
     if (v !== was) {
       if (v === 'open' || (v === 'mixed' && was === 'closed')) {
         if (was === 'closed') this.lastOpenStart = t - 0.05;
