@@ -101,10 +101,16 @@ export interface Ctx {
    * the Pc of the last fully open window, and how long the valve had been open.
    */
   cutoff: { ago: number; pcBefore: number; openLen: number } | null;
-  /** While the valve is pulsing: seconds into the pulse train, and Pc per unit of valve duty over the last 2 s (GPU means summed). */
-  pulsing: { seconds: number; pcPerDuty: number | null } | null;
+  /**
+   * While the valve is pulsing: seconds into the pulse train, and Pc and each side's metered flow per unit of valve
+   * duty over the last 2 s (GPU means summed; null before any duty). A lag in the valve or the chamber spreads a pulse
+   * out but keeps its area, so these are what a fully open valve would give, whatever the pulses look like.
+   */
+  pulsing: { seconds: number; pcPerDuty: number | null; flowPerDuty: [number, number] | null } | null;
   /** Highest GPU maximum of a channel over the last `overS` seconds of windows. */
   recentMax: (ch: number, overS: number) => number;
+  /** One side's flow with the valve fully open at its tank pressure: nominal × √((PT − Pc nominal) / (PT firing − Pc nominal)). */
+  flowFull: (side: 0 | 1) => number;
   /** Chamber pressure with the valve fully open at these tank pressures: nominal × the tanks' √ΔP flow. */
   pcFull: () => number;
   firing: boolean;
@@ -974,6 +980,18 @@ function processRules(): Rule[] {
       { mode: 'sensor-stuck', on: CH.PC, because: 'a frozen Pc transducer holds its last firing value', test: (c, now) => (now && c.sd(CH.PC) > 0 ? out('Pc is moving (σ > 0): it falls, just late') : null) },
     ],
   });
+  /** Pc per unit of valve duty ÷ full Pc: 1 when every pulse delivers its full impulse, however it is shaped. */
+  const impulse = (c: Ctx) => { const q = c.pulsing?.pcPerDuty; return q == null ? null : q / c.pcFull(); };
+  /** Metered flow per unit of duty ÷ full flow for the tank pressures. */
+  const flowShare = (c: Ctx) => { const q = c.pulsing?.flowPerDuty; return q ? (q[0] + q[1]) / (c.flowFull(0) + c.flowFull(1)) : null; };
+  const flowsShort = (c: Ctx) => (flowShare(c) ?? 1) < 1 - BANDS.pulseImpulse;
+  /** The pulse train's O/F (each side's metered flow summed over the same windows), and how far it is from nominal. */
+  const pulseOF = (c: Ctx) => {
+    const q = c.pulsing?.flowPerDuty;
+    if (!q || q[1] < 0.05 * NOMINAL.fu_gps) return null;
+    const of = q[0] / q[1];
+    return { of, skew: of / NOMINAL_OF - 1 };
+  };
   rules.push({
     id: 'pulse-short',
     title: 'Pulses fall short of full chamber pressure',
@@ -995,27 +1013,36 @@ function processRules(): Rule[] {
         mode: 'valve',
         because: 'a main valve that opens slowly never gets fully open in a short pulse; one stuck part-open never opens fully',
         test: (c) => {
-          const q = c.pulsing?.pcPerDuty;
-          if (q == null) return null;
-          const r = q / c.pcFull();
-          return Math.abs(r - 1) < BANDS.pulseImpulse ? likely(`Pc averages ${pct(r)} of valve duty × full Pc: each pulse still delivers its full impulse, spread out in time, as a slow valve does`) : null;
+          const r = impulse(c);
+          if (r === null) return null;
+          if (Math.abs(r - 1) < BANDS.pulseImpulse) return likely(`Pc averages ${pct(r)} of valve duty × full Pc: each pulse still delivers its full impulse, spread out in time, as a slow valve does`);
+          const p = pulseOF(c);
+          if (p === null) return null;
+          if (Math.abs(p.skew) > BANDS.pulseOfSkew[1]) return out(`the pulses' O/F is ${p.of.toFixed(2)} (normally ${NOMINAL_OF.toFixed(2)}): one propellant is short, but the main valve feeds both`);
+          return Math.abs(p.skew) < BANDS.pulseOfSkew[0] && flowsShort(c)
+            ? likely(`both propellants fell together (${pct(flowShare(c)!)} of full flow per unit of duty, O/F ${p.of.toFixed(2)} as normal): something common to both lines throttles every pulse, a main valve that does not open fully`)
+            : null;
         },
       },
       {
         mode: 'clog',
-        because: 'a restriction in the feed lowers the flow in every pulse',
+        because: 'a restriction in one feed line lowers that side\'s flow in every pulse',
         test: (c) => {
-          const q = c.pulsing?.pcPerDuty;
-          if (q == null) return null;
-          const r = q / c.pcFull();
-          return Math.abs(r - 1) < BANDS.pulseImpulse ? out(`Pc averages ${pct(r)} of valve duty × full Pc: the pulses get their full propellant, only later`) : null;
+          const r = impulse(c);
+          if (r === null) return null;
+          if (Math.abs(r - 1) < BANDS.pulseImpulse) return out(`Pc averages ${pct(r)} of valve duty × full Pc: the pulses get their full propellant, only later`);
+          const p = pulseOF(c);
+          if (p === null) return null;
+          if (Math.abs(p.skew) > BANDS.pulseOfSkew[1]) return likely(`the pulses' O/F is ${p.of.toFixed(2)} (normally ${NOMINAL_OF.toFixed(2)}): the ${p.skew > 0 ? 'fuel' : 'ox'} side delivers less than its share`);
+          return Math.abs(p.skew) < BANDS.pulseOfSkew[0] && flowsShort(c) ? out(`both propellants fell together (O/F ${p.of.toFixed(2)} as normal): a clog restricts one side`) : null;
         },
       },
       ...sensorFaultsOn(CH.PC, (c) => {
-        const q = c.pulsing?.pcPerDuty;
-        if (q == null) return null;
-        const r = q / c.pcFull();
-        return Math.abs(r - 1) < BANDS.pulseImpulse ? `Pc averages ${pct(r)} of valve duty × full Pc: a Pc channel reading low would read low on average too` : null;
+        const r = impulse(c);
+        if (r === null) return null;
+        if (Math.abs(r - 1) < BANDS.pulseImpulse) return `Pc averages ${pct(r)} of valve duty × full Pc: a Pc channel reading low would read low on average too`;
+        const q = flowShare(c);
+        return q !== null && flowsShort(c) && Math.abs(q - r) < BANDS.pulseImpulse ? `the flowmeters fell with Pc (${pct(q)} of full flow per unit of duty, Pc ${pct(r)}): the Pc reading is real` : null;
       }),
     ],
   });
@@ -1169,6 +1196,10 @@ export class FailureDetector {
     };
     const windowS = 0.1;
     const rampSigma = (ch: number) => Math.abs(slope(ch, 0.3) ?? 0) * windowS / Math.sqrt(12);
+    const flowFull = (side: 0 | 1) => {
+      const d = SIDES[side];
+      return d.nominal * Math.sqrt(Math.max(0, s[d.pt].mean - NOMINAL.pc_psia) / (TANK.firing[side] - NOMINAL.pc_psia));
+    };
     const openRules = new Set(this.states.filter((x) => x.anomaly).map((x) => x.rule.id));
     const c: Ctx = {
       at,
@@ -1184,19 +1215,25 @@ export class FailureDetector {
       pulsing: this.firing?.pulsingLogged
         ? {
             seconds: t - this.firing.start / rate,
-            pcPerDuty: (() => {
+            ...(() => {
               let pc = 0;
+              let ox = 0;
+              let fu = 0;
               let duty = 0;
-              for (const h of this.history) if (h.t > t - 2) { pc += h.means[CH.PC]; duty += h.means[CH.VALVE]; }
-              return duty > 0 ? pc / duty : null;
+              for (const h of this.history) {
+                if (h.t <= t - 2) continue;
+                pc += h.means[CH.PC];
+                ox += h.means[CH.MDOT_OX];
+                fu += h.means[CH.MDOT_FU];
+                duty += h.means[CH.VALVE];
+              }
+              return duty > 0 ? { pcPerDuty: pc / duty, flowPerDuty: [ox / duty, fu / duty] as [number, number] } : { pcPerDuty: null, flowPerDuty: null };
             })(),
           }
         : null,
       recentMax: (ch, overS) => this.history.reduce((m, h) => (h.t > t - overS ? Math.max(m, h.maxes[ch]) : m), -Infinity),
-      pcFull: () => {
-        const q = SIDES.reduce((sum, d) => sum + d.nominal * Math.sqrt(Math.max(0, s[d.pt].mean - NOMINAL.pc_psia) / (TANK.firing[d.side] - NOMINAL.pc_psia)), 0);
-        return (NOMINAL.pc_psia * q) / NOMINAL_FLOW;
-      },
+      flowFull: (side) => flowFull(side),
+      pcFull: () => (NOMINAL.pc_psia * (flowFull(0) + flowFull(1))) / NOMINAL_FLOW,
       firing,
       off,
       peak: input.peak,

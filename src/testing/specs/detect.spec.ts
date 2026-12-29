@@ -159,8 +159,8 @@ export const detectSuite = suite('14 · Failure detection: anomalies and their l
   ),
 
   test(
-    'In a pulse train, a slow valve is told from a restriction by the impulse each pulse delivers',
-    'In a 50 ms pulse a valve with a 120 ms stroke never opens fully, so the pulses peak low, as they would with a clog. But a lag only spreads each pulse out: Pc averaged over the train still equals valve duty × full Pc, which a restriction cannot do. A valve stuck part-open lowers both, so the detector leaves the valve and the clog possible.',
+    'In a pulse train, slow and stuck valves are told from a clog by each pulse’s impulse and O/F',
+    'In a 50 ms pulse a valve with a 120 ms stroke never opens fully, so the pulses peak low, as they would with a clog. But a lag only spreads each pulse out: Pc averaged over the train still equals valve duty × full Pc, which a restriction cannot do. A valve stuck part-open does lower the average, but it throttles both propellants together, so the pulses keep their normal O/F; a clog restricts one side and moves O/F.',
     async (t) => {
       const verdict = (a: Anomaly | undefined, mode: FailureModeId) => a?.candidates.find((c) => c.mode === mode && c.on === undefined)?.verdict ?? 'not listed';
       const slow = (await runDetector(t, 'pulse', 6, { kind: 'valve', params: { mode: 'slow' } })).det.anomalies.find((x) => x.rule === 'pulse-short');
@@ -170,13 +170,19 @@ export const detectSuite = suite('14 · Failure detection: anomalies and their l
       t.note(`slow valve: ${slow ? verdicts(slow) : ''} · ${slow?.candidates.find((c) => c.mode === 'valve')?.why ?? ''}`);
       const stuck = (await runDetector(t, 'pulse', 6, { kind: 'valve', params: { mode: 'stuck' } })).det.anomalies.find((x) => x.rule === 'pulse-short');
       t.isTrue('valve stuck 30 % open: anomaly "pulse-short" raised', !!stuck, stuck ? stuck.detail : 'not raised');
-      t.equal('valve stuck 30 % open: main valve malfunction', verdict(stuck, 'valve'), 'possible');
-      t.equal('valve stuck 30 % open: clog', verdict(stuck, 'clog'), 'possible');
+      t.equal('valve stuck 30 % open: main valve malfunction', verdict(stuck, 'valve'), 'likely');
+      t.equal('valve stuck 30 % open: clog', verdict(stuck, 'clog'), 'ruled-out');
+      t.note(`valve stuck 30 % open: ${stuck ? verdicts(stuck) : ''} · ${stuck?.candidates.find((c) => c.mode === 'valve')?.why ?? ''}`);
+      const clog = (await runDetector(t, 'pulse', 6, { kind: 'clog', params: { severity: 60 }, rampS: 0 })).det.anomalies.find((x) => x.rule === 'pulse-short');
+      t.isTrue('fuel filter 60 % clogged: anomaly "pulse-short" raised', !!clog, clog ? clog.detail : 'not raised');
+      t.equal('fuel filter 60 % clogged: clog', verdict(clog, 'clog'), 'likely');
+      t.equal('fuel filter 60 % clogged: main valve malfunction', verdict(clog, 'valve'), 'ruled-out');
+      t.note(`fuel filter 60 % clogged: ${clog ? verdicts(clog) : ''} · ${clog?.candidates.find((c) => c.mode === 'clog')?.why ?? ''}`);
     },
   ),
 
   test(
-    'At the viewer’s frame rate (an update every 16 ms) the stand stays quiet, and slow valves and gas slugs are still caught',
+    'At the viewer’s frame rate (an update every 16 ms) the stand stays quiet, and slow or stuck valves and gas slugs are still caught',
     'In the browser the monitor window slides forward about 16 ms per frame instead of 100 ms, so each transient is seen in many overlapping windows. The valve rules time the cutoff from the share of the window the valve was still open, so they must work at both rates.',
     async (t) => {
       const fast = (mode: TestMode, seconds: number, fault?: { kind: FaultKind; params?: Record<string, ParamValue> }) => runDetector(t, mode, seconds, fault, 320);
@@ -194,6 +200,9 @@ export const detectSuite = suite('14 · Failure detection: anomalies and their l
         const likely = fault.kind === 'valve' ? 'valve' : 'gas-ingestion';
         t.equal(`${label}: verdict on “${name(likely)}”`, a?.candidates.find((c) => c.mode === likely && c.on === undefined)?.verdict ?? 'not listed', 'likely');
       }
+      const stuck = (await runDetector(t, 'pulse', 6, { kind: 'valve', params: { mode: 'stuck' } }, 320)).det.anomalies.find((x) => x.rule === 'pulse-short');
+      t.isTrue('valve stuck 30 % open in a pulse train: anomaly "pulse-short" raised', !!stuck, stuck ? stuck.detail : 'not raised');
+      t.equal('valve stuck 30 % open in a pulse train: verdict on “Main valve malfunction”', stuck?.candidates.find((c) => c.mode === 'valve')?.verdict ?? 'not listed', 'likely');
     },
   ),
 

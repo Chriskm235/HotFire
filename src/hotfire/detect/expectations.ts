@@ -87,6 +87,8 @@ export const BANDS = {
   pulsePeak: 0.85,
   /** Pc per unit of valve duty within this fraction of the fully open Pc: each pulse delivers its full impulse. */
   pulseImpulse: 0.12,
+  /** A pulse train's O/F within the first fraction of nominal is normal (both propellants together); beyond the second, one side is short. */
+  pulseOfSkew: [0.05, 0.1],
   /** A flowmeter's 100 ms maximum over this multiple of its mean is a spike (healthy firing stays under 1.03, cavitation 1.12). */
   fmSpike: 1.18,
   /** Pc's 100 ms minimum under this fraction of its mean is a dropout (healthy firing stays above 0.96). */

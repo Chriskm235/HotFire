@@ -1,8 +1,8 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-29T00:17:44.435Z
-- Result: **117 / 117 tests passed** (701 individual checks)
+- Date: 2026-12-29T00:34:30.912Z
+- Result: **117 / 117 tests passed** (706 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
 
@@ -1547,9 +1547,9 @@ _Each changes the flows and pressures in its own pattern; the detector tells the
 
 > valve closes slowly (120 ms stroke) → slow-cutoff: +valve −sensor-stuck@PC · evidence: the flowmeters still read up to 8.9 g/s 100 ms after the command: propellant keeps flowing while the valve closes
 
-### ✅ In a pulse train, a slow valve is told from a restriction by the impulse each pulse delivers
+### ✅ In a pulse train, slow and stuck valves are told from a clog by each pulse’s impulse and O/F
 
-_In a 50 ms pulse a valve with a 120 ms stroke never opens fully, so the pulses peak low, as they would with a clog. But a lag only spreads each pulse out: Pc averaged over the train still equals valve duty × full Pc, which a restriction cannot do. A valve stuck part-open lowers both, so the detector leaves the valve and the clog possible._
+_In a 50 ms pulse a valve with a 120 ms stroke never opens fully, so the pulses peak low, as they would with a clog. But a lag only spreads each pulse out: Pc averaged over the train still equals valve duty × full Pc, which a restriction cannot do. A valve stuck part-open does lower the average, but it throttles both propellants together, so the pulses keep their normal O/F; a clog restricts one side and moves O/F._
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
@@ -1557,12 +1557,19 @@ _In a 50 ms pulse a valve with a 120 ms stroke never opens fully, so the pulses 
 | slow valve: main valve malfunction | likely | likely | exact | PASS |
 | slow valve: clog | ruled-out | ruled-out | exact | PASS |
 | valve stuck 30 % open: anomaly "pulse-short" raised | true | pulses peak at 39.4 psia; the tank pressures give 128.1 psia fully open (31 %) | — | PASS |
-| valve stuck 30 % open: main valve malfunction | possible | possible | exact | PASS |
-| valve stuck 30 % open: clog | possible | possible | exact | PASS |
+| valve stuck 30 % open: main valve malfunction | likely | likely | exact | PASS |
+| valve stuck 30 % open: clog | ruled-out | ruled-out | exact | PASS |
+| fuel filter 60 % clogged: anomaly "pulse-short" raised | true | pulses peak at 101.1 psia; the tank pressures give 127.6 psia fully open (79 %) | — | PASS |
+| fuel filter 60 % clogged: clog | likely | likely | exact | PASS |
+| fuel filter 60 % clogged: main valve malfunction | ruled-out | ruled-out | exact | PASS |
 
 > slow valve: +valve −clog −sensor-bias@PC −sensor-drift@PC · Pc averages 101 % of valve duty × full Pc: each pulse still delivers its full impulse, spread out in time, as a slow valve does
 
-### ✅ At the viewer’s frame rate (an update every 16 ms) the stand stays quiet, and slow valves and gas slugs are still caught
+> valve stuck 30 % open: +valve −clog −sensor-bias@PC −sensor-drift@PC · both propellants fell together (30 % of full flow per unit of duty, O/F 1.66 as normal): something common to both lines throttles every pulse, a main valve that does not open fully
+
+> fuel filter 60 % clogged: −valve +clog −sensor-bias@PC −sensor-drift@PC · the pulses' O/F is 4.15 (normally 1.65): the fuel side delivers less than its share
+
+### ✅ At the viewer’s frame rate (an update every 16 ms) the stand stays quiet, and slow or stuck valves and gas slugs are still caught
 
 _In the browser the monitor window slides forward about 16 ms per frame instead of 100 ms, so each transient is seen in many overlapping windows. The valve rules time the cutoff from the share of the window the valve was still open, so they must work at both rates._
 
@@ -1574,6 +1581,8 @@ _In the browser the monitor window slides forward about 16 ms per frame instead 
 | valve closes slowly: verdict on “Main valve malfunction” | likely | likely | exact | PASS |
 | helium slugs in the ox line: anomaly "pc-dropout" raised | true | “Chamber pressure drops out as the ox flowmeter spikes” at T+ 2.38 s | — | PASS |
 | helium slugs in the ox line: verdict on “Helium ingestion” | likely | likely | exact | PASS |
+| valve stuck 30 % open in a pulse train: anomaly "pulse-short" raised | true | pulses peak at 39.4 psia; the tank pressures give 128.1 psia fully open (31 %) | — | PASS |
+| valve stuck 30 % open in a pulse train: verdict on “Main valve malfunction” | likely | likely | exact | PASS |
 
 ### ✅ Combustion faults: hard start, chug, acoustic instability, no light, throat erosion, film-cooling loss
 
