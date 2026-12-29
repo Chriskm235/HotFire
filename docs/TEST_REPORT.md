@@ -1,8 +1,8 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-29T04:01:38.208Z
-- Result: **139 / 139 tests passed** (926 individual checks)
+- Date: 2026-12-29T04:26:20.503Z
+- Result: **140 / 140 tests passed** (941 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
 
@@ -803,15 +803,15 @@ _A part with no shape on the drawing could never be inspected; a connection to a
 | oxidiser path: helium → regulator → tank → feed line → valve → injector → chamber | true | true | — | PASS |
 | the valve feeds the injector with ox and fuel | fu, ox | fu, ox | exact | PASS |
 
-### ✅ HotFire’s failure modes and the Game Master’s faults are the same list, and every one shows up at a part
+### ✅ The biprop spec’s failure modes and the Game Master’s faults are the same list, and every one shows up at a part
 
-_The inspector tells the operator which failures can start at a part. HotFire keeps its own catalogue so it does not depend on the Game Master, so this test checks the two have not drifted apart: every failure the Game Master can simulate is one the operator is told about, and no part names a failure that does not exist._
+_The inspector tells the operator which failures can start at a part. The biprop spec keeps its own failure library so HotFire does not depend on the Game Master, so this test checks the two have not drifted apart: every failure the Game Master can simulate is one the operator is told about, and no part names a failure that does not exist._
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| in HotFire’s catalogue, not in the Game Master | none | none | exact | PASS |
-| in the Game Master, not in HotFire’s catalogue | none | none | exact | PASS |
-| failure modes a part names that the catalogue does not have | none | none | exact | PASS |
+| in the spec’s library, not in the Game Master | none | none | exact | PASS |
+| in the Game Master, not in the spec’s library | none | none | exact | PASS |
+| failure modes a part names that the library does not have | none | none | exact | PASS |
 | Game Master faults with no part | none | none | exact | PASS |
 
 ### ✅ Explanations quote the stand’s design numbers
@@ -1084,10 +1084,10 @@ _HotFire must work with any data source, and the Game Master must be replaceable
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| files found | true | 56 | — | PASS |
+| files found | true | 53 | — | PASS |
 | imports that cross between HotFire and the Game Master (shared may import only shared) | none | none | exact | PASS |
 
-> Read 56 files (36 HotFire, 10 Game Master, 10 shared) and 181 relative imports.
+> Read 53 files (33 HotFire, 10 Game Master, 10 shared) and 170 relative imports.
 
 ## 11 · Timeline: the whole run as block summaries, and scrubbing back through it
 
@@ -1445,7 +1445,7 @@ _The Game Master’s console, HotFire’s schematic and the shared valve list mu
 
 ## 14 · Failure detection: anomalies and their likely causes
 
-Subject: `src/hotfire/detect/detector.ts · expectations.ts · src/hotfire/run-log.ts`
+Subject: `src/shared/spec/examples/biprop-100lbf.hotfire.json (failures) · src/hotfire/detect/spec-detector.ts · src/hotfire/run-log.ts`
 
 ### ✅ The monitor window is the newest 100 ms at the live end, even while the timeline shows an older moment
 
@@ -1474,7 +1474,7 @@ _A detector that cries wolf gets ignored. Every rule must stay quiet through sta
 | burn, 8 s: anomalies | none | none | exact | PASS |
 | pulse, 8 s: anomalies | none | none | exact | PASS |
 
-> Milestones: 1.5 Main valve opened: firing · 2.1 Steady firing: Pc 125.0 psia, thrust 444.0 N, O/F 1.649 · 4.6 Main valve closed: firing lasted 3.10 s, peak Pc 131.0 psia · 6.5 Main valve pulsing · 6.5 Pulsed firing: 3.00 s at about 33 % valve duty, peak Pc 130.9 psia · 15.5 Main valve opened: firing · 16.2 Steady firing: Pc 125.0 psia, thrust 444.0 N, O/F 1.649 · 18.5 Main valve closed: firing lasted 3.00 s, peak Pc 130.8 psia · 20.5 Main valve pulsing
+> Milestones: 1.5 Main valve opened: firing · 2.1 Steady firing: PC 125.0 psia, LC-F 444.0 N, O/F 1.649 · 4.6 Main valve closed: firing lasted 3.10 s, peak PC 131.0 psia · 6.5 Main valve pulsing · 6.5 Pulsed firing: 3.00 s at about 33 % duty, peak PC 130.9 psia · 15.5 Main valve opened: firing · 16.2 Steady firing: PC 125.0 psia, LC-F 444.0 N, O/F 1.649 · 18.5 Main valve closed: firing lasted 3.00 s, peak PC 130.8 psia · 20.5 Main valve pulsing
 
 ### ✅ Sensor faults: each raises its anomaly and the true cause comes out likely
 
@@ -1482,30 +1482,30 @@ _A broken sensor must not be mistaken for a broken engine. The detector checks e
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| sensor-open: anomaly "pinned:8" raised | true | “TC-WALL pinned at full scale (1400.0 °C)” at T+ 0.60 s | — | PASS |
+| sensor-open: anomaly "pinned:TC_WALL" raised | true | “TC-WALL pinned at full scale (1400.0 °C)” at T+ 0.60 s | — | PASS |
 | sensor-open: verdict on “Sensor open circuit” | likely | likely | exact | PASS |
 | sensor-stuck: anomaly "pc-low" raised | true | “No combustion: chamber pressure near zero with propellant flowing” at T+ 2.10 s | — | PASS |
 | sensor-stuck: verdict on “Frozen sensor” | likely | likely | exact | PASS |
-| sensor-drift: anomaly "tank-high:0" raised | true | “Ox run-tank pressure high” at T+ 2.20 s | — | PASS |
+| sensor-drift: anomaly "tank-high:PT_OX" raised | true | “Ox run-tank pressure high” at T+ 2.20 s | — | PASS |
 | sensor-drift: verdict on “Sensor drift on PT-OX” | likely | likely | exact | PASS |
-| sensor-bias: anomaly "flow-high:0" raised | true | “Ox flow high” at T+ 2.10 s | — | PASS |
+| sensor-bias: anomaly "flow-high:FM_OX" raised | true | “Ox flow high” at T+ 2.10 s | — | PASS |
 | sensor-bias: verdict on “Calibration error on FM-OX” | likely | likely | exact | PASS |
-| sensor-noise: anomaly "noisy:7" raised | true | “LC-F unusually noisy” at T+ 1.00 s | — | PASS |
+| sensor-noise: anomaly "noisy:LC_F" raised | true | “LC-F unusually noisy” at T+ 1.00 s | — | PASS |
 | sensor-noise: verdict on “Ground loop / EMI pickup” | likely | likely | exact | PASS |
-| sensor-intermittent: anomaly "glitch:9" raised | true | “TC-THR spikes to full scale and back” at T+ 0.90 s | — | PASS |
+| sensor-intermittent: anomaly "glitch:TC_THR" raised | true | “TC-THR spikes to full scale and back” at T+ 0.90 s | — | PASS |
 | sensor-intermittent: verdict on “Intermittent connector” | likely | likely | exact | PASS |
 
-> sensor-open → pinned:8: +sensor-open −sensor-stuck −sensor-intermittent · evidence: jumped from 20.0 °C straight to the rail and stays flat
+> sensor-open → pinned:TC_WALL: +sensor-open −sensor-stuck −sensor-intermittent · evidence: jumped from 20.0 °C straight to the rail and stays flat
 
 > sensor-stuck → pc-low: ?no-light ?leak ?gas-ingestion ?throat-erosion +sensor-stuck ?sensor-bias@PC ?sensor-drift@PC −sensor-bias · evidence: Pc σ = 0 while firing
 
-> sensor-drift → tank-high:0: −regulator +sensor-bias@PT-OX +sensor-drift@PT-OX · evidence: FM-OX stayed at nominal while firing
+> sensor-drift → tank-high:PT_OX: −regulator +sensor-bias@PT-OX +sensor-drift@PT-OX · evidence: FM-OX stayed at nominal while firing
 
-> sensor-bias → flow-high:0: ?leak −regulator +sensor-bias@FM-OX +sensor-drift@FM-OX · evidence: Pc is nominal (125.0 psia), as if the flow had not changed
+> sensor-bias → flow-high:FM_OX: ?leak −regulator +sensor-bias@FM-OX +sensor-drift@FM-OX · evidence: Pc is nominal (125.0 psia), as if the flow had not changed
 
-> sensor-noise → noisy:7: ?loose-mount −chug +sensor-noise · evidence: only LC-F is noisy; PC are quiet
+> sensor-noise → noisy:LC_F: ?loose-mount −chug +sensor-noise · evidence: only LC-F is noisy; PC are quiet
 
-> sensor-intermittent → glitch:9: +sensor-intermittent ?sensor-open · evidence: brief spikes to the end of the range between normal readings
+> sensor-intermittent → glitch:TC_THR: +sensor-intermittent ?sensor-open · evidence: brief spikes to the end of the range between normal readings
 
 ### ✅ Feed-system faults: leaks, clogs, cavitation, helium bubbles and slugs, regulator, and a valve that fails to close or closes slowly
 
@@ -1513,11 +1513,11 @@ _Each changes the flows and pressures in its own pattern; the detector tells the
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| leak: anomaly "flow-shut:0" raised | true | “FM-OX reads 12.0 g/s with the main valve shut” at T+ 0.60 s | — | PASS |
+| leak: anomaly "flow-shut:FM_OX" raised | true | “FM-OX reads 12.0 g/s with the main valve shut” at T+ 0.60 s | — | PASS |
 | leak: verdict on “Propellant leak” | likely | likely | exact | PASS |
-| clog: anomaly "flow-low:1" raised | true | “Fuel flow low” at T+ 2.10 s | — | PASS |
+| clog: anomaly "flow-low:FM_FU" raised | true | “Fuel flow low” at T+ 2.10 s | — | PASS |
 | clog: verdict on “Clog / partial blockage” | likely | likely | exact | PASS |
-| cavitation: anomaly "flow-low:0" raised | true | “Ox flow low” at T+ 2.10 s | — | PASS |
+| cavitation: anomaly "flow-low:FM_OX" raised | true | “Ox flow low” at T+ 2.10 s | — | PASS |
 | cavitation: verdict on “Cavitation” | likely | likely | exact | PASS |
 | helium bubbles: anomaly "pc-low" raised | true | “Chamber pressure low for the metered flow” at T+ 2.10 s | — | PASS |
 | helium bubbles: verdict on “Helium ingestion” | likely | likely | exact | PASS |
@@ -1525,18 +1525,18 @@ _Each changes the flows and pressures in its own pattern; the detector tells the
 | helium slugs in the ox line: verdict on “Helium ingestion” | likely | likely | exact | PASS |
 | helium slugs in the fuel line: anomaly "pc-dropout" raised | true | “Chamber pressure drops out as the fuel flowmeter spikes” at T+ 2.40 s | — | PASS |
 | helium slugs in the fuel line: verdict on “Helium ingestion” | likely | likely | exact | PASS |
-| regulator: anomaly "flow-high:0" raised | true | “Ox flow high” at T+ 2.10 s | — | PASS |
+| regulator: anomaly "flow-high:FM_OX" raised | true | “Ox flow high” at T+ 2.10 s | — | PASS |
 | regulator: verdict on “Pressurant regulator failure” | likely | likely | exact | PASS |
 | valve fails to close: anomaly "burning-shut" raised | true | “Combustion continues after cutoff” at T+ 0.60 s | — | PASS |
 | valve fails to close: verdict on “Main valve malfunction” | likely | likely | exact | PASS |
 | valve closes slowly (120 ms stroke): anomaly "slow-cutoff" raised | true | “Chamber pressure decays slowly after cutoff” at T+ 4.70 s | — | PASS |
 | valve closes slowly (120 ms stroke): verdict on “Main valve malfunction” | likely | likely | exact | PASS |
 
-> leak → flow-shut:0: +leak −valve −sensor-bias@FM-OX −sensor-drift@FM-OX · evidence: PT-OX sagging (240.4 psia)
+> leak → flow-shut:FM_OX: +leak −valve −sensor-bias@FM-OX −sensor-drift@FM-OX · evidence: PT-OX sagging (240.4 psia)
 
-> clog → flow-low:1: +clog −valve ?cavitation −regulator −sensor-bias@FM-FU −sensor-drift@FM-FU · evidence: only this side dropped, with its tank pressure normal
+> clog → flow-low:FM_FU: +clog −valve ?cavitation −regulator −sensor-bias@FM-FU −sensor-drift@FM-FU · evidence: only this side dropped, with its tank pressure normal
 
-> cavitation → flow-low:0: ?clog −valve +cavitation −regulator −sensor-bias@FM-OX −sensor-drift@FM-OX · evidence: crackle at 5933 Hz in the vibration spectrum
+> cavitation → flow-low:FM_OX: ?clog −valve +cavitation −regulator −sensor-bias@FM-OX −sensor-drift@FM-OX · evidence: crackle at 5933 Hz in the vibration spectrum
 
 > helium bubbles → pc-low: −no-light −leak +gas-ingestion −throat-erosion −sensor-stuck −sensor-bias@PC −sensor-drift@PC −sensor-bias · evidence: Pc (σ 1.6 psia) and the flow wander as bubbles pass
 
@@ -1544,7 +1544,7 @@ _Each changes the flows and pressures in its own pattern; the detector tells the
 
 > helium slugs in the fuel line → pc-dropout: +gas-ingestion −sensor-intermittent@PC −sensor-intermittent@FM-OX −sensor-intermittent@FM-FU −cavitation · evidence: FM-FU over-reads by 23 % at the moment Pc drops: gas, not liquid, is passing the meter
 
-> regulator → flow-high:0: ?leak +regulator −sensor-bias@FM-OX −sensor-drift@FM-OX · evidence: PT-OX 300.1 psia vs 243 psia normal
+> regulator → flow-high:FM_OX: ?leak +regulator −sensor-bias@FM-OX −sensor-drift@FM-OX · evidence: PT-OX 300.1 psia vs 243 psia normal
 
 > valve fails to close → burning-shut: +valve −sensor-stuck −sensor-bias@PC −sensor-drift@PC · evidence: 46.1 g/s still flowing
 
@@ -1595,28 +1595,28 @@ _Rough or missing combustion must be told apart from sensor noise: the detector 
 |---|---|---|---|---|
 | hard-start: anomaly "hard-start" raised | true | “Pressure spike at ignition” at T+ 1.60 s | — | PASS |
 | hard-start: verdict on “Hard start” | likely | likely | exact | PASS |
-| chug: anomaly "noisy:0" raised | true | “PC unusually noisy” at T+ 2.10 s | — | PASS |
+| chug: anomaly "noisy:PC" raised | true | “PC unusually noisy” at T+ 2.10 s | — | PASS |
 | chug: verdict on “Chugging (low-frequency instability)” | likely | likely | exact | PASS |
-| acoustic: anomaly "noisy:0" raised | true | “PC unusually noisy” at T+ 2.10 s | — | PASS |
+| acoustic: anomaly "noisy:PC" raised | true | “PC unusually noisy” at T+ 2.10 s | — | PASS |
 | acoustic: verdict on “Acoustic combustion instability” | likely | likely | exact | PASS |
 | no-light: anomaly "pc-low" raised | true | “No combustion: chamber pressure near zero with propellant flowing” at T+ 2.10 s | — | PASS |
 | no-light: verdict on “Ignition failure (no light)” | likely | likely | exact | PASS |
 | throat-erosion: anomaly "thrust-high" raised | true | “Thrust high for the chamber pressure” at T+ 3.60 s | — | PASS |
 | throat-erosion: verdict on “Throat erosion” | likely | likely | exact | PASS |
-| cooling-loss: anomaly "temp-high:8" raised | true | “TC-WALL high” at T+ 3.50 s | — | PASS |
+| cooling-loss: anomaly "temp-high:TC_WALL" raised | true | “TC-WALL high” at T+ 3.50 s | — | PASS |
 | cooling-loss: verdict on “Loss of film cooling” | likely | likely | exact | PASS |
 
 > hard-start → hard-start: +hard-start −sensor-intermittent · evidence: both injector manifold pressures spiked with Pc: the pressure spike was real
 
-> chug → noisy:0: +chug −acoustic −gas-ingestion −cavitation −sensor-noise · evidence: a 181 Hz tone in the vibration spectrum
+> chug → noisy:PC: +chug −acoustic −gas-ingestion −cavitation −sensor-noise · evidence: a 181 Hz tone in the vibration spectrum
 
-> acoustic → noisy:0: −chug +acoustic −gas-ingestion −cavitation −sensor-noise · evidence: a strong 6201 Hz peak with Pc rough
+> acoustic → noisy:PC: −chug +acoustic −gas-ingestion −cavitation −sensor-noise · evidence: a strong 6201 Hz peak with Pc rough
 
 > no-light → pc-low: +no-light +leak −gas-ingestion ?throat-erosion −sensor-stuck ?sensor-bias@PC ?sensor-drift@PC −sensor-bias · evidence: TC-WALL still 20.0 °C after 2.9 s of flow
 
 > throat-erosion → thrust-high: +throat-erosion −sensor-stuck ?sensor-bias@PC ?sensor-drift@PC −sensor-bias@LC-F −sensor-drift@LC-F · evidence: Pc is 89 % of what the metered flow gives, thrust is not
 
-> cooling-loss → temp-high:8: +cooling-loss −acoustic −sensor-open −sensor-bias@TC-WALL −sensor-drift@TC-WALL · evidence: Pc, flows and combustion are all normal: only the wall is too hot
+> cooling-loss → temp-high:TC_WALL: +cooling-loss −acoustic −sensor-open −sensor-bias@TC-WALL −sensor-drift@TC-WALL · evidence: Pc, flows and combustion are all normal: only the wall is too hot
 
 ### ✅ Stand and facility faults: loose thrust mount, mysterious vibration, vacuum pump trip
 
@@ -1691,8 +1691,8 @@ _An imported bundle can come from anywhere. A bad one must be refused whole, wit
 | solid motor example: problems | none | none | exact | PASS |
 | wrong format tag: refused, message mentions "format" | true | not a HotFire engine spec (its "format" must be "hotfire-engine-spec") | — | PASS |
 | newer version: refused, message mentions "version" | true | spec version 99 is not supported (this HotFire reads version 1) | — | PASS |
-| sensor id with a dash: refused, message mentions "sensors[3]" | true | sensors[3] (PT-OX): id "PT-OX" must start with a letter and use only letters, digits and _ (it is a name in formulas and scripts) | schematic.parts[0] (he): inspect: "PT_OX" is not a channel id | schematic.parts[1] (reg-ox): inspect: "PT_OX" is not a channel id | schematic.parts[3] (tank-ox): inspect: "PT_OX" is not a channel id | schematic.parts[16] (daq): inspect: "PT_OX" is not a channel id | schematic.sensors[0] (PT_OX): sensor "PT_OX" is not a channel id | — | PASS |
-| two sensors with one id: refused, message mentions "PC" | true | sensors[1] (PC): id "PC" is already used by sensor sensors[0] (PC) | schematic.parts[5] (feed-ox): inspect: "PINJ_OX" is not a channel id | schematic.parts[8] (injector): inspect: "PINJ_OX" is not a channel id | schematic.parts[16] (daq): inspect: "PINJ_OX" is not a channel id | schematic.parts[17] (purge): inspect: "PINJ_OX" is not a channel id | schematic.sensors[3] (PINJ_OX): sensor "PINJ_OX" is not a channel id | — | PASS |
+| sensor id with a dash: refused, message mentions "sensors[3]" | true | sensors[3] (PT-OX): id "PT-OX" must start with a letter and use only letters, digits and _ (it is a name in formulas and scripts) (and 40 more) | — | PASS |
+| two sensors with one id: refused, message mentions "PC" | true | sensors[1] (PC): id "PC" is already used by sensor sensors[0] (PC) (and 13 more) | — | PASS |
 | range with lo above hi: refused, message mentions "range" | true | sensors[0] (PC): range.lo must be below range.hi | — | PASS |
 | group that does not exist: refused, message mentions "nowhere" | true | sensors[0] (PC): group "nowhere" is not one of the spec's groups (derived, pressure, thrust, flow, temperature, vibration, facility) | — | PASS |
 | formula naming an unknown id: refused, message mentions "FUEL" | true | derived[0] (OF): expression uses "FUEL", which is not a sensor, a constant or an earlier derived channel | — | PASS |
@@ -1975,6 +1975,11 @@ _A library that names a mode, channel or part that does not exist would open ano
 | a negative persist time → “persist must be a number of seconds ≥ 0” | true | failures.rules[2] (hang-fire): persist must be a number of seconds ≥ 0 | — | PASS |
 | an empty check → “needs a check” | true | failures.rules[4] (case-heating): needs a check (a Lua function body that returns a level) | — | PASS |
 | an unknown category → “category must be one of” | true | failures.modes[0] (sensor-open): category must be one of Sensors & DAQ, Feed system, Combustion, Engine & stand hardware, Facility, Other | — | PASS |
+| vars that leave out an each channel → “vars has nothing for "LC_F"” | true | failures.rules[1] (frozen:{ch}): vars has nothing for "LC_F" | — | PASS |
+| a part filled in from vars, checked per channel → “part "test-cell" is not a part of the schematic” | true | failures.rules[1] (frozen:{ch}): part "test-cell" is not a part of the schematic | — | PASS |
+| vars on a rule with no each list → “vars needs an each list” | true | failures.rules[2] (hang-fire): vars needs an each list | — | PASS |
+| a needs channel that does not exist → “needs: "TC_NOWHERE" is not a channel id” | true | failures.rules[2] (hang-fire): needs: "TC_NOWHERE" is not a channel id | — | PASS |
+| an episode steady list with an unknown channel → “failures.episodes.steady: must list channel ids” | true | failures.episodes.steady: must list channel ids | — | PASS |
 | validateSpec reports failure-library errors with the rest of the spec | true | failures.rules[2] (hang-fire): channels: "NOPE" is not a channel id | — | PASS |
 | a part naming a failure the library does not have → “"clog" is not a failure mode” | true | schematic.parts[5] (nozzle): faults: "clog" is not a failure mode of the failure library | — | PASS |
 
@@ -2005,7 +2010,7 @@ _The firing command (the spec's roles.firingCommand) drives the stand state the 
 
 ### ✅ A pinned sensor: the anomaly opens, the DAQ is ruled out, the sensor is left as the cause, and it clears
 
-_The same bookkeeping as the built-in detector: a check holds `persist` before an anomaly opens, a verdict holds `hold` (0.5 s) before it changes, the one cause left standing becomes likely, and the anomaly closes after `clear` (1 s) of healthy data._
+_The detector's bookkeeping: a check holds `persist` before an anomaly opens, a verdict holds `hold` (0.5 s) before it changes, the one cause left standing becomes likely, and the anomaly closes after `clear` (1 s) of healthy data._
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
@@ -2043,12 +2048,31 @@ _A source that sends a subset of the spec's sensors must not raise anomalies fro
 | PC absent, reading 0: anomalies | none | none | exact | PASS |
 | PC sent, reading 0: anomalies | rail:PC | rail:PC | exact | PASS |
 
+### ✅ The biprop example's library is valid and quotes the stand's datasheet numbers
+
+_The biprop thruster's detector is Lua in its spec, ported from HotFire's original TypeScript rules. Its numbers are typed into the library text, so this test reads them back and compares them with the operating point the Game Master's simulator is built on: if the stand's design changes, the library must change with it._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| the biprop library: no errors | none | none | exact | PASS |
+| its Lua compiles | none | none | exact | PASS |
+| failure modes | 21 | 21 | exact | PASS |
+| rules after expansion | 83 | 83 | exact | PASS |
+| flow-low:FM_FU: title and part filled in from its vars | Fuel flow low · feed-fu | Fuel flow low · feed-fu | exact | PASS |
+| … and a candidate's because | debris or frozen propellant restricts the fuel side | debris or frozen propellant restricts the fuel side | exact | PASS |
+| NOMINAL: Pc, ox and fuel flow | 125 / 94 / 57 | 125 / 94 / 57 | exact | PASS |
+| THRUST_PER_PSIA: nominal thrust ÷ nominal Pc | 3.552179 | 3.552179 | ± 1.0000e-9 | PASS |
+| SIDES: tank set and firing pressure, psia | Ox 250/243, Fuel 248/243 | Ox 250/243, Fuel 248/243 | exact | PASS |
+
 ### ✅ One Lua call per window is fast enough to run live
 
 _The detector runs once per 100 ms monitor window on the main thread. All of a window's rules run in one call into Lua; it must take a small part of a frame._
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| under 2 ms per window | true | 0.328 ms | — | PASS |
+| the solid motor: under 2 ms per window | true | 0.067 ms | — | PASS |
+| the biprop: under 2 ms per window | true | 0.333 ms | — | PASS |
 
-> 0.328 ms per window for 13 rules and 11 channels
+> 0.067 ms per window for 13 rules and 11 channels
+
+> 0.333 ms per window for the biprop's 83 rules and 19 channels

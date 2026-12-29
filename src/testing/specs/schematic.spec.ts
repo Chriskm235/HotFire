@@ -2,7 +2,6 @@ import { suite, test } from '../harness';
 import { BIPROP, CH, CHANNELS, NUM_CH, NUM_RAW } from '../../shared/channels';
 import { FEED_MODEL, NOMINAL } from '../../shared/operating-point';
 import { FAULTS } from '../../gamemaster/sim/faults';
-import { FAILURE_MODES } from '../../hotfire/failure-modes';
 import { HEAT_GLOW_MAX, flowFraction, heatGlow, inspectOf, inspectable, linksOf, rootOf } from '../../shared/spec/schematic';
 import { schematicSvg } from '../../hotfire/schematic/draw';
 
@@ -19,6 +18,7 @@ const part = (id: string) => def.parts.find((p) => p.id === id)!;
 const ids = (chs: number[]) => chs.map((c) => CHANNELS[c].id);
 const tagsOf = (list: string[]) => list.map((id) => CHANNELS[BIPROP.index(id)].tag).join(', ') || 'none';
 const parts = inspectable(def);
+const MODE_IDS = new Set(BIPROP.spec.failures!.modes.map((m) => m.id));
 
 export const schematicSuite = suite('9 · Engine schematic: sensor map and flow display', 'src/shared/spec/examples/biprop-100lbf.hotfire.json (schematic)', [
   test(
@@ -70,15 +70,15 @@ export const schematicSuite = suite('9 · Engine schematic: sensor map and flow 
     },
   ),
   test(
-    'HotFire’s failure modes and the Game Master’s faults are the same list, and every one shows up at a part',
-    'The inspector tells the operator which failures can start at a part. HotFire keeps its own catalogue so it does not depend on the Game Master, so this test checks the two have not drifted apart: every failure the Game Master can simulate is one the operator is told about, and no part names a failure that does not exist.',
+    'The biprop spec’s failure modes and the Game Master’s faults are the same list, and every one shows up at a part',
+    'The inspector tells the operator which failures can start at a part. The biprop spec keeps its own failure library so HotFire does not depend on the Game Master, so this test checks the two have not drifted apart: every failure the Game Master can simulate is one the operator is told about, and no part names a failure that does not exist.',
     async (t) => {
-      const hotfire = Object.keys(FAILURE_MODES).sort();
+      const hotfire = [...MODE_IDS].sort();
       const gm = FAULTS.map((f) => f.kind).sort();
-      t.equal('in HotFire’s catalogue, not in the Game Master', hotfire.filter((k) => !gm.includes(k as never)).join(', ') || 'none', 'none');
-      t.equal('in the Game Master, not in HotFire’s catalogue', gm.filter((k) => !hotfire.includes(k)).join(', ') || 'none', 'none');
-      const unknown = parts.flatMap((p) => (p.faults ?? []).filter((k) => !(k in FAILURE_MODES)).map((k) => `${p.id}: ${k}`));
-      t.equal('failure modes a part names that the catalogue does not have', unknown.join(', ') || 'none', 'none');
+      t.equal('in the spec’s library, not in the Game Master', hotfire.filter((k) => !gm.includes(k as never)).join(', ') || 'none', 'none');
+      t.equal('in the Game Master, not in the spec’s library', gm.filter((k) => !hotfire.includes(k)).join(', ') || 'none', 'none');
+      const unknown = parts.flatMap((p) => (p.faults ?? []).filter((k) => !MODE_IDS.has(k)).map((k) => `${p.id}: ${k}`));
+      t.equal('failure modes a part names that the library does not have', unknown.join(', ') || 'none', 'none');
       const used = new Set(parts.flatMap((p) => p.faults ?? []));
       const orphan = FAULTS.filter((f) => !used.has(f.kind)).map((f) => f.kind);
       t.equal('Game Master faults with no part', orphan.join(', ') || 'none', 'none');

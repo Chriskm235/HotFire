@@ -4,7 +4,6 @@
  * (src/gamemaster/) is one such source.
  */
 import { loadActiveSpec } from './active-spec';
-import { BipropView } from './biprop-view';
 import { SpecView } from './spec-view';
 import { GpuContext } from './gpu/context';
 import { TelemetryEngine, type Readout } from './gpu/engine';
@@ -18,8 +17,8 @@ import { Schematic } from './schematic';
 import { StandLog } from './stand-log';
 import { renderStandBadge } from './stand-badge';
 import { nf, hexToRgb } from './format';
-import { FailureDetector, type Anomaly } from './detect/detector';
-import { SpecDetector, type Detector } from './detect/spec-detector';
+import type { Anomaly } from './detect/detector';
+import { NO_DETECTOR, SpecDetector, type Detector } from './detect/spec-detector';
 import { RunLog, detectorEntry, standChanges } from './run-log';
 import { LogView } from './log-view';
 import { AnomalyInspector, causeSummary, sevIcon, shownSeverity, worstOf } from './anomaly-view';
@@ -61,8 +60,6 @@ async function start() {
   const active = loadActiveSpec();
   const set = active.set;
   const { channels: CHANNELS, numCh: NUM_CH, numRaw: NUM_RAW } = set;
-  /** The schematic and failure detector know the example biprop; they run on any spec with its sensors. */
-  const bip = new BipropView(set);
   $('engine-sub').textContent = `Hot-fire telemetry · ${set.spec.name}`;
   document.title = `HotFire · ${set.spec.name}`;
 
@@ -177,11 +174,10 @@ async function start() {
   });
 
   // ── failure detection and the run log ──────────────────────────────────────
-  // A spec with a failure library runs it (Lua); without one, the built-in detector runs if the spec has the example biprop's sensors.
+  // A spec with a failure library runs it (Lua); a spec without one, or whose library has errors, gets no detector.
   const built = set.spec.failures ? await SpecDetector.create(set) : null;
-  const fromSpec = !!built?.detector;
-  const detector: Detector = built?.detector ?? new FailureDetector();
-  const detecting = fromSpec || (!built && bip.usable);
+  const detector: Detector = built?.detector ?? NO_DETECTOR;
+  const detecting = !!built?.detector;
   if (built?.errors.length) console.error(`Failure library of ${set.spec.name}:\n${built.errors.join('\n')}`);
   const runLog = new RunLog();
   /** Last monitor window the detector has seen, the stand state last logged, and whether the stream's end is logged. */
@@ -756,11 +752,7 @@ async function start() {
     const mon = engine.latest?.monitor;
     if (hub.active && mon && mon.end > lastMonitorEnd && detecting) {
       lastMonitorEnd = mon.end;
-      // the spec's detector reads its channels in place; the built-in one reads the biprop's by their fixed places, re-indexed
-      const input = fromSpec
-        ? { end: mon.end, sampleRate: engine.sampleRate, stats: mon.stats, peak: mon.peak, absent }
-        : { end: mon.end, sampleRate: engine.sampleRate, stats: bip.stats(mon.stats), peak: mon.peak, absent: bip.absent(absent) };
-      for (const ev of detector.update(input)) {
+      for (const ev of detector.update({ end: mon.end, sampleRate: engine.sampleRate, stats: mon.stats, peak: mon.peak, absent })) {
         const d = detectorEntry(ev);
         runLog.add(ev.at, d.kind, d.text, d.detail, d.anomaly);
       }
@@ -948,7 +940,7 @@ async function start() {
         detKey = 'n/a';
         $('det-list').innerHTML = built?.errors.length
           ? `<li class="ok"><span class="icon" aria-hidden="true">⚠</span><span>The failure library of ${esc(set.spec.name)} has errors, so the detector is off (redlines are still checked):<span class="muted mono det-errs">${built.errors.map(esc).join('<br>')}</span></span></li>`
-          : `<li class="ok"><span class="icon" aria-hidden="true">ℹ</span>${esc(set.spec.name)} has no failure library, and not the example biprop thruster's sensors, so there is no failure detector. Redlines are still checked.</li>`;
+          : `<li class="ok"><span class="icon" aria-hidden="true">ℹ</span>${esc(set.spec.name)} has no failure library, so there is no failure detector. Redlines are still checked.</li>`;
       }
     } else if (dk !== detKey) {
       detKey = dk;

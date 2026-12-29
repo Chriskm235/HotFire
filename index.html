@@ -211,12 +211,12 @@
           <ul class="anom-list" id="anom-list"></ul>
           <details class="det-about">
             <summary>How the failure detector works</summary>
-            <p>Every frame the GPU reduces the newest 100 ms of every channel, whatever the timeline shows. The detector compares those numbers with what a healthy stand does, and with each other:</p>
+            <p>Every frame the GPU reduces the newest 100 ms of every channel, whatever the timeline shows. The detector runs the engine spec's failure library, rules written in Lua, which compare those numbers with what a healthy stand does, and with each other. The example biprop's look for:</p>
             <ul class="bullets">
               <li><b>Sensors reading what they should not:</b> pinned to the end of their range, frozen, spiking to a rail, or noisier than their usual σ.</li>
               <li><b>Values outside a safe margin:</b> Pc too low for the metered flow, thrust that does not match Pc, flows off nominal, tank pressures off their regulator setting, flow or combustion with the valve shut, an overheating wall, a rising cell pressure, a pressure spike at ignition, an unknown vibration tone, Pc still falling after cutoff (a slow valve), pulses that fall short of full Pc, Pc dropping out as a flowmeter spikes (gas slugs).</li>
             </ul>
-            <p>Each anomaly lists the failures from HotFire's own catalogue that could cause it. Each failure has a test that rules it out, or marks it likely, from the other channels. The tests run on every update while the anomaly lasts, so as the stand changes state (a firing starts, the valve shuts), causes are eliminated.</p>
+            <p>Each anomaly lists the failures from the spec's library that could cause it. Each failure has a test that rules it out, or marks it likely, from the other channels. The tests run on every update while the anomaly lasts, so as the stand changes state (a firing starts, the valve shuts), causes are eliminated.</p>
           </details>
         </aside>
       </div>

@@ -1,10 +1,10 @@
 import { suite, test, type TestTools } from '../harness';
 import { refStats } from '../reference';
-import { CH, CHANNELS, NUM_RAW } from '../../shared/channels';
+import { BIPROP, CH, CHANNELS, NUM_RAW } from '../../shared/channels';
 import { TelemetryEngine, MONITOR_SECONDS } from '../../hotfire/gpu/engine';
-import { FailureDetector, type Anomaly } from '../../hotfire/detect/detector';
+import type { Anomaly } from '../../hotfire/detect/detector';
+import { SpecDetector } from '../../hotfire/detect/spec-detector';
 import { RunLog, detectorEntry, standChanges } from '../../hotfire/run-log';
-import { FAILURE_MODES, type FailureModeId } from '../../hotfire/failure-modes';
 import { HotFireSimulator, type TestMode } from '../../gamemaster/sim/hotfire';
 import { defaultSpec, type FaultKind, type ParamValue } from '../../gamemaster/sim/faults';
 
@@ -25,7 +25,7 @@ async function runDetector(t: TestTools, mode: TestMode, seconds: number, fault?
   const engine = new TelemetryEngine(t.gpu.ctx, { sampleRate: FS, capacity: 1 << 18, maxChunk: CHUNK, fftSize: 4096 });
   const sim = new HotFireSimulator(FS, 3);
   sim.setMode(mode);
-  const det = new FailureDetector();
+  const det = (await SpecDetector.create(BIPROP)).detector!;
   const log = new RunLog();
   const steps = Math.round((seconds * FS) / CHUNK);
   const faultStep = Math.round(((fault?.atS ?? 0.5) * FS) / CHUNK);
@@ -48,7 +48,8 @@ async function runDetector(t: TestTools, mode: TestMode, seconds: number, fault?
   return { det, log };
 }
 
-const name = (mode: FailureModeId, on?: number) => FAILURE_MODES[mode].name + (on === undefined ? '' : ` on ${CHANNELS[on].tag}`);
+const MODES = new Map(BIPROP.spec.failures!.modes.map((m) => [m.id, m.name]));
+const name = (mode: FaultKind, on?: number) => MODES.get(mode)! + (on === undefined ? '' : ` on ${CHANNELS[on].tag}`);
 const verdicts = (a: Anomaly) => a.candidates.map((c) => `${c.verdict === 'likely' ? '+' : c.verdict === 'ruled-out' ? '−' : '?'}${c.mode}${c.on === undefined ? '' : '@' + CHANNELS[c.on].tag}`).join(' ');
 
 /** One row of the diagnosis table: the fault, the anomaly it should raise, and the cause that should come out likely. */
@@ -58,7 +59,7 @@ interface Case {
   label?: string;
   params?: Record<string, ParamValue>;
   rule: string;
-  likely: FailureModeId;
+  likely: FaultKind;
   on?: number;
 }
 
@@ -77,7 +78,7 @@ async function diagnose(t: TestTools, cases: Case[], seconds = 12) {
   }
 }
 
-export const detectSuite = suite('14 · Failure detection: anomalies and their likely causes', 'src/hotfire/detect/detector.ts · expectations.ts · src/hotfire/run-log.ts', [
+export const detectSuite = suite('14 · Failure detection: anomalies and their likely causes', 'src/shared/spec/examples/biprop-100lbf.hotfire.json (failures) · src/hotfire/detect/spec-detector.ts · src/hotfire/run-log.ts', [
   test(
     'The monitor window is the newest 100 ms at the live end, even while the timeline shows an older moment',
     'The detector must watch the stand now, whatever the operator is reviewing. This checks the GPU’s monitor statistics against a float64 reduction of the last 2,000 samples.',
@@ -120,7 +121,7 @@ export const detectSuite = suite('14 · Failure detection: anomalies and their l
         if (mode === 'auto') {
           const ms = log.entries.filter((e) => e.kind === 'milestone').map((e) => `${(e.at / FS).toFixed(1)} ${e.text}`);
           t.note(`Milestones: ${ms.join(' · ')}`);
-          t.isTrue('auto: a steady firing is logged', ms.some((x) => x.includes('Steady firing: Pc 125.0 psia')), `${ms.length} milestones`);
+          t.isTrue('auto: a steady firing is logged', ms.some((x) => x.includes('Steady firing: PC 125.0 psia')), `${ms.length} milestones`);
           t.isTrue('auto: the pulse train is logged as one pulsed firing', ms.some((x) => x.includes('Pulsed firing')), `${ms.length} milestones`);
         }
       }
@@ -132,12 +133,12 @@ export const detectSuite = suite('14 · Failure detection: anomalies and their l
     'A broken sensor must not be mistaken for a broken engine. The detector checks each suspect channel against the channels that should agree with it.',
     (t) =>
       diagnose(t, [
-        { kind: 'sensor-open', rule: `pinned:${CH.T_WALL}`, likely: 'sensor-open' },
+        { kind: 'sensor-open', rule: 'pinned:TC_WALL', likely: 'sensor-open' },
         { kind: 'sensor-stuck', rule: 'pc-low', likely: 'sensor-stuck' },
-        { kind: 'sensor-drift', rule: 'tank-high:0', likely: 'sensor-drift', on: CH.PTANK_OX },
-        { kind: 'sensor-bias', rule: 'flow-high:0', likely: 'sensor-bias', on: CH.MDOT_OX },
-        { kind: 'sensor-noise', rule: `noisy:${CH.THRUST}`, likely: 'sensor-noise' },
-        { kind: 'sensor-intermittent', rule: `glitch:${CH.T_THROAT}`, likely: 'sensor-intermittent' },
+        { kind: 'sensor-drift', rule: 'tank-high:PT_OX', likely: 'sensor-drift', on: CH.PTANK_OX },
+        { kind: 'sensor-bias', rule: 'flow-high:FM_OX', likely: 'sensor-bias', on: CH.MDOT_OX },
+        { kind: 'sensor-noise', rule: 'noisy:LC_F', likely: 'sensor-noise' },
+        { kind: 'sensor-intermittent', rule: 'glitch:TC_THR', likely: 'sensor-intermittent' },
       ]),
   ),
 
@@ -146,13 +147,13 @@ export const detectSuite = suite('14 · Failure detection: anomalies and their l
     'Each changes the flows and pressures in its own pattern; the detector tells them apart by which side moved and what the tank, Pc and cell pressure did. A slug of gas over-speeds its flowmeter at the moment Pc drops; a slow valve leaves Pc and the flow decaying for tens of milliseconds after cutoff.',
     (t) =>
       diagnose(t, [
-        { kind: 'leak', rule: 'flow-shut:0', likely: 'leak' },
-        { kind: 'clog', rule: 'flow-low:1', likely: 'clog' },
-        { kind: 'cavitation', rule: 'flow-low:0', likely: 'cavitation' },
+        { kind: 'leak', rule: 'flow-shut:FM_OX', likely: 'leak' },
+        { kind: 'clog', rule: 'flow-low:FM_FU', likely: 'clog' },
+        { kind: 'cavitation', rule: 'flow-low:FM_OX', likely: 'cavitation' },
         { kind: 'gas-ingestion', label: 'helium bubbles', rule: 'pc-low', likely: 'gas-ingestion' },
         { kind: 'gas-ingestion', label: 'helium slugs in the ox line', params: { mode: 'slug' }, rule: 'pc-dropout', likely: 'gas-ingestion' },
         { kind: 'gas-ingestion', label: 'helium slugs in the fuel line', params: { mode: 'slug', side: 'fu' }, rule: 'pc-dropout', likely: 'gas-ingestion' },
-        { kind: 'regulator', rule: 'flow-high:0', likely: 'regulator' },
+        { kind: 'regulator', rule: 'flow-high:FM_OX', likely: 'regulator' },
         { kind: 'valve', label: 'valve fails to close', rule: 'burning-shut', likely: 'valve' },
         { kind: 'valve', label: 'valve closes slowly (120 ms stroke)', params: { mode: 'slow' }, rule: 'slow-cutoff', likely: 'valve' },
       ]),
@@ -162,7 +163,7 @@ export const detectSuite = suite('14 · Failure detection: anomalies and their l
     'In a pulse train, slow and stuck valves are told from a clog by each pulse’s impulse and O/F',
     'In a 50 ms pulse a valve with a 120 ms stroke never opens fully, so the pulses peak low, as they would with a clog. But a lag only spreads each pulse out: Pc averaged over the train still equals valve duty × full Pc, which a restriction cannot do. A valve stuck part-open does lower the average, but it throttles both propellants together, so the pulses keep their normal O/F; a clog restricts one side and moves O/F.',
     async (t) => {
-      const verdict = (a: Anomaly | undefined, mode: FailureModeId) => a?.candidates.find((c) => c.mode === mode && c.on === undefined)?.verdict ?? 'not listed';
+      const verdict = (a: Anomaly | undefined, mode: FaultKind) => a?.candidates.find((c) => c.mode === mode && c.on === undefined)?.verdict ?? 'not listed';
       const slow = (await runDetector(t, 'pulse', 6, { kind: 'valve', params: { mode: 'slow' } })).det.anomalies.find((x) => x.rule === 'pulse-short');
       t.isTrue('slow valve: anomaly "pulse-short" raised', !!slow, slow ? `“${slow.title}”: ${slow.detail}` : 'not raised');
       t.equal('slow valve: main valve malfunction', verdict(slow, 'valve'), 'likely');
@@ -212,11 +213,11 @@ export const detectSuite = suite('14 · Failure detection: anomalies and their l
     (t) =>
       diagnose(t, [
         { kind: 'hard-start', rule: 'hard-start', likely: 'hard-start' },
-        { kind: 'chug', rule: `noisy:${CH.PC}`, likely: 'chug' },
-        { kind: 'acoustic', rule: `noisy:${CH.PC}`, likely: 'acoustic' },
+        { kind: 'chug', rule: 'noisy:PC', likely: 'chug' },
+        { kind: 'acoustic', rule: 'noisy:PC', likely: 'acoustic' },
         { kind: 'no-light', rule: 'pc-low', likely: 'no-light' },
         { kind: 'throat-erosion', rule: 'thrust-high', likely: 'throat-erosion' },
-        { kind: 'cooling-loss', rule: `temp-high:${CH.T_WALL}`, likely: 'cooling-loss' },
+        { kind: 'cooling-loss', rule: 'temp-high:TC_WALL', likely: 'cooling-loss' },
       ]),
   ),
 
@@ -237,10 +238,10 @@ export const detectSuite = suite('14 · Failure detection: anomalies and their l
     async (t) => {
       // the auto sequence's first burn ends at 4.6 s; the clog starts at full strength at 4.2 s, near its end
       const { det, log } = await runDetector(t, 'auto', 17.5, { kind: 'clog', atS: 4.2, rampS: 0 });
-      const a = det.anomalies.find((x) => x.rule === 'flow-low:1');
+      const a = det.anomalies.find((x) => x.rule === 'flow-low:FM_FU');
       t.isTrue('anomaly "Fuel flow low" raised during the first burn', !!a && a.start / FS < 4.7, a ? `T+ ${(a.start / FS).toFixed(2)} s` : 'not raised');
       if (!a) return;
-      const verdictAt = (mode: FailureModeId) => a.candidates.find((c) => c.mode === mode)!;
+      const verdictAt = (mode: FaultKind) => a.candidates.find((c) => c.mode === mode)!;
       const clog = verdictAt('clog');
       t.equal('clog: verdict', clog.verdict, 'likely');
       t.isTrue('clog: decided during the second burn (after 15.5 s), not during the shutdown', clog.at / FS > 15.5, `T+ ${(clog.at / FS).toFixed(2)} s`);

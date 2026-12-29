@@ -1,7 +1,7 @@
 /**
  * The failure detector for any engine: its rules and failure modes come from the spec's failure
  * library (EngineSpec.failures), its checks and tests are Lua run by the LuaHost, and this class
- * keeps the bookkeeping the built-in biprop detector does, with the same meaning: a check must hold
+ * keeps the bookkeeping: a check must hold
  * `persist` seconds to open an anomaly and be clear `clear` seconds to close it, a candidate's verdict
  * changes once its evidence has held `hold` seconds, a ruled-out cause stays ruled out, and the one
  * cause left standing when every other is ruled out becomes likely.
@@ -15,7 +15,7 @@ import type { FailureModeDef } from '../../shared/spec/types';
 import type { Anomaly, DetectorEvent, MonitorInput, Severity } from './detector';
 import { LuaHost, type HostState, type RuleResult } from './lua-host';
 
-/** What main.ts needs of a detector, built-in or spec-driven. */
+/** What main.ts needs of a detector. */
 export interface Detector {
   readonly anomalies: Anomaly[];
   readonly open: Anomaly[];
@@ -24,9 +24,14 @@ export interface Detector {
   reset(): void;
 }
 
+/** For a spec with no failure library (or one with errors): it never reports anything. */
+export const NO_DETECTOR: Detector = { anomalies: [], open: [], activeAt: () => [], update: () => [], reset: () => {} };
+
 interface RuleState {
   rule: ExpandedRule;
   channels: number[];
+  /** Every channel it reads: its own and the ones it needs. */
+  reads: number[];
   comp: string;
   since: number | null;
   clearSince: number | null;
@@ -68,6 +73,7 @@ export class SpecDetector implements Detector {
     this.states = host.rules.map((rule) => ({
       rule,
       channels: rule.channels.map((id) => set.index(id)),
+      reads: [...rule.channels, ...rule.needs].map((id) => set.index(id)),
       comp: rule.part ?? (sch ? (homeOf(sch, rule.channels[0]) ?? '') : ''),
       since: null,
       clearSince: null,
@@ -147,8 +153,8 @@ export class SpecDetector implements Detector {
       flat[k * 6 + 5] = w.exceedances;
     });
     const gone = input.absent;
-    const flags = this.states.map((x) => (gone && x.channels.some((ch) => gone.has(ch)) ? 'skip' : x.anomaly ? 'open' : 'shut') as 'open' | 'shut' | 'skip');
-    const res = this.host.run(st, flat, flags);
+    const flags = this.states.map((x) => (gone && x.reads.some((ch) => gone.has(ch)) ? 'skip' : x.anomaly ? 'open' : 'shut') as 'open' | 'shut' | 'skip');
+    const res = this.host.run(st, flat, flags, this.states.map((x) => x.since));
     for (const e of res.errors) {
       const last = this.errorsSeen.get(e);
       if (last !== undefined && t - last < ERROR_REPEAT_S) continue;
@@ -187,6 +193,9 @@ export class SpecDetector implements Detector {
     const f = this.episode;
     if (!f) return;
     const cmdTag = this.set.channels[ci].tag;
+    const ep = this.set.spec.failures?.episodes;
+    const onText = ep?.on ?? `${cmdTag} on`;
+    const offText = ep?.off ?? `${cmdTag} off`;
     if (hp >= 0) f.peak = Math.max(f.peak, s[hp].max);
     if (v !== 'off') {
       f.duty += s[ci].mean;
@@ -195,8 +204,9 @@ export class SpecDetector implements Detector {
     const onFor = this.onSince !== null ? t - this.onSince : 0;
     if (!f.steadyLogged && v === 'on' && onFor >= this.steadyAfter) {
       f.steadyLogged = true;
-      events.push({ type: 'milestone', at: f.start, text: `${cmdTag} on: firing` });
-      const read = head.slice(0, 3).map((k) => {
+      events.push({ type: 'milestone', at: f.start, text: `${onText}: firing` });
+      const quote = ep?.steady ? ep.steady.map((id) => this.set.index(id)) : head.slice(0, 3);
+      const read = quote.map((k) => {
         const c = this.set.channels[k];
         return `${c.tag} ${s[k].mean.toFixed(c.decimals)}${c.unit ? ' ' + c.unit : ''}`;
       });
@@ -204,14 +214,14 @@ export class SpecDetector implements Detector {
     }
     if (!f.steadyLogged && !f.pulsingLogged && v !== 'on' && (at - f.start) / this.rate >= 2 * this.steadyAfter) {
       f.pulsingLogged = true;
-      events.push({ type: 'milestone', at: f.start, text: `${cmdTag} pulsing` });
+      events.push({ type: 'milestone', at: f.start, text: ep?.pulsing ?? `${cmdTag} pulsing` });
     }
     if (v === 'off' && this.offSince !== null && t - this.offSince >= EPISODE_GAP_S) {
       const dur = (f.lastOn - f.start) / this.rate;
       const pc = hp >= 0 ? this.set.channels[hp] : null;
       const peak = pc && Number.isFinite(f.peak) ? `, peak ${pc.tag} ${f.peak.toFixed(pc.decimals)}${pc.unit ? ' ' + pc.unit : ''}` : '';
       const text = f.steadyLogged
-        ? `${cmdTag} off: firing lasted ${dur.toFixed(2)} s${peak}`
+        ? `${offText}: firing lasted ${dur.toFixed(2)} s${peak}`
         : dur < this.steadyAfter + 0.1
           ? `Short firing: ${dur.toFixed(2)} s${peak}`
           : `Pulsed firing: ${dur.toFixed(2)} s at about ${Math.round((100 * f.duty) / Math.max(1, f.windows))} % duty${peak}`;

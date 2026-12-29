@@ -8,13 +8,16 @@ import type { WindowStats } from '../../hotfire/gpu/kernels/finalize';
 import { checkFailures } from '../../hotfire/detect/lua-host';
 import { SpecDetector } from '../../hotfire/detect/spec-detector';
 import solidJson from '../../shared/spec/examples/solid-motor.hotfire.json';
+import { BIPROP } from '../../shared/channels';
+import { FEED_MODEL, NOMINAL, nominalPerformance } from '../../shared/operating-point';
 
 /**
  * Phase 3 of the engine spec: the failure library lives in the spec, as failure modes and rules
  * whose checks and tests are Lua. These tests check the library's structure is validated, that
  * per-channel rules expand, that Lua errors are reported by rule, and that the spec-driven detector
- * keeps the built-in one's bookkeeping (persist, clear, verdict hold, the last cause standing)
- * on the solid motor's example library, fed synthetic GPU window statistics.
+ * keeps its bookkeeping (persist, clear, verdict hold, the last cause standing)
+ * on the solid motor's example library, fed synthetic GPU window statistics. The biprop example's
+ * library (its detector, checked against the Game Master in suite 14) is checked here for its numbers.
  */
 const SOLID_SPEC = validateSpec(solidJson).spec!;
 const SOLID = new ChannelSet(SOLID_SPEC);
@@ -31,11 +34,11 @@ const BURN: Record<string, [number, number]> = { ...REST, PC: [780, 4], LC_F: [2
 type Scene = Record<string, [number, number]>;
 
 /** One window's statistics: the sensors as given, the derived channels from their means (as the GPU computes them). */
-function windowStats(scene: Scene): WindowStats[] {
-  const means = SOLID.sensors.map((c) => scene[c.id][0]);
-  const derived = SOLID.deriveReference(means);
-  return SOLID.channels.map((c, k) => {
-    const [mean, sd] = k < SOLID.numRaw ? scene[c.id] : [derived[k - SOLID.numRaw], 0];
+function windowStats(scene: Scene, set: ChannelSet = SOLID): WindowStats[] {
+  const means = set.sensors.map((c) => scene[c.id][0]);
+  const derived = set.deriveReference(means);
+  return set.channels.map((c, k) => {
+    const [mean, sd] = k < set.numRaw ? scene[c.id] : [derived[k - set.numRaw], 0];
     return {
       n: WINDOW, mean, variance: sd * sd, std: sd, min: mean - 2 * sd, max: mean + 2 * sd, exceedances: 0, firstExceedance: null, firstExceedanceAgo: null,
       axisLo: 0, axisHi: 1, limitLoFrac: null, limitHiFrac: null, windowSeconds: WINDOW / RATE,
@@ -92,6 +95,12 @@ export const failuresSpecSuite = suite('17 · Engine spec failure library and Lu
         ['a negative persist time', (f) => (f.rules[2].persist = -1), 'persist must be a number of seconds ≥ 0'],
         ['an empty check', (f) => (f.rules[4].check = '  '), 'needs a check'],
         ['an unknown category', (f) => ((f.modes[0] as { category: string }).category = 'Gremlins'), 'category must be one of'],
+        // per-channel placeholders (vars), the channels a rule needs, and the firing-episode log lines
+        ['vars that leave out an each channel', (f) => (f.rules[1].vars = { PC: { what: 'chamber' } }), 'vars has nothing for "LC_F"'],
+        ['a part filled in from vars, checked per channel', (f) => Object.assign(f.rules[1], { vars: { PC: { home: 'motor' }, LC_F: { home: 'test-cell' } }, part: '{home}' }), 'part "test-cell" is not a part of the schematic'],
+        ['vars on a rule with no each list', (f) => (f.rules[2].vars = { PC: { x: 'y' } }), 'vars needs an each list'],
+        ['a needs channel that does not exist', (f) => (f.rules[2].needs = ['LC_F', 'TC_NOWHERE']), 'needs: "TC_NOWHERE" is not a channel id'],
+        ['an episode steady list with an unknown channel', (f) => (f.episodes = { steady: ['PC', 'THRUST'] }), 'failures.episodes.steady: must list channel ids'],
       ];
       for (const [label, edit, needle] of cases) {
         const f = clone(lib);
@@ -162,7 +171,7 @@ export const failuresSpecSuite = suite('17 · Engine spec failure library and Lu
   ),
   test(
     'A pinned sensor: the anomaly opens, the DAQ is ruled out, the sensor is left as the cause, and it clears',
-    'The same bookkeeping as the built-in detector: a check holds `persist` before an anomaly opens, a verdict holds `hold` (0.5 s) before it changes, the one cause left standing becomes likely, and the anomaly closes after `clear` (1 s) of healthy data.',
+    'The detector\'s bookkeeping: a check holds `persist` before an anomaly opens, a verdict holds `hold` (0.5 s) before it changes, the one cause left standing becomes likely, and the anomaly closes after `clear` (1 s) of healthy data.',
     async (t) => {
       const det = await make();
       const ev: DetectorEvent[] = [];
@@ -222,6 +231,27 @@ export const failuresSpecSuite = suite('17 · Engine spec failure library and Lu
     },
   ),
   test(
+    'The biprop example\'s library is valid and quotes the stand\'s datasheet numbers',
+    'The biprop thruster\'s detector is Lua in its spec, ported from HotFire\'s original TypeScript rules. Its numbers are typed into the library text, so this test reads them back and compares them with the operating point the Game Master\'s simulator is built on: if the stand\'s design changes, the library must change with it.',
+    async (t) => {
+      const lib = BIPROP.spec.failures!;
+      t.equal('the biprop library: no errors', errorsOf(lib, BIPROP.spec).join('; ') || 'none', 'none');
+      t.equal('its Lua compiles', (await checkFailures(BIPROP, lib)).join('; ') || 'none', 'none');
+      const rules = expandRules(lib, (id) => ({ tag: BIPROP.channels[BIPROP.index(id)].tag, unit: BIPROP.channels[BIPROP.index(id)].unit }));
+      t.equal('failure modes', String(lib.modes.length), '21');
+      t.equal('rules after expansion', String(rules.length), '83');
+      const flow = rules.find((r) => r.id === 'flow-low:FM_FU');
+      t.equal('flow-low:FM_FU: title and part filled in from its vars', `${flow?.title} · ${flow?.part}`, 'Fuel flow low · feed-fu');
+      t.equal('… and a candidate\'s because', flow?.candidates[0].because ?? 'missing', 'debris or frozen propellant restricts the fuel side');
+      const num = (re: RegExp) => Number(re.exec(lib.library ?? '')?.[1] ?? NaN);
+      const nominal = /NOMINAL = \{ pc = ([\d.]+), ox = ([\d.]+), fu = ([\d.]+) \}/.exec(lib.library ?? '');
+      t.equal('NOMINAL: Pc, ox and fuel flow', nominal ? nominal.slice(1).join(' / ') : 'missing', `${NOMINAL.pc_psia} / ${NOMINAL.ox_gps} / ${NOMINAL.fu_gps}`);
+      t.near('THRUST_PER_PSIA: nominal thrust ÷ nominal Pc', num(/THRUST_PER_PSIA = ([\d.]+)/), nominalPerformance().thrust_N / NOMINAL.pc_psia, 1e-9);
+      const sides = [...(lib.library ?? '').matchAll(/name = '(Ox|Fuel)'.*?set = ([\d.]+), firing = ([\d.]+)/g)].map((m) => `${m[1]} ${m[2]}/${m[3]}`);
+      t.equal('SIDES: tank set and firing pressure, psia', sides.join(', '), `Ox ${FEED_MODEL.tankSet[0]}/${FEED_MODEL.tankFiring[0]}, Fuel ${FEED_MODEL.tankSet[1]}/${FEED_MODEL.tankFiring[1]}`);
+    },
+  ),
+  test(
     'One Lua call per window is fast enough to run live',
     'The detector runs once per 100 ms monitor window on the main thread. All of a window\'s rules run in one call into Lua; it must take a small part of a frame.',
     async (t) => {
@@ -234,7 +264,18 @@ export const failuresSpecSuite = suite('17 · Engine spec failure library and Lu
       for (let i = 21; i < 21 + n; i++) ev.push(...det.update({ end: i * WINDOW, sampleRate: RATE, stats: scene, peak: null }));
       const per = (performance.now() - t0) / n;
       t.note(`${per.toFixed(3)} ms per window for ${det.rules.length} rules and ${SOLID.numCh} channels`);
-      t.isTrue('under 2 ms per window', per < 2, `${per.toFixed(3)} ms`);
+      t.isTrue('the solid motor: under 2 ms per window', per < 2, `${per.toFixed(3)} ms`);
+      // the biprop, firing steadily at its nominal point: its 83 rules and their tests
+      const big = (await SpecDetector.create(BIPROP)).detector!;
+      const firing: Scene = Object.fromEntries(BIPROP.sensors.map((c) => [c.id, [c.expected?.firing?.value ?? 0, (c.expected?.firing?.tolerance ?? 1) / 6] as [number, number]]));
+      Object.assign(firing, { TC_WALL: [600, 0.4], TC_THR: [800, 0.4], ACC_X: [0, 1.5], ACC_Y: [0, 1.5], FV_CMD: [1, 0] });
+      const bs = windowStats(firing, BIPROP);
+      for (let i = 1; i <= 40; i++) big.update({ end: i * WINDOW * 20, sampleRate: RATE * 20, stats: bs, peak: null });
+      const t1 = performance.now();
+      for (let i = 41; i < 41 + n; i++) big.update({ end: i * WINDOW * 20, sampleRate: RATE * 20, stats: bs, peak: null });
+      const bper = (performance.now() - t1) / n;
+      t.note(`${bper.toFixed(3)} ms per window for the biprop's ${big.rules.length} rules and ${BIPROP.numCh} channels`);
+      t.isTrue('the biprop: under 2 ms per window', bper < 2, `${bper.toFixed(3)} ms`);
     },
   ),
 ]);

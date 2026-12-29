@@ -118,7 +118,8 @@ export const engineSpecSuite = suite('15 · Engine spec: any engine, from one bu
         const s = clone(bipropJson) as unknown as EngineSpec;
         mutate(s);
         const c = validateSpec(s);
-        t.isTrue(`${what}: refused, message mentions "${mentions}"`, c.spec === null && c.errors.some((e) => e.includes(mentions)), c.errors.join(' | ') || 'accepted');
+        const hit = c.errors.find((e) => e.includes(mentions));
+        t.isTrue(`${what}: refused, message mentions "${mentions}"`, c.spec === null && !!hit, c.errors.length > 1 && hit ? `${hit} (and ${c.errors.length - 1} more)` : c.errors.join(' | ') || 'accepted');
       }
       const tooMany = clone(bipropJson) as unknown as EngineSpec;
       for (let i = 0; i < 60; i++) tooMany.sensors.push({ ...tooMany.sensors[0], id: `X${i}`, tag: `X${i}`, aliases: [] });

@@ -13,7 +13,6 @@ import type { PartDef, SchematicDef, SensorMarkDef } from '../shared/spec/types'
 import { SchematicFormulas, formulaEnv, heatGlow, homeOf, inspectOf, linksOf, type Link } from '../shared/spec/schematic';
 import type { Readout } from './gpu/engine';
 import type { ChartSpec } from './gpu/charts';
-import { FAILURE_MODES } from './failure-modes';
 import { nf, hexToRgb } from './format';
 import type { Anomaly } from './detect/detector';
 import { causeSummary, sevIcon, shownSeverity, worstOf } from './anomaly-view';
@@ -251,9 +250,9 @@ export class Schematic {
           })
           .join('');
 
-    // the spec's own failure modes first, then HotFire's built-in catalogue (the example biprop's)
+    // the spec's failure library describes each failure a part names
     const own = new Map((this.set.spec.failures?.modes ?? []).map((m) => [m.id, m]));
-    const faults = (c.faults ?? []).map((k) => own.get(k) ?? (k in FAILURE_MODES ? FAILURE_MODES[k as keyof typeof FAILURE_MODES] : { name: k, summary: '' }));
+    const faults = (c.faults ?? []).map((k) => own.get(k) ?? { name: k, summary: '' });
     const valves = c.standValves ?? [];
     const standHtml =
       this.stand.reported && (valves.length || c.standState)

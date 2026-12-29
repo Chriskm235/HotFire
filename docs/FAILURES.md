@@ -4,7 +4,7 @@ An engine spec's `failures` section describes what can go wrong with the engine 
 
 Checks and tests are [Lua 5.4](https://www.lua.org/manual/5.4/) function bodies. HotFire runs real Lua, compiled to WebAssembly ([wasmoon](https://github.com/ceifa/wasmoon)), in the browser. The detector runs every rule once per 100 ms monitor window, on the GPU's statistics of each channel over that window.
 
-The 98 mm solid motor example ([`solid-motor.hotfire.json`](../src/shared/spec/examples/solid-motor.hotfire.json)) has a complete small library. Its rules cover a sensor pinned to a rail, a channel frozen during the burn, no ignition, a high thrust coefficient and fast case heating. The biprop example still uses HotFire's built-in detector, which is written for that engine.
+The 98 mm solid motor example ([`solid-motor.hotfire.json`](../src/shared/spec/examples/solid-motor.hotfire.json)) has a complete small library. Its rules cover a sensor pinned to a rail, a channel frozen during the burn, no ignition, a high thrust coefficient and fast case heating. The 100 lbf biprop example ([`biprop-100lbf.hotfire.json`](../src/shared/spec/examples/biprop-100lbf.hotfire.json)) has a full one: HotFire's original detector, ported from TypeScript to Lua. It has 21 failure modes and 26 rules, 83 once `each` rules are expanded per channel. Its library starts with the stand's datasheet numbers and each channel's typical noise, then the helpers its rules share. Suite 14 of the [test report](TEST_REPORT.md) checks it against every fault the Game Master can inject.
 
 ## Format
 
@@ -39,12 +39,15 @@ The 98 mm solid motor example ([`solid-motor.hotfire.json`](../src/shared/spec/e
 | `library` | Optional Lua run once before any rule: shared helpers (`burning()` above), tables, or your own `typical(id)` (see [Noise](#noise)). |
 | `steadyAfter` | Seconds the firing command must be on before `firing` is true (default 0.5). |
 | `settledAfter` | Seconds it must be off before `off` is true (default 1). |
+| `episodes` | Optional wording for the log's firing milestones: `on`, `off` and `pulsing` replace *IGN-CMD on* and the like (the biprop's *Main valve opened*), and `steady` lists the channels quoted when the firing settles (default: the first three headline channels). |
 | `modes[]` | `id`, `name`, `summary`, and an optional `category`: one of *Sensors & DAQ*, *Feed system*, *Combustion*, *Engine & stand hardware*, *Facility* or *Other*. |
 | `rules[].id` | Unique. A rule with `each` must have `{ch}` in its id. |
 | `rules[].title` | What the anomaly is called, unless the check returns a title. |
 | `rules[].part` | The schematic part it shows on. Leave it out to use the part where the first channel's sensor sits. |
 | `rules[].channels` | The channels it reads; the first is the main one. The rule is skipped while the source does not send any of them, and an anomaly shows on these channels' charts. |
 | `rules[].each` | Optional list of channel ids. The rule is repeated for each one, with `{ch}` replaced by the id, and `{tag}` and `{unit}` by its tag and unit in titles and `because` text. Inside the Lua, `ch` is that channel's id. |
+| `rules[].vars` | Optional, with `each`: more placeholders per channel, as `{ "FM_OX": { "side": "ox", "feed": "feed-ox" }, … }`. `{side}` and `{feed}` are then filled in like `{tag}`, in the id, title, part, channels, `on` and `because`, so one rule can cover both feed lines and show on the right one. |
+| `rules[].needs` | Optional channels the rule reads besides its own `channels`. The rule is skipped while the source does not send any of them, but an anomaly does not show on their charts. |
 | `rules[].sensor` | `true` for a rule about one sensor's own reading. |
 | `rules[].persist` | Seconds the check must hold before the anomaly opens (default 0.2). |
 | `rules[].clear` | Seconds it must stay clear before the anomaly closes (default 1). |
@@ -55,7 +58,7 @@ The 98 mm solid motor example ([`solid-motor.hotfire.json`](../src/shared/spec/e
 | `candidates[].because` | How this fault would cause the anomaly, in plain language. It may use `{tag}` and `{unit}`. |
 | `candidates[].test` | Optional Lua: the evidence. See [Tests](#tests). |
 
-The spec checks report every mistake by its place, for example *failures.rules[3] (cf-high).candidates[0]: mode "gremlins" is not a failure mode id*. These checks cover unknown modes, channels and parts, `{ch}` in a rule without `each`, duplicate ids, a missing `because`, and negative times. The Lua is compiled when the Engine spec tab checks a draft and when HotFire starts on a spec. A syntax error names the rule and the line (*failures.rules[2] (hang-fire) check:3: unexpected symbol near 'end'*) and keeps the spec from being applied. An error at run time is written to the Log tab, once a minute at most, and that rule is skipped for that window.
+The spec checks report every mistake by its place, for example *failures.rules[3] (cf-high).candidates[0]: mode "gremlins" is not a failure mode id*. These checks cover unknown modes, channels and parts, `{ch}` in a rule without `each`, `vars` that leave out a channel, duplicate ids, a missing `because`, and negative times. Parts and channels filled in from `vars` are checked for each channel. The Lua is compiled when the Engine spec tab checks a draft and when HotFire starts on a spec. A syntax error names the rule and the line (*failures.rules[2] (hang-fire) check:3: unexpected symbol near 'end'*) and keeps the spec from being applied. An error at run time is written to the Log tab, once a minute at most, and that rule is skipped for that window.
 
 ## How the detector uses them
 
@@ -149,7 +152,7 @@ Every check and test can use these globals. A channel is named by its id (`'PC'`
 | `f1(x)`, `fmt(x, decimals)` | A number as text (`—` if it is not finite) |
 | `pct(r)` | A fraction as a whole percentage: `pct(0.07)` → `7 %` |
 
-The Lua standard library (`math`, `string`, `table`, …) is there too. Globals set in the library or a rule persist between windows, so a rule can keep its own state. Keep in mind that every rule shares them.
+The Lua standard library (`math`, `string`, `table`, …) is there too. Globals set in the library or a rule persist between windows, so a rule can keep its own state. Keep in mind that every rule shares them. If the library defines `on_reset()`, it is called when the detector is reset, so state kept this way (the biprop keeps how long each channel has sat at a rail) starts again with the run.
 
 ### Noise
 
@@ -166,4 +169,4 @@ end
 
 ## Cost
 
-All the rules run in one call into Lua per window, because a call between JavaScript and Lua costs far more than the Lua it runs. The solid motor's 13 rules take a small fraction of a millisecond per window; suite 17 of the [test report](TEST_REPORT.md) measures it.
+All the rules run in one call into Lua per window, because a call between JavaScript and Lua costs far more than the Lua it runs. Even the window's statistics go in as one string of numbers, and the results come back as one, since each value that crosses between the two costs more than a line of Lua. The solid motor's 13 rules take under a tenth of a millisecond per window, and the biprop's 83 about a third of one; suite 17 of the [test report](TEST_REPORT.md) measures both.

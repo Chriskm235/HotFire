@@ -132,8 +132,8 @@ local function compile(body, where)
 end
 
 --- Add a rule; returns '' or the first compile error.
-function hf_rule(id, ch, check, where, tests, wheres)
-  local r = { id = id, ch = ch or nil, tests = {} }
+function hf_rule(id, ch, check, where, tests, wheres, persist)
+  local r = { id = id, ch = ch or nil, tests = {}, persist = persist }
   local fn, e = compile(check, where .. ' check')
   if not fn then return e end
   r.check = fn
@@ -150,8 +150,10 @@ function hf_rule(id, ch, check, where, tests, wheres)
   return ''
 end
 
+--- Start over. A library that keeps its own state between windows clears it in on_reset().
 function hf_reset()
   HIST, LAST_ON, OPEN = {}, nil, {}
+  if type(on_reset) == 'function' then on_reset() end
 end
 
 local function level(v)
@@ -166,8 +168,9 @@ local function text(v) if v == nil or v == false then return false end return to
 
 --- One monitor window. st: { t, cmd (0 none, 1 off, 2 on, 3 mixed), onFor, offFor, sinceOn, cutoffAgo, cutoffOnFor,
 --- pulsingSeconds, peakHz, peakAmplitude, firing, off }. stats: 6 numbers a channel (mean, sd, min, max, n, over).
---- open: per rule 1 (its anomaly is open), 0, or 2 (skip it: a channel it reads is absent). Returns { #errors, error..., then per rule: level, title, detail, #tests, (verdict, why)... }.
-function hf_update(st, stats, open)
+--- open: per rule 1 (its anomaly is open), 0, or 2 (skip it: a channel it reads is absent).
+--- since: per rule, the data time its check started holding (−1 if it is not holding). Returns { #errors, error..., then per rule: level, title, detail, #tests, (verdict, why)... }.
+function hf_update(st, stats, open, since)
   t = st[1]
   local c = st[2]
   command = (c == 2 and 'on') or (c == 3 and 'mixed') or (c == 1 and 'off') or nil
@@ -226,8 +229,11 @@ function hf_update(st, stats, open)
     out[#out + 1] = text(title)
     out[#out + 1] = text(detail)
     out[#out + 1] = #r.tests
-    -- the tests count while the anomaly shows, or (open, but the check cannot be made now) once the stand has settled
-    local judge = lv > 0 or (lv == -1 and OPEN[r.id] and settled)
+    -- the tests run while the anomaly shows (open already, or opening now that the check has held its persist time),
+    -- or while it is open but the check cannot be made, once the stand has settled
+    local s0 = since[i]
+    local due = OPEN[r.id] or t - (s0 >= 0 and s0 or t) >= r.persist - 1e-6
+    local judge = (lv > 0 and due) or (lv == -1 and OPEN[r.id] and settled)
     local now = lv > 0 or nil
     for k = 1, #r.tests do
       local v, why = 0, false
@@ -251,4 +257,33 @@ function hf_update(st, stats, open)
   for _, e in ipairs(errs) do res[#res + 1] = e end
   for _, v in ipairs(out) do res[#res + 1] = v end
   return res
+end
+
+-- One window, packed: the host passes "st|stats|open|since", each a comma-separated list of numbers, and gets
+-- hf_update's result back as one string, values separated by "\31". Crossing between JavaScript and Lua costs
+-- per value, and text crosses whole, so this is far faster than handing over tables.
+local function nums(s)
+  local out, n = {}, 0
+  for x in string.gmatch(s, '[^,]+') do
+    n = n + 1
+    out[n] = tonumber(x) or (x == 'NaN' and 0 / 0) or (x == 'Infinity' and math.huge) or (x == '-Infinity' and -math.huge) or 0
+  end
+  return out
+end
+
+function hf_update_packed(s)
+  local a, b, c, d = string.match(s, '^([^|]*)|([^|]*)|([^|]*)|([^|]*)$')
+  local res = hf_update(nums(a), nums(b), nums(c), nums(d))
+  local parts = {}
+  for i = 1, #res do
+    local v = res[i]
+    if v == false or v == nil then
+      parts[i] = ''
+    elseif type(v) == 'string' then
+      parts[i] = (string.gsub(v, '[\30\31]', ' '))
+    else
+      parts[i] = tostring(v)
+    end
+  end
+  return table.concat(parts, '\31')
 end

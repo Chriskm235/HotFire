@@ -16,6 +16,8 @@ export interface ExpandedRule {
   title: string;
   part?: string;
   channels: string[];
+  /** Other channels its Lua reads. */
+  needs: string[];
   /** The channel of an `each` rule (the Lua global `ch` while it runs). */
   ch?: string;
   sensor: boolean;
@@ -33,11 +35,12 @@ export interface ChannelInfo {
   unit: string;
 }
 
-/** Fill "{ch}", "{tag}" and "{unit}" in. */
-export function fillIn(text: string, ch: string | undefined, info: (id: string) => ChannelInfo | undefined): string {
+/** Fill "{ch}", "{tag}", "{unit}" and an each rule's own vars in. */
+export function fillIn(text: string, ch: string | undefined, info: (id: string) => ChannelInfo | undefined, vars?: Record<string, string>): string {
   if (ch === undefined) return text;
   const c = info(ch);
-  return text.replace(/\{ch\}/g, ch).replace(/\{tag\}/g, c?.tag ?? ch).replace(/\{unit\}/g, c?.unit ?? '');
+  const all: Record<string, string> = { ...vars, ch, tag: c?.tag ?? ch, unit: c?.unit ?? '' };
+  return text.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (m, k: string) => all[k] ?? m);
 }
 
 /** Every rule the detector runs, in order. `each` rules become one rule per channel. */
@@ -45,12 +48,13 @@ export function expandRules(def: FailuresDef, info: (id: string) => ChannelInfo 
   const out: ExpandedRule[] = [];
   def.rules.forEach((r: RuleDef, i) => {
     for (const ch of r.each ?? [undefined]) {
-      const f = (t: string) => fillIn(t, ch, info);
+      const f = (t: string) => fillIn(t, ch, info, ch === undefined ? undefined : r.vars?.[ch]);
       out.push({
         id: f(r.id),
         title: f(r.title),
-        ...(r.part ? { part: r.part } : {}),
+        ...(r.part ? { part: f(r.part) } : {}),
         channels: r.channels.map(f),
+        needs: (r.needs ?? []).map(f),
         ...(ch !== undefined ? { ch } : {}),
         sensor: !!r.sensor,
         persist: r.persist ?? 0.2,
@@ -71,6 +75,14 @@ export function validateFailures(input: unknown, channels: ReadonlySet<string>, 
   const f = input;
   if (f.library !== undefined && !isStr(f.library)) err('failures.library', 'must be Lua source text');
   for (const k of ['steadyAfter', 'settledAfter'] as const) if (f[k] !== undefined && !(isNum(f[k]) && f[k] >= 0)) err(`failures.${k}`, 'must be a number of seconds ≥ 0');
+  if (f.episodes !== undefined) {
+    const e = f.episodes;
+    if (!isObj(e)) err('failures.episodes', 'must be an object');
+    else {
+      for (const k of ['on', 'off', 'pulsing'] as const) if (e[k] !== undefined && !isStr(e[k])) err(`failures.episodes.${k}`, 'must be text');
+      if (e.steady !== undefined && !(Array.isArray(e.steady) && e.steady.every((c) => isStr(c) && channels.has(c)))) err('failures.episodes.steady', 'must list channel ids');
+    }
+  }
   const modes = new Set<string>();
   const rawModes = Array.isArray(f.modes) ? f.modes : (err('failures.modes', 'must be a list'), []);
   rawModes.forEach((m: unknown, i) => {
@@ -93,22 +105,38 @@ export function validateFailures(input: unknown, channels: ReadonlySet<string>, 
     const list: Array<string | undefined> = Array.isArray(each) ? (each as string[]) : [undefined];
     for (const c of list) if (c !== undefined && !channels.has(c)) err(at, `each: "${c}" is not a channel id`);
     const usesCh = (s: unknown) => isStr(s) && /\{(ch|tag|unit)\}/.test(s);
+    const vars = r.vars;
+    if (vars !== undefined) {
+      if (each === undefined) err(at, 'vars needs an each list');
+      if (!isObj(vars) || !Object.values(vars).every((v) => isObj(v) && Object.values(v).every(isStr))) err(at, 'vars must map each channel to an object of text values');
+      else for (const c of list) if (c !== undefined && !isObj(vars[c])) err(at, `vars has nothing for "${c}"`);
+    }
+    /** A text with every placeholder filled, for each copy of the rule. */
+    const filled = (s: string): string[] =>
+      list.map((c) => (c === undefined ? s : s.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (m, k: string) => (k === 'ch' ? c : k === 'tag' || k === 'unit' ? 'x' : ((isObj(vars) && isObj(vars[c]) ? (vars[c] as Record<string, string>)[k] : undefined) ?? m)))));
     if (!isStr(r.id) || !r.id) err(at, 'needs an id');
     else {
       if (each === undefined && usesCh(r.id)) err(at, 'the id uses {ch} but the rule has no each list');
       for (const c of list) {
-        const id = c === undefined ? r.id : r.id.replace(/\{ch\}/g, c);
+        const id = c === undefined ? r.id : filled(r.id)[list.indexOf(c)];
         if (ids.has(id)) err(at, `duplicate rule id "${id}"${each !== undefined && !r.id.includes('{ch}') ? ' (an each rule needs {ch} in its id)' : ''}`);
         ids.add(id);
       }
     }
     if (!isStr(r.title) || !r.title) err(at, 'needs a title');
-    if (r.part !== undefined && !(isStr(r.part) && (parts === null || parts.has(r.part)))) err(at, `part ${JSON.stringify(r.part)} is not a part of the schematic`);
+    if (r.part !== undefined) {
+      if (!isStr(r.part)) err(at, 'part must be a part id');
+      else if (parts !== null) for (const p of new Set(filled(r.part))) if (!parts.has(p)) err(at, `part ${JSON.stringify(p)} is not a part of the schematic`);
+    }
+    if (r.needs !== undefined) {
+      if (!Array.isArray(r.needs) || !r.needs.every(isStr)) err(at, 'needs must list channel ids');
+      else for (const c of r.needs as string[]) for (const x of new Set(filled(c))) if (!channels.has(x)) err(at, `needs: "${x}" is not a channel id`);
+    }
     if (!Array.isArray(r.channels) || !r.channels.length || !r.channels.every(isStr)) err(at, 'channels must list at least one channel id');
     else
       for (const c of r.channels as string[]) {
-        if (c.includes('{ch}') && each === undefined) err(at, `channels: "${c}" uses {ch} but the rule has no each list`);
-        else if (!c.includes('{ch}') && !channels.has(c)) err(at, `channels: "${c}" is not a channel id`);
+        if (c.includes('{') && each === undefined) err(at, `channels: "${c}" uses {ch} but the rule has no each list`);
+        else for (const x of new Set(filled(c))) if (!channels.has(x)) err(at, `channels: "${x}" is not a channel id`);
       }
     for (const k of ['persist', 'clear', 'hold'] as const) if (r[k] !== undefined && !(isNum(r[k]) && r[k] >= 0)) err(at, `${k} must be a number of seconds ≥ 0`);
     if (r.sensor !== undefined && typeof r.sensor !== 'boolean') err(at, 'sensor must be true or false');
@@ -121,7 +149,8 @@ export function validateFailures(input: unknown, channels: ReadonlySet<string>, 
       if (!isStr(c.because) || !c.because) err(cat, 'needs a because: how this failure would cause the anomaly');
       if (c.on !== undefined) {
         if (!isStr(c.on)) err(cat, 'on must be a channel id');
-        else if (c.on.includes('{ch}') ? each === undefined : !channels.has(c.on)) err(cat, `on: "${c.on}" is not a channel id`);
+        else if (c.on.includes('{') && each === undefined) err(cat, `on: "${c.on}" is not a channel id`);
+        else for (const x of new Set(filled(c.on))) if (!channels.has(x)) err(cat, `on: "${x}" is not a channel id`);
       }
       if (c.test !== undefined && !isStr(c.test)) err(cat, 'test must be a Lua function body');
     });

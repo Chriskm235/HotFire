@@ -52,7 +52,7 @@ export class LuaHost {
   private constructor(
     private readonly lua: LuaEngine,
     readonly rules: ExpandedRule[],
-    private readonly update: (st: unknown[], stats: number[], open: number[]) => unknown[],
+    private readonly update: (packed: string) => string,
   ) {}
 
   /**
@@ -90,7 +90,7 @@ export class LuaHost {
       if (!errors.length) {
         const add = g.get('hf_rule') as (...a: unknown[]) => string;
         for (const r of rules) {
-          const e = add(r.id, r.ch ?? false, r.check, r.where, r.candidates.map((c) => c.test ?? false), r.candidates.map((_, k) => `${r.where} candidates[${k}] test`));
+          const e = add(r.id, r.ch ?? false, r.check, r.where, r.candidates.map((c) => c.test ?? false), r.candidates.map((_, k) => `${r.where} candidates[${k}] test`), r.persist);
           if (e) errors.push(e);
         }
       }
@@ -98,7 +98,7 @@ export class LuaHost {
         lua.global.close();
         return { host: null, errors };
       }
-      return { host: new LuaHost(lua, rules, g.get('hf_update') as LuaHost['update']), errors };
+      return { host: new LuaHost(lua, rules, g.get('hf_update_packed') as LuaHost['update']), errors };
     } catch (e) {
       lua.global.close();
       return { host: null, errors: [...errors, e instanceof Error ? e.message : String(e)] };
@@ -110,30 +110,29 @@ export class LuaHost {
   }
 
   /** Run every rule on one window. `stats`: mean, σ, min, max, n, exceedances per channel, flattened. */
-  run(st: HostState, stats: number[], open: Array<'open' | 'shut' | 'skip'>): HostResult {
+  /** `since`: per rule, the data time its check started holding, or null. */
+  run(st: HostState, stats: number[], open: Array<'open' | 'shut' | 'skip'>, since: Array<number | null>): HostResult {
     const cmd = st.command === null ? 0 : st.command === 'off' ? 1 : st.command === 'on' ? 2 : 3;
-    const raw = this.update(
-      [st.t, cmd, st.onFor, st.offFor, st.sinceOn, st.cutoff?.ago ?? -1, st.cutoff?.onFor ?? 0, st.pulsingSeconds ?? -1, st.peak?.hz ?? -1, st.peak?.amplitude ?? 0, st.firing ? 1 : 0, st.off ? 1 : 0],
-      stats,
-      open.map((o) => (o === 'open' ? 1 : o === 'skip' ? 2 : 0)),
-    );
+    const head = [st.t, cmd, st.onFor, st.offFor, st.sinceOn, st.cutoff?.ago ?? -1, st.cutoff?.onFor ?? 0, st.pulsingSeconds ?? -1, st.peak?.hz ?? -1, st.peak?.amplitude ?? 0, st.firing ? 1 : 0, st.off ? 1 : 0];
+    // one string each way: see hf_update_packed in prelude.lua (String(x) gives back exactly the same double in Lua)
+    const raw = this.update(`${head.join(',')}|${stats.join(',')}|${open.map((o) => (o === 'open' ? 1 : o === 'skip' ? 2 : 0)).join(',')}|${since.map((x) => x ?? -1).join(',')}`).split('\x1f');
+    const text = (x: string) => (x === '' ? null : x);
     let i = 0;
-    const nErr = raw[i++] as number;
-    const errors = raw.slice(1, 1 + nErr).map(String);
+    const nErr = Number(raw[i++]);
+    const errors = raw.slice(1, 1 + nErr);
     i = 1 + nErr;
     const rules: RuleResult[] = [];
     for (let r = 0; r < this.rules.length; r++) {
-      const lv = raw[i++] as number;
-      const title = raw[i++];
-      const detail = raw[i++];
-      const n = raw[i++] as number;
+      const lv = Number(raw[i++]);
+      const title = text(raw[i++]);
+      const detail = text(raw[i++]);
+      const n = Number(raw[i++]);
       const tests: RuleResult['tests'] = [];
       for (let k = 0; k < n; k++) {
-        const v = raw[i++] as -1 | 0 | 1;
-        const why = raw[i++];
-        tests.push({ verdict: v, why: typeof why === 'string' ? why : '' });
+        const v = Number(raw[i++]) as -1 | 0 | 1;
+        tests.push({ verdict: v, why: raw[i++] });
       }
-      rules.push({ level: lv < 0 ? null : (lv as 0 | 1 | 2), title: typeof title === 'string' ? title : null, detail: typeof detail === 'string' ? detail : null, tests });
+      rules.push({ level: lv < 0 ? null : (lv as 0 | 1 | 2), title, detail, tests });
     }
     return { rules, errors };
   }

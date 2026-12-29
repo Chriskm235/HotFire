@@ -222,7 +222,7 @@ export interface PartDef {
   standState?: boolean;
   /** Drawn only when the source reports the stand's discretes (purge and vent plumbing). */
   standOnly?: boolean;
-  /** Failure ids that start or show up at this part (HotFire's catalogue, until failures join the spec). */
+  /** Failure mode ids that start or show up at this part (the spec's failure library). */
   faults?: string[];
 }
 
@@ -282,6 +282,12 @@ export interface FailuresDef {
   /** Seconds the firing command must be on before the engine counts as firing (default 0.5), and off before it counts as off (default 1). */
   steadyAfter?: number;
   settledAfter?: number;
+  /**
+   * How the run log words a firing: what to call the firing command turning on, off and pulsing
+   * (default "<tag> on", "<tag> off", "<tag> pulsing"), and the channels the steady-firing entry quotes
+   * (default the first three headline channels).
+   */
+  episodes?: { on?: string; off?: string; pulsing?: string; steady?: string[] };
   modes: FailureModeDef[];
   rules: RuleDef[];
 }
@@ -302,15 +308,22 @@ export interface FailureModeDef {
 export interface RuleDef {
   /** Unique. In a rule with `each`, "{ch}" is replaced by the channel, e.g. "pinned:{ch}". */
   id: string;
-  /** Shown until the check gives its own title. "{ch}", "{tag}" and "{unit}" are replaced. */
+  /** Shown until the check gives its own title. "{ch}", "{tag}", "{unit}" and the rule's vars are replaced. */
   title: string;
-  /** The schematic part the anomaly shows on (default: the part of its first channel's bubble). */
+  /** The schematic part the anomaly shows on (default: the part of its first channel's bubble). Placeholders allowed. */
   part?: string;
   /** The channels it is about, main one first ("{ch}" allowed). */
   channels: string[];
   /** Make one rule per channel listed; in its Lua, `ch` is that channel's id. */
   each?: string[];
-  /** It reads only its own channels, so it runs whenever they are sent (other rules need every channel). */
+  /**
+   * Extra placeholders for an each rule, by channel: { "FM_OX": { "side": "ox" } } makes "{side}" read "ox"
+   * in the copy for FM_OX (in the id, title, part, channels, on and because).
+   */
+  vars?: Record<string, Record<string, string>>;
+  /** Other channels its Lua reads: the rule is skipped while a source does not send any of them (or its own). */
+  needs?: string[];
+  /** A rule about one sensor's own reading. */
   sensor?: boolean;
   /** Seconds the condition must hold before an anomaly opens (default 0.2), and be gone before it clears (default 1). */
   persist?: number;
