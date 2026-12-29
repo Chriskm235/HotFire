@@ -10,6 +10,7 @@
  * Blockly is loaded the first time the block view is shown.
  */
 import { FAILURE_CATEGORIES, type EngineSpec, type FailureModeDef, type RuleDef } from '../../shared/spec/types';
+import { episodeWords } from '../../shared/spec/failures';
 import { LuaSyntaxError, parseLua } from './lua-parse';
 import type { BlockEditor, ScriptKind } from './block-editor';
 import * as lib from './library-edit';
@@ -117,7 +118,10 @@ function entriesOf(spec: EngineSpec): Entry[] {
     out.push({ key: `failures.rules.${i}.check`, label: 'check', group: 'Rules', sub: true, find: `${r.id} ${r.title} check` });
     r.candidates.forEach((c, j) => out.push({ key: `failures.rules.${i}.candidates.${j}.test`, label: `test: ${c.mode}`, group: 'Rules', sub: true, find: `${r.id} ${r.title} test ${c.mode}` }));
   });
-  if (spec.failures) out.push({ key: 'failures.library', label: 'Shared library', group: 'Shared code', sub: false, find: 'shared library' });
+  if (spec.failures) {
+    out.push({ key: 'lib:firing', label: 'Firing and the log', group: 'Whole library', sub: false, find: 'firing log milestones episodes wording steady' });
+    out.push({ key: 'failures.library', label: 'Shared library', group: 'Whole library', sub: false, find: 'shared library' });
+  }
   if (spec.simulation) {
     const g = 'Simulation (Game Master)';
     out.push({ key: 'sim:sequence', label: 'Test sequence', group: g, sub: false, find: 'test sequence phases rates console' });
@@ -221,7 +225,7 @@ export class ScriptsPanel {
         group = e.group;
         html += `<h4>${esc(group)}${add[group] ?? ''}</h4>`;
       }
-      const isScript = !/^(mode|rule|sim):/.test(e.key);
+      const isScript = !/^(mode|rule|sim|lib):/.test(e.key);
       const empty = isScript && !this.text(e.key).trim();
       html += `<button type="button" class="${e.key === this.selected ? 'on' : ''}${empty ? ' empty' : ''}${e.sub ? ' sub' : ''}" data-key="${esc(e.key)}" title="${esc(e.label)}${empty ? ' (none yet)' : ''}">${esc(e.label)}</button>`;
     }
@@ -246,7 +250,7 @@ export class ScriptsPanel {
     const editor = h.querySelector<HTMLElement>('.scripts-editor')!;
     const d = this.spec.draft();
     const m = /^(mode|rule):(\d+)$/.exec(key);
-    if (m || key.startsWith('sim:') || key === '') {
+    if (m || key.startsWith('sim:') || key.startsWith('lib:') || key === '') {
       editor.hidden = true;
       head.innerHTML = m
         ? m[1] === 'mode'
@@ -256,7 +260,9 @@ export class ScriptsPanel {
           ? this.sequenceForm(d)
           : key === 'sim:presets'
             ? this.presetsForm(d)
-            : '<p class="muted">Add a failure mode or a rule to start a failure library, or start a Game Master simulation.</p>';
+            : key === 'lib:firing'
+              ? this.firingForm(d)
+              : '<p class="muted">Add a failure mode or a rule to start a failure library, or start a Game Master simulation.</p>';
       return;
     }
     editor.hidden = false;
@@ -336,6 +342,52 @@ export class ScriptsPanel {
         ${rows}
         <div class="inline-row lib-actions"><button type="button" data-do="add-phase">+ Add phase</button><button type="button" data-key="simulation.model">Edit the model</button></div>
       </div>`;
+  }
+
+  /** When the detector counts the engine as firing, and how the run log words a firing. */
+  private firingForm(d: EngineSpec): string {
+    const dflt = episodeWords({ ...d, failures: { ...d.failures!, episodes: undefined } });
+    const cmd = d.roles.firingCommand;
+    return `
+      <div class="lib-form">
+        <div class="scripts-title"><b>Firing and the log</b> <code>failures</code></div>
+        <p class="muted lib-uses">The detector follows the firing from the firing command, <code>${esc(cmd)}</code>. Rules read <code>firing</code> and <code>off</code>; the run log gets a milestone as each firing starts, settles and ends. An empty field keeps the default, shown greyed.</p>
+        <div class="lib-row">
+          ${this.input('failures.steadyAfter', 'num', 'firing once on for, s', { cls: 'w-m', placeholder: '0.5' })}
+          ${this.input('failures.settledAfter', 'num', 'off once off for, s', { cls: 'w-m', placeholder: '1' })}
+        </div>
+        <h3>Log wording</h3>
+        <div class="lib-row">
+          ${this.input('failures.episodes.on', 'opt', 'The command turning on', { cls: 'w-l', placeholder: dflt.on })}
+          ${this.input('failures.episodes.off', 'opt', 'The command turning off', { cls: 'w-l', placeholder: dflt.off })}
+          ${this.input('failures.episodes.pulsing', 'opt', 'A pulse train', { cls: 'w-l', placeholder: dflt.pulsing })}
+        </div>
+        <div class="lib-row">
+          ${this.input('failures.episodes.steady', 'optlist', 'Channels the steady-firing entry quotes', { cls: 'grow mono', placeholder: dflt.steady.join(', ') })}
+        </div>
+        <h3>The log will read <span class="muted">· with each run's own numbers</span></h3>
+        <ul class="lib-preview">${this.firingPreview(d)}</ul>
+      </div>`;
+  }
+
+  private firingPreview(d: EngineSpec): string {
+    const w = episodeWords(d);
+    const all = [...d.sensors, ...d.derived];
+    const ch = (id: string) => all.find((c) => c.id === id);
+    const quote = (id: string) => {
+      const c = ch(id);
+      return c ? `${c.tag ?? c.id} …${c.unit ? ' ' + c.unit : ''}` : `${id} (no such channel)`;
+    };
+    const peak = d.headline[0] && ch(d.headline[0]) ? `, peak ${quote(d.headline[0])}` : '';
+    return [
+      `${w.on}: firing`,
+      `Steady firing${w.steady.length ? ': ' + w.steady.map(quote).join(', ') : ''}`,
+      `${w.off}: firing lasted 3.00 s${peak}`,
+      w.pulsing,
+      `Pulsed firing: 1.50 s at about 33 % duty${peak}`,
+    ]
+      .map((t) => `<li>${esc(t)}</li>`)
+      .join('');
   }
 
   private presetsForm(d: EngineSpec): string {
@@ -579,6 +631,10 @@ export class ScriptsPanel {
       }
     }
     this.spec.changed();
+    if (this.selected === 'lib:firing') {
+      const ul = this.host?.querySelector('.lib-preview');
+      if (ul) ul.innerHTML = this.firingPreview(d);
+    }
     if (/\.(id|mode)$/.test(path)) this.drawList();
     if (committed && !isText) this.open(this.selected); // the form's shape may follow
   }

@@ -9,7 +9,7 @@
  * It reads the active spec's channels in their own order, so no re-indexing is needed.
  */
 import type { ChannelSet } from '../../shared/spec/channel-set';
-import type { ExpandedRule } from '../../shared/spec/failures';
+import { episodeWords, type ExpandedRule } from '../../shared/spec/failures';
 import { homeOf } from '../../shared/spec/schematic';
 import type { FailureModeDef } from '../../shared/spec/types';
 import type { Anomaly, DetectorEvent, MonitorInput, Severity } from './detector';
@@ -192,10 +192,9 @@ export class SpecDetector implements Detector {
     }
     const f = this.episode;
     if (!f) return;
-    const cmdTag = this.set.channels[ci].tag;
-    const ep = this.set.spec.failures?.episodes;
-    const onText = ep?.on ?? `${cmdTag} on`;
-    const offText = ep?.off ?? `${cmdTag} off`;
+    const words = episodeWords(this.set.spec);
+    const onText = words.on;
+    const offText = words.off;
     if (hp >= 0) f.peak = Math.max(f.peak, s[hp].max);
     if (v !== 'off') {
       f.duty += s[ci].mean;
@@ -205,7 +204,7 @@ export class SpecDetector implements Detector {
     if (!f.steadyLogged && v === 'on' && onFor >= this.steadyAfter) {
       f.steadyLogged = true;
       events.push({ type: 'milestone', at: f.start, text: `${onText}: firing` });
-      const quote = ep?.steady ? ep.steady.map((id) => this.set.index(id)) : head.slice(0, 3);
+      const quote = words.steady.map((id) => this.set.index(id)).filter((k) => k >= 0);
       const read = quote.map((k) => {
         const c = this.set.channels[k];
         return `${c.tag} ${s[k].mean.toFixed(c.decimals)}${c.unit ? ' ' + c.unit : ''}`;
@@ -214,7 +213,7 @@ export class SpecDetector implements Detector {
     }
     if (!f.steadyLogged && !f.pulsingLogged && v !== 'on' && (at - f.start) / this.rate >= 2 * this.steadyAfter) {
       f.pulsingLogged = true;
-      events.push({ type: 'milestone', at: f.start, text: ep?.pulsing ?? `${cmdTag} pulsing` });
+      events.push({ type: 'milestone', at: f.start, text: words.pulsing });
     }
     if (v === 'off' && this.offSince !== null && t - this.offSince >= EPISODE_GAP_S) {
       const dur = (f.lastOn - f.start) / this.rate;

@@ -1,8 +1,8 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-29T08:30:30.893Z
-- Result: **159 / 159 tests passed** (1121 individual checks)
+- Date: 2026-12-29T08:40:06.983Z
+- Result: **160 / 160 tests passed** (1128 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
 
@@ -1086,7 +1086,7 @@ _HotFire must work with any data source, and the Game Master must be replaceable
 | files found | true | 62 | — | PASS |
 | imports that cross between HotFire and the Game Master (shared may import only shared) | none | none | exact | PASS |
 
-> Read 62 files (39 HotFire, 10 Game Master, 13 shared) and 193 relative imports.
+> Read 62 files (39 HotFire, 10 Game Master, 13 shared) and 194 relative imports.
 
 ## 11 · Timeline: the whole run as block summaries, and scrubbing back through it
 
@@ -1978,7 +1978,7 @@ _A library that names a mode, channel or part that does not exist would open ano
 | a part filled in from vars, checked per channel → “part "test-cell" is not a part of the schematic” | true | failures.rules[1] (frozen:{ch}): part "test-cell" is not a part of the schematic | — | PASS |
 | vars on a rule with no each list → “vars needs an each list” | true | failures.rules[2] (hang-fire): vars needs an each list | — | PASS |
 | a needs channel that does not exist → “needs: "TC_NOWHERE" is not a channel id” | true | failures.rules[2] (hang-fire): needs: "TC_NOWHERE" is not a channel id | — | PASS |
-| an episode steady list with an unknown channel → “failures.episodes.steady: must list channel ids” | true | failures.episodes.steady: must list channel ids | — | PASS |
+| an episode steady list with an unknown channel → “failures.episodes.steady: no channel "THRUST"” | true | failures.episodes.steady: no channel "THRUST" | — | PASS |
 | validateSpec reports failure-library errors with the rest of the spec | true | failures.rules[2] (hang-fire): channels: "NOPE" is not a channel id | — | PASS |
 | a part naming a failure the library does not have → “"clog" is not a failure mode” | true | schematic.parts[5] (nozzle): faults: "clog" is not a failure mode of the failure library | — | PASS |
 
@@ -2006,6 +2006,7 @@ _The firing command (the spec's roles.firingCommand) drives the stand state the 
 | anomalies over rest, a 4 s burn and rest | none | none | exact | PASS |
 | burnout with the fire command still on: anomalies | none | none | exact | PASS |
 | milestones | IGN-CMD on: firing | Steady firing: PC 780 psia, LC-F 2600 N, F (lbf) 585 lbf | IGN-CMD off: firing lasted 4.00 s, peak PC 788 psia | IGN-CMD on: firing | Steady firing: PC 780 psia, LC-F 2600 N, F (lbf) 585 lbf | IGN-CMD off: firing lasted 4.00 s, peak PC 788 psia | exact | PASS |
+| … in the spec's own words | Igniter fired: firing | Steady firing: F (lbf) 585 lbf, PC 780 psia | Igniter safed: firing lasted 4.00 s, peak PC 788 psia | Igniter fired: firing | Steady firing: F (lbf) 585 lbf, PC 780 psia | Igniter safed: firing lasted 4.00 s, peak PC 788 psia | exact | PASS |
 
 ### ✅ A pinned sensor: the anomaly opens, the DAQ is ruled out, the sensor is left as the cause, and it clears
 
@@ -2069,12 +2070,12 @@ _The detector runs once per 100 ms monitor window on the main thread. All of a w
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| the solid motor: under 2 ms per window | true | 0.078 ms | — | PASS |
-| the biprop: under 2 ms per window | true | 0.355 ms | — | PASS |
+| the solid motor: under 2 ms per window | true | 0.067 ms | — | PASS |
+| the biprop: under 2 ms per window | true | 0.321 ms | — | PASS |
 
-> 0.078 ms per window for 13 rules and 11 channels
+> 0.067 ms per window for 13 rules and 11 channels
 
-> 0.355 ms per window for the biprop's 83 rules and 19 channels
+> 0.321 ms per window for the biprop's 83 rules and 19 channels
 
 ## 18 · Game Master simulation from an engine spec
 
@@ -2221,12 +2222,12 @@ _The Game Master runs in a worker and streams live. A second of the solid motor 
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| under 100 ms per simulated second | true | 10.3 ms | — | PASS |
-| the biprop: under 300 ms per simulated second | true | 72.6 ms | — | PASS |
+| under 100 ms per simulated second | true | 8.8 ms | — | PASS |
+| the biprop: under 300 ms per simulated second | true | 69.6 ms | — | PASS |
 
-> 10.3 ms of work per simulated second
+> 8.8 ms of work per simulated second
 
-> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 72.6 ms of work per simulated second
+> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 69.6 ms of work per simulated second
 
 ## 19 · Failure library editor: rules, modes and Lua as blocks
 
@@ -2441,3 +2442,16 @@ _A new quick anomaly injects the first simulated failure mode that has none yet.
 | all deleted: the spec has no presets list | false | false | exact | PASS |
 | … problems | none | none | exact | PASS |
 | with nothing to inject, none is added | -1 | -1 | exact | PASS |
+
+### ✅ The firing log wording edited on the page falls back field by field to the defaults the form shows
+
+_The form shows each default greyed: the firing command's tag with on, off and pulsing, and the first three headline channels. Each field set replaces only its own words, and a channel the spec does not have is refused._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| the solid motor, no wording of its own | IGN-CMD on | IGN-CMD off | IGN-CMD pulsing | PC, LC_F, F_LBF | IGN-CMD on | IGN-CMD off | IGN-CMD pulsing | PC, LC_F, F_LBF | exact | PASS |
+| the biprop, in its own words | Main valve opened | Main valve closed | Main valve pulsing | PC, LC_F, OF | Main valve opened | Main valve closed | Main valve pulsing | PC, LC_F, OF | exact | PASS |
+| only the off wording set | IGN-CMD on | Igniter safed | IGN-CMD pulsing | IGN-CMD on | Igniter safed | IGN-CMD pulsing | exact | PASS |
+| … problems | none | none | exact | PASS |
+| a steady channel the spec does not have | failures.episodes.steady: no channel "NOPE" | failures.episodes.steady: no channel "NOPE" | exact | PASS |
+| a negative firing time is refused | true | failures.steadyAfter: must be a number of seconds ≥ 0 | failures.episodes.steady: no channel "NOPE" | — | PASS |

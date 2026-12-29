@@ -4,11 +4,22 @@
  * The Lua in checks and tests is compiled by the detector's Lua host (src/hotfire/detect/lua-host.ts),
  * which reports syntax errors with the same rule names as these checks.
  */
-import { FAILURE_CATEGORIES, type CandidateDef, type FailuresDef, type RuleDef } from './types';
+import { FAILURE_CATEGORIES, type CandidateDef, type EngineSpec, type FailuresDef, type RuleDef } from './types';
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 const isStr = (x: unknown): x is string => typeof x === 'string';
 const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
+
+/**
+ * How the run log words a firing, the spec's own wording filled in with the defaults: the firing
+ * command's tag with "on", "off" and "pulsing", and the first three headline channels quoted once it is steady.
+ */
+export function episodeWords(spec: EngineSpec): { on: string; off: string; pulsing: string; steady: string[] } {
+  const id = spec.roles.firingCommand;
+  const tag = [...spec.sensors, ...spec.derived].find((c) => c.id === id)?.tag ?? id;
+  const ep = spec.failures?.episodes;
+  return { on: ep?.on ?? `${tag} on`, off: ep?.off ?? `${tag} off`, pulsing: ep?.pulsing ?? `${tag} pulsing`, steady: ep?.steady ?? spec.headline.slice(0, 3) };
+}
 
 /** A rule as the detector runs it: one per channel of an `each` rule, placeholders filled in. */
 export interface ExpandedRule {
@@ -80,7 +91,10 @@ export function validateFailures(input: unknown, channels: ReadonlySet<string>, 
     if (!isObj(e)) err('failures.episodes', 'must be an object');
     else {
       for (const k of ['on', 'off', 'pulsing'] as const) if (e[k] !== undefined && !isStr(e[k])) err(`failures.episodes.${k}`, 'must be text');
-      if (e.steady !== undefined && !(Array.isArray(e.steady) && e.steady.every((c) => isStr(c) && channels.has(c)))) err('failures.episodes.steady', 'must list channel ids');
+      if (e.steady !== undefined) {
+        if (!(Array.isArray(e.steady) && e.steady.every(isStr))) err('failures.episodes.steady', 'must list channel ids');
+        else for (const c of e.steady) if (!channels.has(c)) err('failures.episodes.steady', `no channel "${c}"`);
+      }
     }
   }
   const modes = new Set<string>();

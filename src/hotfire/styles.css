@@ -626,3 +626,4 @@ svg.schem.se-icon { width: 30px; height: 24px; pointer-events: none; }
 .lib-card { border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px 8px; display: grid; gap: 6px; }
 .lib-tools { margin-left: auto; display: flex; gap: 4px; padding-bottom: 1px; }
 .lib-label { font-size: 11px; color: var(--text-tertiary); width: 4.5em; padding-bottom: 6px; }
+.lib-preview { margin: 0; padding: 8px 12px 8px 28px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; font-size: 13px; line-height: 1.7; }

@@ -100,7 +100,7 @@ export const failuresSpecSuite = suite('17 · Engine spec failure library and Lu
         ['a part filled in from vars, checked per channel', (f) => Object.assign(f.rules[1], { vars: { PC: { home: 'motor' }, LC_F: { home: 'test-cell' } }, part: '{home}' }), 'part "test-cell" is not a part of the schematic'],
         ['vars on a rule with no each list', (f) => (f.rules[2].vars = { PC: { x: 'y' } }), 'vars needs an each list'],
         ['a needs channel that does not exist', (f) => (f.rules[2].needs = ['LC_F', 'TC_NOWHERE']), 'needs: "TC_NOWHERE" is not a channel id'],
-        ['an episode steady list with an unknown channel', (f) => (f.episodes = { steady: ['PC', 'THRUST'] }), 'failures.episodes.steady: must list channel ids'],
+        ['an episode steady list with an unknown channel', (f) => (f.episodes = { steady: ['PC', 'THRUST'] }), 'failures.episodes.steady: no channel "THRUST"'],
       ];
       for (const [label, edit, needle] of cases) {
         const f = clone(lib);
@@ -167,6 +167,16 @@ export const failuresSpecSuite = suite('17 · Engine spec failure library and Lu
       feed(det2, at2, 2, () => REST, ev);
       t.equal('burnout with the fire command still on: anomalies', det2.anomalies.map((a) => a.rule).join(', ') || 'none', 'none');
       t.equal('milestones', ms.join(' | '), 'IGN-CMD on: firing | Steady firing: PC 780 psia, LC-F 2600 N, F (lbf) 585 lbf | IGN-CMD off: firing lasted 4.00 s, peak PC 788 psia');
+      // the spec's own wording, as the Engine spec tab writes it
+      const worded = clone(SOLID_SPEC);
+      worded.failures!.episodes = { on: 'Igniter fired', off: 'Igniter safed', steady: ['F_LBF', 'PC'] };
+      const det3 = await make(worded);
+      const ev3: DetectorEvent[] = [];
+      let at3 = feed(det3, 0, 3, () => REST, ev3);
+      at3 = feed(det3, at3, 4, () => BURN, ev3);
+      feed(det3, at3, 3, () => REST, ev3);
+      const ms3 = ev3.filter((e) => e.type === 'milestone').map((e) => (e.type === 'milestone' ? e.text : ''));
+      t.equal('… in the spec\'s own words', ms3.join(' | '), 'Igniter fired: firing | Steady firing: F (lbf) 585 lbf, PC 780 psia | Igniter safed: firing lasted 4.00 s, peak PC 788 psia');
     },
   ),
   test(

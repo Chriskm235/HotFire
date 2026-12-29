@@ -15,6 +15,7 @@ import { scriptsOf } from '../../hotfire/blocks/scripts-panel';
 import * as lib from '../../hotfire/blocks/library-edit';
 import { checkFailures } from '../../hotfire/detect/lua-host';
 import { checkSimulation } from '../../gamemaster/sim/spec-sim';
+import { episodeWords } from '../../shared/spec/failures';
 import { ChannelSet } from '../../shared/spec/channel-set';
 import type { EngineSpec } from '../../shared/spec/types';
 import { validateSpec } from '../../shared/spec/validate';
@@ -394,6 +395,25 @@ export const blocksSuite = suite('19 · Failure library editor: rules, modes and
       t.equal('… problems', problems(spec), 'none');
       delete spec.failures;
       t.equal('with nothing to inject, none is added', lib.addPreset(spec), -1);
+    },
+  ),
+  test(
+    'The firing log wording edited on the page falls back field by field to the defaults the form shows',
+    'The form shows each default greyed: the firing command\'s tag with on, off and pulsing, and the first three headline channels. Each field set replaces only its own words, and a channel the spec does not have is refused.',
+    async (t) => {
+      const solid = JSON.parse(JSON.stringify(solidJson)) as EngineSpec;
+      const w = episodeWords(solid);
+      t.equal('the solid motor, no wording of its own', `${w.on} | ${w.off} | ${w.pulsing} | ${w.steady.join(', ')}`, `IGN-CMD on | IGN-CMD off | IGN-CMD pulsing | ${solid.headline.slice(0, 3).join(', ')}`);
+      const b = episodeWords(fresh());
+      t.equal('the biprop, in its own words', `${b.on} | ${b.off} | ${b.pulsing} | ${b.steady.join(', ')}`, 'Main valve opened | Main valve closed | Main valve pulsing | PC, LC_F, OF');
+      solid.failures!.episodes = { off: 'Igniter safed' };
+      const w2 = episodeWords(solid);
+      t.equal('only the off wording set', `${w2.on} | ${w2.off} | ${w2.pulsing}`, 'IGN-CMD on | Igniter safed | IGN-CMD pulsing');
+      t.equal('… problems', problems(solid), 'none');
+      solid.failures!.episodes = { steady: ['PC', 'NOPE'] };
+      t.equal('a steady channel the spec does not have', problems(solid), 'failures.episodes.steady: no channel "NOPE"');
+      solid.failures!.steadyAfter = -1;
+      t.isTrue('a negative firing time is refused', problems(solid).includes('failures.steadyAfter: must be a number of seconds ≥ 0'), problems(solid));
     },
   ),
 ]);
