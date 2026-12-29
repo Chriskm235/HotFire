@@ -17,9 +17,9 @@ import { DTYPES, type DType } from '../shared/ingest-protocol';
 import { Schematic } from './schematic';
 import { StandLog } from './stand-log';
 import { renderStandBadge } from './stand-badge';
-import { BIPROP } from '../shared/channels';
 import { nf, hexToRgb } from './format';
 import { FailureDetector, type Anomaly } from './detect/detector';
+import { SpecDetector, type Detector } from './detect/spec-detector';
 import { RunLog, detectorEntry, standChanges } from './run-log';
 import { LogView } from './log-view';
 import { AnomalyInspector, causeSummary, sevIcon, shownSeverity, worstOf } from './anomaly-view';
@@ -168,8 +168,7 @@ async function start() {
 
   // Engine schematic tab: live drawing + inspector with GPU strip charts.
   const schem = new Schematic($('schem-host'), $('schem-legend'), $('inspector'), $('schem-alarms'), set, {
-    // the detector numbers channels the biprop's way
-    anomalyChannels: (a) => a.channels.map((ch) => BIPROP.channels[ch].id),
+    anomalyChannels: (a) => a.channelIds,
     onLayout: () => {
       renderer.prune(); // free the GPU contexts of the inspector charts it just replaced
       resize();
@@ -178,7 +177,12 @@ async function start() {
   });
 
   // ── failure detection and the run log ──────────────────────────────────────
-  const detector = new FailureDetector();
+  // A spec with a failure library runs it (Lua); without one, the built-in detector runs if the spec has the example biprop's sensors.
+  const built = set.spec.failures ? await SpecDetector.create(set) : null;
+  const fromSpec = !!built?.detector;
+  const detector: Detector = built?.detector ?? new FailureDetector();
+  const detecting = fromSpec || (!built && bip.usable);
+  if (built?.errors.length) console.error(`Failure library of ${set.spec.name}:\n${built.errors.join('\n')}`);
   const runLog = new RunLog();
   /** Last monitor window the detector has seen, the stand state last logged, and whether the stream's end is logged. */
   let lastMonitorEnd = -1;
@@ -750,10 +754,13 @@ async function start() {
 
     // The failure detector reads the GPU's newest 100 ms at the live end, once per new window, on every tab.
     const mon = engine.latest?.monitor;
-    if (hub.active && mon && mon.end > lastMonitorEnd && bip.usable) {
+    if (hub.active && mon && mon.end > lastMonitorEnd && detecting) {
       lastMonitorEnd = mon.end;
-      // the detector reads the biprop's channels by their fixed places; the view re-indexes this spec's into them
-      for (const ev of detector.update({ end: mon.end, sampleRate: engine.sampleRate, stats: bip.stats(mon.stats), peak: mon.peak, absent: bip.absent(absent) })) {
+      // the spec's detector reads its channels in place; the built-in one reads the biprop's by their fixed places, re-indexed
+      const input = fromSpec
+        ? { end: mon.end, sampleRate: engine.sampleRate, stats: mon.stats, peak: mon.peak, absent }
+        : { end: mon.end, sampleRate: engine.sampleRate, stats: bip.stats(mon.stats), peak: mon.peak, absent: bip.absent(absent) };
+      for (const ev of detector.update(input)) {
         const d = detectorEntry(ev);
         runLog.add(ev.at, d.kind, d.text, d.detail, d.anomaly);
       }
@@ -914,10 +921,10 @@ async function start() {
   let detKey: string | null = null;
   let listKey: string | null = null;
   function showAnomalies(active: Anomaly[], live: boolean, endT: number) {
-    if (bip.usable) schem.setAnomalies(active);
+    if (detecting) schem.setAnomalies(active);
     for (const card of cards) {
-      // anomalies name the biprop's channels; a card shows those on its channel of this spec
-      const mine = active.filter((a) => a.channels.some((b) => bip.toActive(b) === card.spec.channel));
+      // anomalies name their channels by id; a card shows those on its channel of this spec
+      const mine = active.filter((a) => a.channelIds.some((id) => set.index(id) === card.spec.channel));
       const key = mine.map((a) => `${a.id}:${shownSeverity(a)}`).join(',');
       if (key === card.anomKey) continue;
       card.anomKey = key;
@@ -936,10 +943,12 @@ async function start() {
     const row = (a: Anomaly) =>
       `<li><button type="button" class="anom-row" data-anoms="${a.id}">${sevIcon(shownSeverity(a))}<span><b>${a.title}</b><span class="muted">${causeSummary(a)}</span></span><span class="go">Inspect →</span></button></li>`;
     const dk = `${live}|${detector.anomalies.length}|` + active.map((a) => `${a.id}:${shownSeverity(a)}:${causeSummary(a)}`).join('|');
-    if (!bip.usable) {
+    if (!detecting) {
       if (detKey !== 'n/a') {
         detKey = 'n/a';
-        $('det-list').innerHTML = `<li class="ok"><span class="icon" aria-hidden="true">ℹ</span>The failure detector knows the example biprop thruster's failures; ${esc(set.spec.name)} does not have its sensors. Redlines are still checked.</li>`;
+        $('det-list').innerHTML = built?.errors.length
+          ? `<li class="ok"><span class="icon" aria-hidden="true">⚠</span><span>The failure library of ${esc(set.spec.name)} has errors, so the detector is off (redlines are still checked):<span class="muted mono det-errs">${built.errors.map(esc).join('<br>')}</span></span></li>`
+          : `<li class="ok"><span class="icon" aria-hidden="true">ℹ</span>${esc(set.spec.name)} has no failure library, and not the example biprop thruster's sensors, so there is no failure detector. Redlines are still checked.</li>`;
       }
     } else if (dk !== detKey) {
       detKey = dk;

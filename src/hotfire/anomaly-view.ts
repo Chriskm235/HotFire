@@ -4,8 +4,6 @@
  * that marked each likely or ruled it out. It redraws as the detector re-tests the causes,
  * so the list narrows while you watch.
  */
-import { CHANNELS } from '../shared/channels';
-import { FAILURE_MODES } from './failure-modes';
 import { rankCandidates, type Anomaly, type Candidate, type Severity } from './detect/detector';
 import { causeName } from './run-log';
 
@@ -23,7 +21,7 @@ export const shownSeverity = (a: Anomaly): Severity => (a.end === null ? a.sever
 /** The cause the detector currently favours, for one-line summaries: "Likely: Clog" or "3 possible causes". */
 export function causeSummary(a: Anomaly): string {
   const likely = a.candidates.filter((c) => c.verdict === 'likely');
-  if (likely.length) return `Likely: ${likely.map((c) => causeName(c.mode, c.on)).join(' or ')}`;
+  if (likely.length) return `Likely: ${likely.map((c) => causeName(c)).join(' or ')}`;
   const left = a.candidates.filter((c) => c.verdict === 'possible').length;
   return left ? `${left} possible cause${left === 1 ? '' : 's'}` : 'every listed cause ruled out';
 }
@@ -107,7 +105,7 @@ export class AnomalyInspector {
       <h2>${sevIcon(sev)}<span>${esc(a.title)}</span></h2>
       <p class="anom-status">${sev === 'error' ? 'Error' : 'Warning'} · ${status}${a.worst === 'error' && sev !== 'error' ? ' · was an error' : ''}</p>
       ${a.detail ? `<p class="anom-detail mono">${esc(a.detail)}</p>` : ''}
-      <p class="anom-where">On <b>${esc(this.host.partName(a.comp))}</b> · ${a.channels.map((ch) => CHANNELS[ch].tag).join(', ')}</p>
+      <p class="anom-where">On <b>${esc(this.host.partName(a.comp))}</b> · ${a.tags.map(esc).join(', ')}</p>
       <div class="inline-row">
         <button type="button" data-goto-sample="${a.start + 1}" title="Move the timeline to where it started">Go to T+ ${this.host.clock(a.start / rate)}</button>
         <button type="button" data-show-part="${a.comp}">Show on schematic</button>
@@ -119,11 +117,10 @@ export class AnomalyInspector {
   }
 
   private cause(c: Candidate, rate: number): string {
-    const f = FAILURE_MODES[c.mode];
     const when = c.verdict === 'possible' ? '' : ` <span class="muted">· T+ ${this.host.clock(c.at / rate)}</span>`;
     return `<li class="cause ${c.verdict}">
       <span class="verdict">${VERDICT_LABEL[c.verdict]}</span>
-      <div><b>${esc(causeName(c.mode, c.on))}</b> <span class="muted">${esc(f.summary)}</span>
+      <div><b>${esc(causeName(c))}</b> <span class="muted">${esc(c.summary)}</span>
       <div class="how">How: ${esc(c.because)}.</div>
       ${c.why ? `<div class="why">${c.verdict === 'ruled-out' ? 'Ruled out' : c.verdict === 'likely' ? 'Evidence' : 'Last check'}: ${esc(c.why)}${when}</div>` : ''}</div>
     </li>`;

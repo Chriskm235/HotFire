@@ -251,7 +251,9 @@ export class Schematic {
           })
           .join('');
 
-    const faults = (c.faults ?? []).map((k) => (k in FAILURE_MODES ? FAILURE_MODES[k as keyof typeof FAILURE_MODES] : { name: k, summary: '' }));
+    // the spec's own failure modes first, then HotFire's built-in catalogue (the example biprop's)
+    const own = new Map((this.set.spec.failures?.modes ?? []).map((m) => [m.id, m]));
+    const faults = (c.faults ?? []).map((k) => own.get(k) ?? (k in FAILURE_MODES ? FAILURE_MODES[k as keyof typeof FAILURE_MODES] : { name: k, summary: '' }));
     const valves = c.standValves ?? [];
     const standHtml =
       this.stand.reported && (valves.length || c.standState)

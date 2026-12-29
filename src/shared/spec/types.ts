@@ -40,6 +40,8 @@ export interface EngineSpec {
   headline: string[];
   /** The engine and stand drawing. Optional: without one the Engine schematic tab says so. */
   schematic?: SchematicDef;
+  /** What can go wrong, and how the failure detector recognises it. Optional: without it there is no detector. */
+  failures?: FailuresDef;
 }
 
 export interface GroupDef {
@@ -265,4 +267,77 @@ export interface TextDef {
   text: string;
   size?: 'small' | 'normal' | 'caps';
   anchor?: 'start' | 'middle' | 'end';
+}
+
+// ── failures ────────────────────────────────────────────────────────────────
+
+/**
+ * The failure library: the failure modes of this engine and stand, and the rules the failure
+ * detector runs. Checks and evidence tests are Lua 5.4 function bodies, run by HotFire on the GPU's
+ * window statistics many times a second. The Lua they can use is listed in docs/FAILURES.md.
+ */
+export interface FailuresDef {
+  /** Lua run once before any rule: helper functions and tables the rules share. */
+  library?: string;
+  /** Seconds the firing command must be on before the engine counts as firing (default 0.5), and off before it counts as off (default 1). */
+  steadyAfter?: number;
+  settledAfter?: number;
+  modes: FailureModeDef[];
+  rules: RuleDef[];
+}
+
+export const FAILURE_CATEGORIES = ['Sensors & DAQ', 'Feed system', 'Combustion', 'Engine & stand hardware', 'Facility', 'Other'] as const;
+export type FailureCategory = (typeof FAILURE_CATEGORIES)[number];
+
+export interface FailureModeDef {
+  /** e.g. "sensor-open", "throat-erosion". */
+  id: string;
+  /** e.g. "Throat erosion". */
+  name: string;
+  category?: FailureCategory;
+  /** What it is and how it shows, in plain language, for the operator. */
+  summary: string;
+}
+
+export interface RuleDef {
+  /** Unique. In a rule with `each`, "{ch}" is replaced by the channel, e.g. "pinned:{ch}". */
+  id: string;
+  /** Shown until the check gives its own title. "{ch}", "{tag}" and "{unit}" are replaced. */
+  title: string;
+  /** The schematic part the anomaly shows on (default: the part of its first channel's bubble). */
+  part?: string;
+  /** The channels it is about, main one first ("{ch}" allowed). */
+  channels: string[];
+  /** Make one rule per channel listed; in its Lua, `ch` is that channel's id. */
+  each?: string[];
+  /** It reads only its own channels, so it runs whenever they are sent (other rules need every channel). */
+  sensor?: boolean;
+  /** Seconds the condition must hold before an anomaly opens (default 0.2), and be gone before it clears (default 1). */
+  persist?: number;
+  clear?: number;
+  /** Seconds a candidate's evidence must hold before its verdict changes (default 0.5). */
+  hold?: number;
+  /**
+   * Lua function body. Return nil when the check cannot be made in the stand's current state (an open
+   * anomaly stays as it is), 0 when all is well, or 1 (warning) / 2 (error), optionally followed by a
+   * title and a detail with the live numbers behind it.
+   */
+  check: string;
+  /** The failures that could explain it, in the order the operator should read them. */
+  candidates: CandidateDef[];
+}
+
+export interface CandidateDef {
+  /** A failure mode id. */
+  mode: string;
+  /** For a sensor failure: the channel it would be on ("{ch}" allowed). */
+  on?: string;
+  /** How this failure would cause the anomaly, in plain language ("{tag}" allowed). */
+  because: string;
+  /**
+   * Lua function body: the evidence test, re-run while the anomaly is open. `now` is true while the
+   * anomaly shows, false once it has gone, nil when the stand's state does not let it be judged.
+   * Return nil (no evidence either way), or likely(why) / ruled_out(why).
+   */
+  test?: string;
 }

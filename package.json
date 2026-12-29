@@ -20,5 +20,8 @@
     "vite": "^8.4.6",
     "vitest": "^5.1.2",
     "webgpu": "^0.6.2"
+  },
+  "dependencies": {
+    "wasmoon": "^1.16.0"
   }
 }

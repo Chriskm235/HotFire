@@ -6,6 +6,7 @@
  */
 import { ExprError, parse, references, typeOf } from './expr';
 import { validateSchematic } from './schematic';
+import { validateFailures } from './failures';
 import { ID_PATTERN, SPEC_FORMAT, SPEC_VERSION, type EngineSpec } from './types';
 
 /** Most channels (sensors + derived) a spec may have: the GPU ring and history buffers grow with every channel. */
@@ -167,6 +168,17 @@ export function validateSpec(input: unknown): SpecCheck {
     });
 
   if (s.schematic !== undefined) validateSchematic(s.schematic, new Set([...sensors, ...derived]), constants, err);
+  if (s.failures !== undefined) {
+    const sch = s.schematic as { parts?: Array<{ id?: unknown; partOf?: unknown }> } | undefined;
+    const parts = Array.isArray(sch?.parts) ? new Set(sch.parts.filter((p) => !p.partOf).map((p) => String(p.id))) : null;
+    validateFailures(s.failures, new Set([...sensors, ...derived]), parts, err);
+    // with a library of its own, the failures a part lists must be the library's
+    const modes = new Set(isObj(s.failures) && Array.isArray(s.failures.modes) ? s.failures.modes.map((m: { id?: unknown }) => m?.id) : []);
+    sch?.parts?.forEach((p, i) => {
+      const fl = (p as { faults?: unknown }).faults;
+      if (Array.isArray(fl)) for (const k of fl) if (!modes.has(k)) err(`schematic.parts[${i}] (${String(p.id)})`, `faults: "${String(k)}" is not a failure mode of the failure library`);
+    });
+  }
 
   return errors.length ? { spec: null, errors } : { spec: { constants: [], derived: [], ...(s as object) } as unknown as EngineSpec, errors };
 }

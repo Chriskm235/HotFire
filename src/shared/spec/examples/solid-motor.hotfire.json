@@ -276,6 +276,7 @@
       {
         "id": "firing",
         "name": "Firing box",
+        "faults": ["firing-circuit"],
         "symbol": "box",
         "x": 200,
         "y": 30,
@@ -293,6 +294,7 @@
       {
         "id": "igniter",
         "name": "Igniter",
+        "faults": ["igniter", "firing-circuit"],
         "symbol": "igniter",
         "x": 236,
         "y": 140,
@@ -308,6 +310,7 @@
       {
         "id": "motor",
         "name": "98 mm motor (AP / HTPB)",
+        "faults": ["insulation-breach", "sensor-bias", "sensor-open"],
         "symbol": "motor",
         "x": 230,
         "y": 190,
@@ -327,6 +330,7 @@
       {
         "id": "nozzle",
         "name": "Nozzle",
+        "faults": ["throat-erosion"],
         "symbol": "nozzle",
         "x": 630,
         "y": 190,
@@ -355,6 +359,7 @@
       {
         "id": "cell",
         "name": "Load cell",
+        "faults": ["loadcell", "sensor-frozen"],
         "symbol": "loadcell",
         "x": 150,
         "y": 210,
@@ -386,6 +391,7 @@
       {
         "id": "daq",
         "name": "DAQ",
+        "faults": ["daq-fault", "sensor-frozen"],
         "symbol": "box",
         "x": 420,
         "y": 30,
@@ -532,6 +538,208 @@
     ],
     "texts": [
       { "x": 930, "y": 300, "text": "to atm.", "size": "small" }
+    ]
+  },
+  "failures": {
+    "library": "-- Shared helpers for the 98 mm motor's rules.\n\n-- The motor is burning: chamber pressure or thrust well above rest.\nfunction burning()\n  return m('PC') > minPc or m('LC_F') > 200\nend",
+    "steadyAfter": 0.5,
+    "settledAfter": 1,
+    "modes": [
+      {
+        "id": "sensor-open",
+        "name": "Sensor open circuit",
+        "category": "Sensors & DAQ",
+        "summary": "A broken wire or dead transducer: the channel pins to one end of its range."
+      },
+      {
+        "id": "sensor-frozen",
+        "name": "Sensor frozen",
+        "category": "Sensors & DAQ",
+        "summary": "The channel repeats one value exactly: a stuck transducer or a channel the DAQ stopped updating."
+      },
+      {
+        "id": "sensor-bias",
+        "name": "Sensor reading off",
+        "category": "Sensors & DAQ",
+        "summary": "A transducer reading high or low: a calibration error, a loose thermocouple, a damaged diaphragm."
+      },
+      {
+        "id": "daq-fault",
+        "name": "DAQ fault",
+        "category": "Sensors & DAQ",
+        "summary": "The data acquisition itself: a failed input card or a lost connection shows on many channels at once."
+      },
+      {
+        "id": "igniter",
+        "name": "Igniter failure",
+        "category": "Combustion",
+        "summary": "A dud igniter, or one too weak to light the grain: no pressure rise after the fire command."
+      },
+      {
+        "id": "firing-circuit",
+        "name": "Firing circuit open",
+        "category": "Facility",
+        "summary": "The fire command never reaches the igniter: a safe/arm switch, a relay or the firing line."
+      },
+      {
+        "id": "throat-erosion",
+        "name": "Nozzle throat erosion",
+        "category": "Engine & stand hardware",
+        "summary": "The throat wears wider during the burn: chamber pressure sags and Cf computed with the original throat area rises."
+      },
+      {
+        "id": "loadcell",
+        "name": "Load cell fault",
+        "category": "Sensors & DAQ",
+        "summary": "The load cell or its amplifier reads off: thrust out of step with chamber pressure."
+      },
+      {
+        "id": "insulation-breach",
+        "name": "Case insulation breach",
+        "category": "Engine & stand hardware",
+        "summary": "Hot gas reaching the case wall through failed liner or insulation: the case heats fast, and a burn-through vents pressure."
+      }
+    ],
+    "rules": [
+      {
+        "id": "rail:{ch}",
+        "title": "{tag} pinned to a rail",
+        "each": [
+          "PC",
+          "LC_F",
+          "TC_FWD",
+          "TC_AFT",
+          "TC_NOZ",
+          "ACC_AX",
+          "ACC_RAD",
+          "P_AMB"
+        ],
+        "channels": [
+          "{ch}"
+        ],
+        "sensor": true,
+        "check": "local a, b = range(ch)\nlocal e = 0.002 * (b - a)\nlocal now = tag(ch) .. ' ' .. f1(m(ch)) .. ' ' .. unit(ch)\nif lo(ch) >= b - e then return 2, tag(ch) .. ' pinned at the top of its range', now .. ', full scale ' .. f1(b) end\nif hi(ch) <= a + e then return 2, tag(ch) .. ' pinned at the bottom of its range', now .. ', range starts at ' .. f1(a) end\nreturn 0",
+        "candidates": [
+          {
+            "mode": "sensor-open",
+            "on": "{ch}",
+            "because": "a broken wire or dead transducer drives its input to the end of the ADC range"
+          },
+          {
+            "mode": "daq-fault",
+            "because": "a failed DAQ input reads a rail whatever the transducer says",
+            "test": "-- another channel on the same DAQ still reading live clears the DAQ\nfor _, id in ipairs(SENSORS) do\n  if id ~= ch and id ~= 'IGN_CMD' and sd(id) > 0 then\n    return ruled_out(tag(id) .. ' on the same DAQ is reading live (σ ' .. fmt(sd(id), 3) .. ' ' .. unit(id) .. ')')\n  end\nend"
+          }
+        ]
+      },
+      {
+        "id": "frozen:{ch}",
+        "title": "{tag} frozen during the burn",
+        "each": [
+          "PC",
+          "LC_F"
+        ],
+        "channels": [
+          "{ch}"
+        ],
+        "sensor": true,
+        "check": "-- only judged while burning: at rest a quiet channel can be steady to the last count\nif not burning() then return nil end\n-- a reading at either end of the range is the rail rule's\nlocal a, b = range(ch)\nif m(ch) <= a + 0.002 * (b - a) or m(ch) >= b - 0.002 * (b - a) then return 0 end\nif count(ch) > 10 and sd(ch) == 0 then return 1, nil, tag(ch) .. ' has read exactly ' .. f1(m(ch)) .. ' ' .. unit(ch) .. ' for the whole window' end\nreturn 0",
+        "candidates": [
+          {
+            "mode": "sensor-frozen",
+            "on": "{ch}",
+            "because": "a stuck transducer or a channel the DAQ stopped updating repeats its last value"
+          },
+          {
+            "mode": "daq-fault",
+            "because": "a stalled DAQ repeats every channel's last value",
+            "test": "-- another channel on the same DAQ still reading live clears the DAQ\nfor _, id in ipairs(SENSORS) do\n  if id ~= ch and id ~= 'IGN_CMD' and sd(id) > 0 then\n    return ruled_out(tag(id) .. ' on the same DAQ is reading live (σ ' .. fmt(sd(id), 3) .. ' ' .. unit(id) .. ')')\n  end\nend"
+          }
+        ]
+      },
+      {
+        "id": "hang-fire",
+        "title": "No ignition: fire command on, no chamber pressure",
+        "part": "igniter",
+        "channels": [
+          "IGN_CMD",
+          "PC",
+          "LC_F"
+        ],
+        "persist": 0,
+        "check": "if command ~= 'on' or onFor < 1 then return 0 end\n-- a burn that has ended is not a hang-fire: Pc must not have risen since the command (the last 3 s are kept)\nif recentMax('PC', math.min(onFor, 3)) >= minPc then return 0 end\nif m('PC') < minPc then return 2, nil, 'IGN-CMD on for ' .. f1(onFor) .. ' s; PC ' .. f1(m('PC')) .. ' psia, under the ' .. f1(minPc) .. ' psia of a burn' end\nreturn 0",
+        "candidates": [
+          {
+            "mode": "igniter",
+            "because": "a dud igniter gives no flame to light the grain",
+            "test": "if m('LC_F') > 200 then return ruled_out('thrust reads ' .. f1(m('LC_F')) .. ' N: the motor is burning') end"
+          },
+          {
+            "mode": "firing-circuit",
+            "because": "an open firing line or safe/arm switch never fires the igniter",
+            "test": "if m('LC_F') > 200 then return ruled_out('thrust reads ' .. f1(m('LC_F')) .. ' N: the igniter fired') end"
+          },
+          {
+            "mode": "sensor-bias",
+            "on": "PC",
+            "because": "a Pc transducer reading low would hide a real burn",
+            "test": "if m('LC_F') > 200 then return likely('thrust reads ' .. f1(m('LC_F')) .. ' N: the motor is burning and PC does not see it') end\nif m('LC_F') < 50 then return ruled_out('no thrust either (LC-F ' .. f1(m('LC_F')) .. ' N): nothing is burning') end"
+          }
+        ]
+      },
+      {
+        "id": "cf-high",
+        "title": "Thrust coefficient above its band",
+        "part": "nozzle",
+        "channels": [
+          "CF",
+          "PC",
+          "LC_F"
+        ],
+        "persist": 0.3,
+        "check": "if not firing or m('PC') < minPc then return nil end\nlocal v, tol = expected('CF')\nif not v then return nil end\nif m('CF') > v + tol then return 1, nil, 'Cf ' .. fmt(m('CF'), 3) .. ', expected ' .. fmt(v, 2) .. ' ± ' .. fmt(tol, 2) end\nreturn 0",
+        "candidates": [
+          {
+            "mode": "throat-erosion",
+            "because": "a wider throat lowers Pc more than thrust, so F ÷ (Pc · At) with the original At rises",
+            "test": "local fv, ft = expected('LC_F')\nif fv and m('LC_F') > fv + ft then return ruled_out('thrust itself reads high (' .. f1(m('LC_F')) .. ' N): erosion lowers thrust') end\nlocal p = past('PC', 2)\nif p and m('PC') < 0.97 * p then return likely('PC fell ' .. pct(1 - m('PC') / p) .. ' in 2 s while Cf rose') end"
+          },
+          {
+            "mode": "loadcell",
+            "on": "LC_F",
+            "because": "a load cell reading high raises F, and Cf with it",
+            "test": "local fv, ft = expected('LC_F')\nlocal pv, pt = expected('PC')\nif fv and pv and m('LC_F') > fv + ft and math.abs(m('PC') - pv) <= pt then\n  return likely('thrust reads ' .. f1(m('LC_F')) .. ' N, over its ' .. f1(fv + ft) .. ' N band, with PC in its band')\nend"
+          },
+          {
+            "mode": "sensor-bias",
+            "on": "PC",
+            "because": "a Pc transducer reading low shrinks the divisor of Cf",
+            "test": "local fv, ft = expected('LC_F')\nif fv and m('LC_F') > fv + ft then return ruled_out('thrust reads high (' .. f1(m('LC_F')) .. ' N): Cf follows the load cell, not PC') end"
+          }
+        ]
+      },
+      {
+        "id": "case-heating",
+        "title": "Aft case heating fast",
+        "part": "motor",
+        "channels": [
+          "TC_AFT"
+        ],
+        "check": "if not burning() then return nil end\nlocal s = slope('TC_AFT', 1)\nif s and s > 40 then return 2, nil, 'TC-AFT ' .. f1(m('TC_AFT')) .. ' °C, rising ' .. f1(s) .. ' °C/s' end\nreturn 0",
+        "candidates": [
+          {
+            "mode": "insulation-breach",
+            "because": "hot gas through failed insulation heats the case wall from inside",
+            "test": "local p = past('PC', 1)\nif p and m('PC') < 0.9 * p then return likely('PC dropped ' .. pct(1 - m('PC') / p) .. ' in 1 s: gas is escaping') end"
+          },
+          {
+            "mode": "sensor-bias",
+            "on": "TC_AFT",
+            "because": "a thermocouple coming loose or shorting can jump on its own",
+            "test": "local s = slope('TC_FWD', 1)\nif s and s > 20 then return ruled_out('TC-FWD is rising too (' .. f1(s) .. ' °C/s): the case really is heating') end"
+          }
+        ]
+      }
     ]
   }
 }

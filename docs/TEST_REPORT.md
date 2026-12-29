@@ -1,8 +1,8 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-29T03:01:45.757Z
-- Result: **132 / 132 tests passed** (879 individual checks)
+- Date: 2026-12-29T04:01:38.208Z
+- Result: **139 / 139 tests passed** (926 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
 
@@ -1084,10 +1084,10 @@ _HotFire must work with any data source, and the Game Master must be replaceable
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| files found | true | 53 | — | PASS |
+| files found | true | 56 | — | PASS |
 | imports that cross between HotFire and the Game Master (shared may import only shared) | none | none | exact | PASS |
 
-> Read 53 files (34 HotFire, 10 Game Master, 9 shared) and 171 relative imports.
+> Read 56 files (36 HotFire, 10 Game Master, 10 shared) and 181 relative imports.
 
 ## 11 · Timeline: the whole run as block summaries, and scrubbing back through it
 
@@ -1950,3 +1950,105 @@ _Someone may draw their stand in draw.io from scratch. Shapes become parts with 
 | validation of the import | none | none | exact | PASS |
 | the import explains its guesses | true | ox-mon-3: drawn as a tank (from its draw.io style). | part-v: drawn as a valve (from its draw.io style). | The circle “PT-OX” is sensor PT_OX. | New medium “line-ff00ff-dashed” for #ff00ff dashed lines: name it and set its kind in the media table. | — | PASS |
 | page names | Cold flow | Cold flow | exact | PASS |
+
+## 17 · Engine spec failure library and Lua detector
+
+Subject: `src/shared/spec/failures.ts, src/hotfire/detect/lua-host.ts, src/hotfire/detect/spec-detector.ts`
+
+### ✅ The failure library is validated with the rest of the spec, and each-rules expand per channel
+
+_A library that names a mode, channel or part that does not exist would open anomalies no one can act on. Each mistake must be reported where it is, before anything runs._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| the solid motor's library: no errors | none | none | exact | PASS |
+| rules after expansion (8 rail + 2 frozen + 3 single) | 13 | 13 | exact | PASS |
+| rail:PC: title with the tag filled in | PC pinned to a rail | PC pinned to a rail | exact | PASS |
+| rail:PC: its channel and the sensor-open candidate's channel | PC / PC | PC / PC | exact | PASS |
+| a candidate with an unknown mode → “mode "gremlins" is not a failure mode id” | true | failures.rules[3] (cf-high).candidates[0]: mode "gremlins" is not a failure mode id | — | PASS |
+| a rule on an unknown channel → “"PC_TYPO" is not a channel id” | true | failures.rules[2] (hang-fire): channels: "PC_TYPO" is not a channel id | — | PASS |
+| {ch} in a rule with no each list → “the id uses {ch} but the rule has no each list” | true | failures.rules[0] (rail:{ch}): the id uses {ch} but the rule has no each list | failures.rules[0] (rail:{ch}): channels: "{ch}" uses {ch} but the rule has no each list | failures.rules[0] (rail:{ch}).candidates[0]: on: "{ch}" is not a channel id | — | PASS |
+| an each rule without {ch} in its id → “an each rule needs {ch} in its id” | true | failures.rules[1] (frozen): duplicate rule id "frozen" (an each rule needs {ch} in its id) | — | PASS |
+| a part not on the schematic → “is not a part of the schematic” | true | failures.rules[2] (hang-fire): part "launch-pad" is not a part of the schematic | — | PASS |
+| a duplicate mode id → “duplicate failure mode id "sensor-open"” | true | failures.modes[9] (sensor-open): duplicate failure mode id "sensor-open" | — | PASS |
+| a candidate without a because → “needs a because” | true | failures.rules[2] (hang-fire).candidates[0]: needs a because: how this failure would cause the anomaly | — | PASS |
+| a negative persist time → “persist must be a number of seconds ≥ 0” | true | failures.rules[2] (hang-fire): persist must be a number of seconds ≥ 0 | — | PASS |
+| an empty check → “needs a check” | true | failures.rules[4] (case-heating): needs a check (a Lua function body that returns a level) | — | PASS |
+| an unknown category → “category must be one of” | true | failures.modes[0] (sensor-open): category must be one of Sensors & DAQ, Feed system, Combustion, Engine & stand hardware, Facility, Other | — | PASS |
+| validateSpec reports failure-library errors with the rest of the spec | true | failures.rules[2] (hang-fire): channels: "NOPE" is not a channel id | — | PASS |
+| a part naming a failure the library does not have → “"clog" is not a failure mode” | true | schematic.parts[5] (nozzle): faults: "clog" is not a failure mode of the failure library | — | PASS |
+
+### ✅ Lua errors name the rule they are in
+
+_Checks and tests are code someone typed in a browser. A syntax error must say which rule and line, and refuse the whole library; an error at run time must be logged, not stop the detector._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| the solid motor's Lua compiles | none | none | exact | PASS |
+| a syntax error in hang-fire's check names the rule and line 3 | true | failures.rules[2] (hang-fire) check:3: unexpected symbol near 'end' | — | PASS |
+| a syntax error in a test names the candidate | true | failures.rules[3] (cf-high) candidates[1] test:2: unexpected symbol near 'end' | — | PASS |
+| a syntax error in the library names it | true | failures.library:2: <name> or '...' expected near <eof> | — | PASS |
+| a library with a compile error gives no detector | none | none | exact | PASS |
+| a run-time error is reported once (not every window) | 1 | 1 | exact | PASS |
+| … naming the rule and the missing channel | true | failures.rules[4] (case-heating) check:1: no channel "TC_AFTT" | — | PASS |
+| … and the other rules keep running (nothing opened on a healthy motor) | 0 | 0 | exact | PASS |
+
+### ✅ A healthy firing raises nothing and is logged from the firing command
+
+_The firing command (the spec's roles.firingCommand) drives the stand state the rules see, for any engine. A healthy run must open no anomalies, and the log must show it start, settle and end._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| anomalies over rest, a 4 s burn and rest | none | none | exact | PASS |
+| burnout with the fire command still on: anomalies | none | none | exact | PASS |
+| milestones | IGN-CMD on: firing | Steady firing: PC 780 psia, LC-F 2600 N, F (lbf) 585 lbf | IGN-CMD off: firing lasted 4.00 s, peak PC 788 psia | IGN-CMD on: firing | Steady firing: PC 780 psia, LC-F 2600 N, F (lbf) 585 lbf | IGN-CMD off: firing lasted 4.00 s, peak PC 788 psia | exact | PASS |
+
+### ✅ A pinned sensor: the anomaly opens, the DAQ is ruled out, the sensor is left as the cause, and it clears
+
+_The same bookkeeping as the built-in detector: a check holds `persist` before an anomaly opens, a verdict holds `hold` (0.5 s) before it changes, the one cause left standing becomes likely, and the anomaly closes after `clear` (1 s) of healthy data._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| two windows pinned (0.1 s apart): not yet open | not yet | not yet | exact | PASS |
+| a third window, 0.2 s after the first: open (persist 0.2 s) | open | open | exact | PASS |
+| severity and title | error · PC pinned at the top of its range | error · PC pinned at the top of its range | exact | PASS |
+| channels and part | PC · motor | PC · motor | exact | PASS |
+| verdicts at once | ?sensor-open@PC ?daq-fault | ?sensor-open@PC ?daq-fault | exact | PASS |
+| verdicts after the hold | +sensor-open@PC −daq-fault | +sensor-open@PC −daq-fault | exact | PASS |
+| the DAQ is ruled out by a live channel | true | LC-F on the same DAQ is reading live (σ 2.000 N) | — | PASS |
+| the sensor is the last cause standing | every other cause has been ruled out | every other cause has been ruled out | exact | PASS |
+| 0.9 s back to normal: still open (clear 1 s) | open | open | exact | PASS |
+| after 1 s: cleared | cleared | cleared | exact | PASS |
+| events in order | opened, ruled-out, likely, cleared | opened, ruled-out, likely, cleared | exact | PASS |
+
+### ✅ Tests weigh the other channels: no ignition, a Pc transducer reading low, a load cell reading high, throat erosion
+
+_Each candidate's test is evidence from other channels. The same symptom must point at different causes depending on what thrust, Pc and their history say._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| fire command on, no Pc and no thrust | ?igniter ?firing-circuit −sensor-bias@PC | ?igniter ?firing-circuit −sensor-bias@PC | exact | PASS |
+| fire command on, no Pc but full thrust | −igniter −firing-circuit +sensor-bias@PC | −igniter −firing-circuit +sensor-bias@PC | exact | PASS |
+| … with the thrust as the evidence | true | thrust reads 2600.0 N: the motor is burning and PC does not see it | — | PASS |
+| Cf high from a load cell reading 3300 N with Pc in its band | −throat-erosion +loadcell@LC-F −sensor-bias@PC | −throat-erosion +loadcell@LC-F −sensor-bias@PC | exact | PASS |
+| Cf high as Pc sags with thrust steady | +throat-erosion ?loadcell@LC-F ?sensor-bias@PC | +throat-erosion ?loadcell@LC-F ?sensor-bias@PC | exact | PASS |
+| … with the Pc history as the evidence | true | PC fell 7 % in 2 s while Cf rose | — | PASS |
+
+### ✅ Rules on a channel the source does not send are skipped
+
+_A source that sends a subset of the spec's sensors must not raise anomalies from the zeros where the rest would be._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| PC absent, reading 0: anomalies | none | none | exact | PASS |
+| PC sent, reading 0: anomalies | rail:PC | rail:PC | exact | PASS |
+
+### ✅ One Lua call per window is fast enough to run live
+
+_The detector runs once per 100 ms monitor window on the main thread. All of a window's rules run in one call into Lua; it must take a small part of a frame._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| under 2 ms per window | true | 0.328 ms | — | PASS |
+
+> 0.328 ms per window for 13 rules and 11 channels

@@ -4,7 +4,7 @@
 
 HotFire also watches its own data. A **failure detector** flags anomalies on any sensor, marks them on the charts and the engine schematic, and works out which failures could explain each one, ruling causes out as the test goes on. A **Log** tab records every state change, milestone, warning, error and diagnosis, each with a button that moves the timeline to that moment.
 
-HotFire is not tied to one engine. An **engine spec**, one `.hotfire.json` bundle file, lists the sensors (each with a unique ID, unit, range, calibration, redlines and expected reading), the quantities the GPU derives from them with Lua formulas, and how the Telemetry tab groups and headlines them. The **Engine spec** tab edits, checks, imports and exports specs. Two come built in: the 100 lbf biprop thruster the Game Master simulates, and a 98 mm solid rocket motor with its own recording.
+HotFire is not tied to one engine. An **engine spec**, one `.hotfire.json` bundle file, lists the sensors (each with a unique ID, unit, range, calibration, redlines and expected reading), the quantities the GPU derives from them with Lua formulas, how the Telemetry tab groups and headlines them, the engine's schematic, and its **failure library**: the failures it can have and Lua rules that recognise them. The **Engine spec** tab edits, checks, imports and exports specs. Two come built in: the 100 lbf biprop thruster the Game Master simulates, and a 98 mm solid rocket motor with its own recording.
 
 The **Game Master** is a separate tool that generates the data: a simulated test stand with a failure-injection console and an operator console for firing it, used to test HotFire and to train operators. It talks to HotFire through the same public API as any other source.
 
@@ -67,6 +67,7 @@ Everything HotFire knows about an engine comes from its engine spec: one JSON do
 | **Constants** | Named numbers the formulas use: throat area, g0, unit conversions |
 | **Groups, roles, headline** | The chart sections and their colours; which sensor is the firing command (0/1) and which accelerometer the FFT analyses; and which channels head the Telemetry tab |
 | **Schematic** | The drawing on the [Engine schematic](#engine-schematic) tab: **parts** from a symbol library (tank, valve, regulator, pump, chamber, nozzle, solid motor, load cell, …), the **lines** between them in **media** that say what they carry (plumbing, electrical, signal or mechanical, each with its own colour and line style), a **bubble for each sensor** on the part it measures, and the inspector text for every part. Lua formulas make it live: how fast a line moves (`FM_OX / oxNominal`), when a valve is drawn open (`FV_CMD > 0.5`), how bright the plume is (`PC / pcNominal`) |
+| **Failures** | The [failure library](#failure-libraries-in-lua): the **failure modes** (each with a name and a plain-language summary), and **rules**, each a Lua **check** for when the data look wrong, with the failure modes that could explain it. For each candidate, the rule says **how** that fault would cause the anomaly and gives a Lua **test** that rules it out or marks it likely from the other channels, with a sentence saying why. Documented in [`docs/FAILURES.md`](docs/FAILURES.md) |
 
 ```json
 { "id": "LC_F", "tag": "LC-F", "name": "Thrust (load cell)", "unit": "N", "group": "thrust",
@@ -86,7 +87,7 @@ Everything HotFire knows about an engine comes from its engine spec: one JSON do
 - **100 lbf MMH/MON-3 biprop thruster** ([`biprop-100lbf.hotfire.json`](src/shared/spec/examples/biprop-100lbf.hotfire.json)): the stand the Game Master simulates, converted from HotFire's old fixed channel table. A test checks every calibration, redline and chart setting against that table. O/F, Isp and c* are derived channels.
 - **98 mm solid rocket motor** ([`solid-motor.hotfire.json`](src/shared/spec/examples/solid-motor.hotfire.json)): chamber pressure, a load cell, case and nozzle thermocouples, two accelerometers, ambient pressure and the igniter command. With no propellant flow to meter, the GPU derives the **thrust coefficient** Cf = F / ((Pc − Pa)·At) and thrust in lbf instead. [**Try it**](https://chriskm235.github.io/HotFire/?engine=solid-98mm&replay=./examples/solid-98mm.csv) with its 7 s example recording ([`public/examples/solid-98mm.csv`](public/examples/solid-98mm.csv), made by [`scripts/solid-recording.mjs`](scripts/solid-recording.mjs)), or choose **Run it** and then **▶ Play its example recording** on the Engine spec tab.
 
-![The solid motor example after replaying its recording, reviewed at T+ 4.5 s near the end of the burn: Cf holds about 1.457, chamber pressure shows the ignition spike, and the spectrum finds the 180 Hz radial tone](docs/solid.png)
+![The solid motor example after replaying its recording, reviewed at T+ 4.5 s near the end of the burn: Cf holds about 1.457, chamber pressure shows the ignition spike, the spectrum finds the 180 Hz radial tone, and the failure detector, running the spec's Lua library, finds no anomaly](docs/solid.png)
 
 `?engine=<example id>` runs a built-in example for one visit without saving it. A spec can have up to 64 channels; HotFire sizes its GPU buffers from the spec and asks the GPU for its largest buffers, and the timeline keeps fewer, larger history blocks when there are many channels.
 
@@ -105,7 +106,29 @@ The **Schematic** panel on the Engine spec tab edits the draft spec's drawing. P
 
 Properties added in draw.io override the guesses: `part`, `symbol`, `name`, `partOf`, `heat` (`TC_WALL 20 1000`), `open`, `level` and `standValve` on a shape; `sensor`, `part`, `rms` and `states` on a circle; `medium`, `from`, `to` and `flow` on an edge.
 
-**Still to come.** The failure detector is still written for the biprop: it runs on any spec that has the biprop's sensors and says so on other engines. The next step moves failures into the spec: each defined by its symptoms and the tests that rule it out, in Lua or visual blocks, with a plain-language explanation, used by both the Game Master and the detector.
+### Failure libraries in Lua
+
+A spec's `failures` section makes the [failure detector](#failure-detection) work for that engine. HotFire runs real **Lua 5.4**, compiled to WebAssembly ([wasmoon](https://github.com/ceifa/wasmoon)), in the browser. Once per 100 ms monitor window, every rule's **check** reads the GPU's statistics of the window: mean, σ, min, max and redline exceedances. It can also read the last 3 s of history (slopes, earlier means, recent maxima), the stand's state from the firing command (on, off, pulsing, just cut off), and what the spec says each channel should read. The check returns a warning, an error, or nothing. While an anomaly shows, each candidate's **test** weighs the other channels and returns `likely(why)` or `ruled_out(why)`. `why` is the sentence the inspector and the log show. The solid motor's rule for a fire command with no chamber pressure:
+
+```lua
+-- check: an error once the fire command has been on 1 s and Pc never rose
+if command ~= 'on' or onFor < 1 then return 0 end
+if recentMax('PC', math.min(onFor, 3)) >= minPc then return 0 end   -- a burn that has ended
+if m('PC') < minPc then return 2, nil, 'IGN-CMD on for ' .. f1(onFor) .. ' s; PC ' .. f1(m('PC')) .. ' psia' end
+return 0
+
+-- test for "Pc transducer reading low": thrust says whether the motor is burning
+if m('LC_F') > 200 then return likely('thrust reads ' .. f1(m('LC_F')) .. ' N: the motor is burning and PC does not see it') end
+if m('LC_F') < 50 then return ruled_out('no thrust either (LC-F ' .. f1(m('LC_F')) .. ' N): nothing is burning') end
+```
+
+An `each` list repeats a rule for every channel in it: one "pinned to a rail" rule covers all eight of the solid motor's analogue sensors. A shared `library` holds helpers such as `burning()`. The detector keeps the built-in one's bookkeeping. A check must hold before an anomaly opens and stay clear before it closes. A verdict must hold 0.5 s before it changes, and a ruled-out cause stays ruled out. The one cause left standing becomes likely. All the rules run in one call into Lua per window: the solid motor's 13 take about a third of a millisecond. Mistakes are reported by place: an unknown failure mode, channel or schematic part, a Lua syntax error with its rule and line, or an error at run time, which goes to the Log tab. A library with errors cannot be applied. The format and every function a script can call are in [`docs/FAILURES.md`](docs/FAILURES.md).
+
+The solid motor example ships with a small library of 9 failure modes and 5 rules, 13 once expanded: a sensor pinned to a rail, a channel frozen during the burn, no ignition, a thrust coefficient above its band, and fast case heating. It tells a dud igniter from a Pc transducer that cannot see the burn by the thrust, and a load cell reading high from throat erosion by whether thrust or Pc moved. Its example recording replays with no anomaly. A second recording, [`pc-line-broken.csv`](public/examples/pc-line-broken.csv), is the same firing with the Pc transducer's line broken before ignition ([**try it**](https://chriskm235.github.io/HotFire/?engine=solid-98mm&replay=./examples/pc-line-broken.csv)). The library raises *No ignition*, rules out the igniter and the firing circuit because the load cell shows full thrust, and leaves the Pc transducer as the likely cause:
+
+![The solid motor's failure library on a recording with the Pc transducer's line broken: the log shows the No ignition error and the diagnoses, and the anomaly inspector marks a Pc sensor fault likely, with the igniter and the firing circuit ruled out by the 2,821 N of thrust](docs/failures-solid.png)
+
+**Still to come.** The biprop example still runs HotFire's built-in detector, written in TypeScript for that engine; it runs on any spec that has the biprop's sensors and no failure library of its own. Next, the biprop's rules move into its spec as Lua, the Game Master injects faults from symptom scripts in the same library, and the rules get a visual block editor.
 
 ## What HotFire computes
 
@@ -176,7 +199,7 @@ The drawing only places GPU readouts; its calculations (line speed = measured fl
 
 ## Failure detection
 
-Every frame, the GPU reduces the newest 100 ms of every channel at the live end (step 3 above). The failure detector checks those finished numbers against what the stand should be doing in its current state: valve shut, starting, steady firing, pulsing or shutting down. It looks for two kinds of anomaly:
+What the detector looks for comes from the engine spec's [failure library](#failure-libraries-in-lua), written in Lua. The biprop example runs HotFire's built-in rules, described below, which are written for that stand. Every frame, the GPU reduces the newest 100 ms of every channel at the live end (step 3 above). The failure detector checks those finished numbers against what the stand should be doing in its current state: valve shut, starting, steady firing, pulsing or shutting down. It looks for two kinds of anomaly:
 
 - **Sensor anomalies**: a channel reading something no healthy sensor would. It is pinned at the end of its range, spikes to full scale and back, is frozen (σ = 0, which real sensors never show), or is far noisier than usual for the state.
 - **Process anomalies**: a value outside a safe margin of what the other sensors say it should be. Examples are chamber pressure low or high for the metered flow, thrust that disagrees with Pc, flow that disagrees with tank pressure, a run tank off its set point, flow or combustion with the main valve shut, a hot wall or a chamber that never heats, the vacuum cell high or rising, thrust ringing after a start or stop, a strong tone on the accelerometers, a pressure spike at ignition, Pc that keeps falling after cutoff, pulses that fall short of full Pc, and Pc dropping out as a flowmeter spikes.
@@ -270,7 +293,7 @@ The tests are written to be read by an engineer who does not write WebGPU. Each 
 
 Expected values are either worked out by hand in the test file or come from a deliberately simple **float64 CPU reference** ([`src/testing/reference.ts`](src/testing/reference.ts)). The tests call the **production shaders**, with no mocks, through a thin wrapper ([`src/testing/gpu-kit.ts`](src/testing/gpu-kit.ts)).
 
-132 tests and 879 checks in 16 suites ([`src/testing/specs/`](src/testing/specs)). Highlights:
+139 tests and 926 checks in 17 suites ([`src/testing/specs/`](src/testing/specs)). Highlights:
 
 - **Numerical stability.** On a 10⁶ offset with σ = 1 noise, the naive float32 formula `E[x²] − E[x]²` returns a variance of 255,852,544. The shader's shifted Welford/Chan reduction matches float64 to 8 significant digits. The test shows both numbers.
 - **Parallel edge cases.** Window lengths of 1, 255, 256, 257, 4095, 4096, 4097 and 8193 (the workgroup and chunk boundaries). Ring buffers that wrap. Empty windows. Each of 4 channels in one dispatch must see only its own data.
@@ -285,6 +308,7 @@ Expected values are either worked out by hand in the test file or come from a de
 - **Stand discretes.** A state change pushed between two batches of samples comes out of HotFire's queue on exactly the sample it applies from, whether the frame loop drains it in chunks of 1, 7, 300 or 4,096 samples, and still lands right after an over-full live queue drops samples. Running the Game Master through HotFire's hub, ARMED starts on the sample after the command, FIRING on the first sample FV-CMD is open, and ABORT (with the purge) on the first sample it is shut after a hard start. Bad state fields are refused with a message naming them, partial valve updates keep the rest, and the console, the drawing and the shared valve list name the same seven valves.
 - **Failure detection.** The 100 ms monitor window matches a float64 reference over its 2,000 samples, even while the view looks elsewhere. Fault-free runs raise no anomaly. Each of 27 Game Master fault cases, injected into a simulated run, opens the expected anomaly, and the detector decides that the true cause is likely, including helium slugs and a slow main valve. In a pulse train, a slow or stuck valve is told from a clog by the impulse and O/F of the pulses. Healthy runs, the slow and stuck valves and the slugs are checked again at the viewer's 16 ms update rate. A clog injected mid-run is raised within 0.5 s; later firings rule out the regulator and the main valve while the anomaly stays open. The log keeps entries in time order and names stand changes as an operator would.
 - **Engine specs.** The biprop spec reproduces the old hard-coded table exactly (19 channels: calibrations, redlines, chart scales). Both examples pass every check, and 13 kinds of broken spec are refused with a message naming the field. Formulas follow Lua precedence and semantics (`2 ^ 3 ^ 2` = 512, `-2 ^ 2` = −4, floored `%`). The shader generated from each spec, and from a test spec using every operator and function with a chain of derived channels, matches float64 on every sample (worst error about 10⁻⁷ relative). A bundle exported and imported again is identical. End to end, a solid motor CSV with its columns in another order, one named by its description, goes through the hub and the GPU engine sized from its spec, and the window means of every channel, Cf included, match a float64 reference.
+- **Failure libraries.** The solid motor's library passes every check, and 11 kinds of broken library are refused with a message naming the rule or part. A Lua syntax error in a check, a test or the shared library names the rule and line and gives no detector; an error at run time is logged once and the other rules keep running. On synthetic GPU window statistics, a healthy firing and a burnout with the fire command still on raise nothing, and the milestones come from the firing command. A pinned Pc opens after its 0.2 s persist, the DAQ is ruled out after the 0.5 s hold, the sensor is left as the cause, and the anomaly clears after 1 s. No ignition with no thrust rules out a Pc transducer fault; with full thrust it makes it likely. A high Cf points at the load cell when thrust is high with Pc in its band, and at throat erosion when Pc has sagged. Rules on a channel the source does not send are skipped.
 - **Schematics and draw.io.** Both example specs' drawings pass every check and draw a live-value bubble for every sensor; 13 kinds of broken drawing are refused with a message naming the item. The spec formulas reproduce the old hard-coded animation: nominal ox and fuel flow move their lines at exactly pipe speed, half flow at half speed, the purge line only while PG-401 is reported open, the main valve open while FV-CMD is high, the plume at Pc ÷ nominal. Both drawings go to draw.io and come back identical, plain or compressed as draw.io saves them, and the shipped `.drawio` example is the solid spec's drawing. A diagram drawn in draw.io with no HotFire properties imports by its looks, each guess checked: symbols, media by colour, an orthogonal elbow, a sensor circle and its tap, text, a grouped shape's position.
 - **Timeline.** Each 256-sample block summary matches a float64 reference over its samples; scrubbing back within the ring gives exactly the numbers shown live; a window rebuilt from blocks after its samples have left the ring matches the full-rate result on all 19 channels through a hard start (worst mean difference about 10⁻⁷); after the store fills and merges twice, every 1,024-sample block still matches the reference; a single 50 µs spike that left the ring long ago still shows in the chart column it belongs to, and counts as one redline exceedance, when the playhead goes back to it.
 
@@ -318,7 +342,7 @@ All calculation on the data happens on the GPU, from raw values to the exact num
 - **One-time setup tables**: calibration coefficients, and the FFT twiddle and window tables. The FFT tables are computed in float64 on purpose, because WGSL `sin`/`cos` only guarantee ~2⁻¹¹ accuracy.
 - **Scheduling**: how many samples to pull each frame, pacing replays, where the ring-buffer write head is, and which blocks to summarise or merge next.
 - **The playhead**: which sample index to look at, and the time labels that go with it (T+ seconds, the axis under the timeline).
-- **The failure detector**: comparing the GPU's finished statistics with expectations. It forms ratios such as Pc against the Pc expected for the metered flow, or thrust against Pc, checks them against margins, and judges each candidate cause. It never reads samples: everything it uses was reduced on the GPU in the 100 ms monitor window. The log is the list of what it found.
+- **The failure detector**: comparing the GPU's finished statistics with expectations. It forms ratios such as Pc against the Pc expected for the metered flow, or thrust against Pc, checks them against margins, and judges each candidate cause. A spec's failure library does the same in Lua, all its rules in one call per window. It never reads samples: everything it uses was reduced on the GPU in the 100 ms monitor window. The log is the list of what it found.
 - **Presentation**: formatting numbers as text, choosing which labels to show, the frame-rate and samples-per-second counters, and the schematic's display formulas from the spec (line speed = measured flow ÷ nominal, valve and plume state), evaluated on GPU readouts and tested.
 
 The Game Master is a data source, not part of HotFire: its simulator, faults and recording writer (which converts counts to engineering units for EU recordings) run on the CPU in its own worker, as a DAQ would.
@@ -364,7 +388,8 @@ src/shared/                  the contract: the only code both tools import
   spec/                      engine specs: types, validate (checks and bundle files), expr (the Lua formula
                              language: parser, float64 evaluator, WGSL compiler), channel-set (the runtime
                              channel table and the generated derived shader), schematic (drawing checks,
-                             connections, display formulas), examples/*.hotfire.json
+                             connections, display formulas), failures (failure-library checks, each-rule
+                             expansion), examples/*.hotfire.json
   channels.ts                the example biprop's channel set and its fixed channel indices
   operating-point.ts         the stand's nominal operating point and feed-system model
   stand.ts                   the stand's discretes: firing-control states and valve tags
@@ -389,7 +414,10 @@ src/hotfire/                 the viewer: reads data, never makes it
   schematic/drawio.ts        draw.io import and export (its own small XML reader)
   failure-modes.ts           failure-mode names the inspector shows
   stand-log.ts               the stand's discretes over the run, by sample, for the schematic's timeline
-  detect/detector.ts         failure detector: anomaly rules, candidate causes and the evidence that rules them in or out
+  detect/detector.ts         the biprop's built-in failure detector: anomaly rules, candidate causes and the evidence that rules them in or out
+  detect/spec-detector.ts    failure detector for any spec's failure library: persist, clear, verdict hold, firing-command state
+  detect/lua-host.ts         the detector's Lua 5.4 (wasmoon): loads the library, compiles every rule, one call per window
+  detect/prelude.lua         the Lua API checks and tests call (docs/FAILURES.md)
   detect/expectations.ts     what the stand should read: margins, typical noise, sensor ranges, known resonances
   run-log.ts                 the run log: state changes, milestones, anomalies and diagnoses
   log-view.ts                Log tab
@@ -407,9 +435,11 @@ src/gamemaster/              the simulator: makes data, never displays it
   sim/console.ts             stand controller: state machine, permissives, sequencer, redline aborts
 
 examples/                    a WebSocket source (Node) and a postMessage source (page)
-public/examples/             the solid motor's example recording and its drawing as a draw.io file
-scripts/solid-recording.mjs  writes that recording
+public/examples/             the solid motor's example recordings (healthy, and with the Pc line broken) and
+                             its drawing as a draw.io file
+scripts/solid-recording.mjs  writes those recordings
 docs/API.md                  ingest API reference
+docs/FAILURES.md             failure-library format and the Lua API its checks and tests call
 src/testing/                 harness, CPU reference, GPU test kit, specs
 test/gpu.test.ts             Vitest entry point (Node + Dawn)
 test/soak.ts                 long-run soak test (npm run soak)
@@ -418,7 +448,7 @@ test/soak.ts                 long-run soak test (npm run soak)
 ## Possible next steps
 
 - Mixed-rate channels (e.g. 100 kHz accelerometers, 10 Hz thermocouples) with per-channel rings and time alignment.
-- Engine specs, next step: failures as Lua or visual-block scripts that drive both the Game Master and the detector.
+- Engine specs, next steps: the biprop's detector rules as Lua in its spec, Game Master faults from symptom scripts, and a visual block editor for rules.
 - A source that sends its engine spec in the `stream` message.
 - TDMS and HDF5 readers, and WebTransport for lossy-link DAQ gateways.
 - GPU timestamp queries to report per-kernel cost.

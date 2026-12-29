@@ -33,9 +33,14 @@ export type Severity = 'warning' | 'error';
 export type Verdict = 'likely' | 'possible' | 'ruled-out';
 
 export interface Candidate {
-  mode: FailureModeId;
-  /** For a sensor fault: the channel it would be on. */
+  /** Failure mode id (the spec's, or HotFire's built-in catalogue's). */
+  mode: string;
+  /** Its name and summary, for display. */
+  name: string;
+  summary: string;
+  /** For a sensor fault: the channel it would be on (index, and its tag). */
   on?: number;
+  onTag?: string;
   /** How this failure would cause the anomaly. */
   because: string;
   verdict: Verdict;
@@ -57,6 +62,9 @@ export interface Anomaly {
   /** Part of the stand it shows on, and the channels involved (the first is the main one). */
   comp: ComponentId;
   channels: number[];
+  /** The same channels by id and by tag, for display and for finding them in the active spec. */
+  channelIds: string[];
+  tags: string[];
   /** Stream samples: first seen, last seen anomalous, and cleared (null while open). */
   start: number;
   lastSeen: number;
@@ -67,7 +75,9 @@ export interface Anomaly {
 export type DetectorEvent =
   | { type: 'opened' | 'escalated' | 'cleared'; at: number; anomaly: Anomaly }
   | { type: 'ruled-out' | 'likely'; at: number; anomaly: Anomaly; candidate: Candidate }
-  | { type: 'milestone'; at: number; text: string };
+  | { type: 'milestone'; at: number; text: string }
+  /** The spec's Lua failed at run time (the rule is skipped for that window). */
+  | { type: 'script-error'; at: number; text: string };
 
 /** What the detector reads each update: the GPU monitor window at the live end. */
 export interface MonitorInput {
@@ -1356,10 +1366,16 @@ export class FailureDetector {
           worst: check.level === 2 ? 'error' : 'warning',
           comp: r.comp,
           channels: r.channels,
+          channelIds: r.channels.map((ch) => CHANNELS[ch].id),
+          tags: r.channels.map((ch) => CHANNELS[ch].tag),
           start: Math.max(0, Math.round(st.since * this.rate)),
           lastSeen: c.at,
           end: null,
-          candidates: r.candidates.map((d) => ({ mode: d.mode, on: d.on, because: d.because, verdict: 'possible', why: '', at: c.at })),
+          candidates: r.candidates.map((d) => ({
+            mode: d.mode, name: FAILURE_MODES[d.mode].name, summary: FAILURE_MODES[d.mode].summary,
+            ...(d.on !== undefined ? { on: d.on, onTag: CHANNELS[d.on].tag } : {}),
+            because: d.because, verdict: 'possible', why: '', at: c.at,
+          })),
         };
         st.anomaly = a;
         st.pending.clear();

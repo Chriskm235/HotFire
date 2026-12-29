@@ -7,9 +7,7 @@
  * sample it started at, once it has persisted), so they are kept sorted on insert.
  */
 import { STAND_STATES, STAND_VALVE_BY_TAG, type StandSnapshot } from '../shared/stand';
-import { CHANNELS } from '../shared/channels';
-import { FAILURE_MODES } from './failure-modes';
-import type { DetectorEvent } from './detect/detector';
+import type { Candidate, DetectorEvent } from './detect/detector';
 
 export type LogKind = 'state' | 'milestone' | 'diagnosis' | 'warning' | 'error';
 
@@ -66,8 +64,8 @@ export function standChanges(prev: StandSnapshot | null, next: StandSnapshot): s
 }
 
 /** A failure's name, with the channel for a sensor fault: "Calibration error on PC". */
-export function causeName(mode: keyof typeof FAILURE_MODES, on?: number): string {
-  return FAILURE_MODES[mode].name + (on === undefined ? '' : ` on ${CHANNELS[on].tag}`);
+export function causeName(c: Pick<Candidate, 'name' | 'onTag'>): string {
+  return c.name + (c.onTag === undefined ? '' : ` on ${c.onTag}`);
 }
 
 /** The log entry for one detector event. */
@@ -82,8 +80,10 @@ export function detectorEntry(e: DetectorEvent): { kind: LogKind; text: string; 
     case 'cleared':
       return { kind: 'diagnosis', text: `Cleared: ${e.anomaly.title}`, anomaly: e.anomaly.id };
     case 'likely':
-      return { kind: 'diagnosis', text: `Likely cause of “${e.anomaly.title}”: ${causeName(e.candidate.mode, e.candidate.on)}`, detail: e.candidate.why, anomaly: e.anomaly.id };
+      return { kind: 'diagnosis', text: `Likely cause of “${e.anomaly.title}”: ${causeName(e.candidate)}`, detail: e.candidate.why, anomaly: e.anomaly.id };
     case 'ruled-out':
-      return { kind: 'diagnosis', text: `Ruled out for “${e.anomaly.title}”: ${causeName(e.candidate.mode, e.candidate.on)}`, detail: e.candidate.why, anomaly: e.anomaly.id };
+      return { kind: 'diagnosis', text: `Ruled out for “${e.anomaly.title}”: ${causeName(e.candidate)}`, detail: e.candidate.why, anomaly: e.anomaly.id };
+    case 'script-error':
+      return { kind: 'warning', text: 'Failure-library script error', detail: e.text };
   }
 }

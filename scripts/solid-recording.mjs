@@ -9,7 +9,12 @@
  *
  *   node scripts/solid-recording.mjs
  *
- * The random noise is seeded, so the file is the same every run.
+ * It also writes public/examples/pc-line-broken.csv: the same firing, but the chamber pressure
+ * transducer's line breaks just before the igniter fires, so PC reads ambient through the burn.
+ * The solid motor's failure library calls that "no ignition", then rules out the igniter and the
+ * firing circuit by the thrust and leaves the Pc transducer as the likely cause.
+ *
+ * The random noise is seeded, so the files are the same every run.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -36,6 +41,7 @@ const gauss = () => Math.sqrt(-2 * Math.log(1 - rand())) * Math.cos(2 * Math.PI 
 const IGN_ON = 1.5; // igniter command latches on
 const IGNITION = 1.56; // propellant lights
 const BURNOUT = 4.7; // web burnout: tail-off starts
+const PC_LINE_BREAKS = 1.45; // the broken-line recording's PC reads ambient from here
 const CMD_OFF = 5.2; // command released after tail-off
 
 /** Chamber pressure above ambient, psi. */
@@ -54,12 +60,15 @@ const cf = (pg) => (pg < 30 ? 1.2 : 1.38 + 0.09 * Math.min(1, pg / 900));
 
 const cols = ['t', 'PC', 'LC_F', 'TC_FWD', 'TC_AFT', 'TC_NOZ', 'ACC_AX', 'ACC_RAD', 'P_AMB', 'IGN_CMD'];
 const lines = [cols.join(',')];
+const broken = [cols.join(',')];
 let tcFwd = 22, tcAft = 22, tcNoz = 22;
 for (let i = 0; i < RATE * SECONDS; i++) {
   const t = i / RATE;
   const pg = pcGauge(t);
   const burning = t >= IGNITION && pg > 20;
-  const pc = P_AMB_PSI + pg + 0.6 * gauss() + (burning ? 0.006 * pg * gauss() : 0);
+  const gPc = gauss();
+  const gRough = burning ? gauss() : 0; // drawn in the same order as before, so the healthy file is unchanged
+  const pc = P_AMB_PSI + pg + 0.6 * gPc + 0.006 * pg * gRough;
   const thrust = cf(pg) * pg * PSI_TO_PA * AT + 4 * gauss();
   // first-order heating towards a burn temperature, slow cooling after
   const dt = 1 / RATE;
@@ -77,9 +86,13 @@ for (let i = 0; i < RATE * SECONDS; i++) {
     accAx.toFixed(3), accRad.toFixed(3), (P_AMB_KPA + 0.02 * gauss()).toFixed(3), ign,
   ];
   lines.push(row.join(','));
+  if (t >= PC_LINE_BREAKS) row[1] = (P_AMB_PSI + 0.6 * gPc).toFixed(2);
+  broken.push(row.join(','));
 }
 
-const out = join(dirname(fileURLToPath(import.meta.url)), '..', 'public', 'examples', 'solid-98mm.csv');
-mkdirSync(dirname(out), { recursive: true });
-writeFileSync(out, lines.join('\n') + '\n');
-console.log(`wrote ${lines.length - 1} samples × ${cols.length - 1} channels to ${out}`);
+const dir = join(dirname(fileURLToPath(import.meta.url)), '..', 'public', 'examples');
+mkdirSync(dir, { recursive: true });
+for (const [name, rows] of [['solid-98mm.csv', lines], ['pc-line-broken.csv', broken]]) {
+  writeFileSync(join(dir, name), rows.join('\n') + '\n');
+  console.log(`wrote ${rows.length - 1} samples × ${cols.length - 1} channels to ${join(dir, name)}`);
+}

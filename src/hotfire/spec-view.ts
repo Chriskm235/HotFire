@@ -8,6 +8,8 @@
 import { EXAMPLES, clearSavedSpec, saveSpec, type ActiveSpec } from './active-spec';
 import type { EngineSpec } from '../shared/spec/types';
 import { bundleFileName, serializeBundle, validateSpec } from '../shared/spec/validate';
+import { checkFailures } from './detect/lua-host';
+import { ChannelSet } from '../shared/spec/channel-set';
 import { SchematicEditor } from './schematic/editor';
 
 export interface SpecViewOptions {
@@ -433,9 +435,17 @@ export class SpecView {
   }
 
   // ── validation status ────────────────────────────────────────────────────
+  private statusRun = 0;
   private updateStatus(): void {
     const c = validateSpec(this.draft);
     this.showStatus(c.errors);
+    // the failure library's Lua is compiled too, off the click: a syntax error there stops apply and export like any other
+    const run = ++this.statusRun;
+    const spec = c.spec;
+    if (spec?.failures)
+      void checkFailures(new ChannelSet(spec), spec.failures).then((errors) => {
+        if (run === this.statusRun && errors.length) this.showStatus(errors);
+      });
   }
 
   private showStatus(errors: string[]): void {
@@ -445,7 +455,7 @@ export class SpecView {
     const ok = errors.length === 0;
     el.className = `spec-status ${ok ? 'ok' : 'bad'}`;
     el.innerHTML = ok
-      ? `✓ Passes every check · ${d.sensors.length} sensors, ${d.derived.length} derived, ${d.constants.length} constants. ${this.edited ? 'Apply it to run it, or export it.' : 'This is the spec running now.'}`
+      ? `✓ Passes every check · ${d.sensors.length} sensors, ${d.derived.length} derived, ${d.constants.length} constants${d.failures ? `, ${d.failures.rules.length} failure rules` : ''}. ${this.edited ? 'Apply it to run it, or export it.' : 'This is the spec running now.'}`
       : `<b>⚠ ${errors.length} problem${errors.length === 1 ? '' : 's'}</b> (fix them to apply or export)<ul>${errors
           .slice(0, 12)
           .map((x) => `<li>${esc(x)}</li>`)

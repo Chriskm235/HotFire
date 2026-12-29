@@ -230,6 +230,7 @@ export const engineSpecSuite = suite('15 · Engine spec: any engine, from one bu
       ];
       spec.headline = ['PC'];
       delete spec.schematic; // its drawing shows the Cf and F (lbf) channels replaced here
+      delete spec.failures; // and its failure library reads Cf
       const c = validateSpec(spec);
       t.equal('the spec passes the checks', c.errors.join(' | ') || 'none', 'none');
       if (!c.spec) return;
