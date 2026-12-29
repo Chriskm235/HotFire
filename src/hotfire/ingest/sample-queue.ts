@@ -10,7 +10,7 @@
  * apply from, so they leave the queue together with that sample and land on the
  * right sample in the viewer's history, however the samples are batched.
  */
-import { NUM_RAW } from '../../shared/channels';
+import { NUM_RAW as BIPROP_RAW } from '../../shared/channels';
 import type { Units } from '../../shared/ingest-protocol';
 import type { StandSnapshot } from '../../shared/stand';
 
@@ -36,8 +36,11 @@ export class SampleQueue {
   private pushed = 0;
   private marks: Array<{ at: number; state: StandSnapshot }> = [];
 
-  /** `limit`: most samples to hold; older ones are dropped first. Infinity keeps everything (file replay). */
-  constructor(public limit = Infinity) {}
+  /**
+   * `limit`: most samples to hold; older ones are dropped first. Infinity keeps everything (file replay).
+   * `width`: measured channels per sample (the engine spec's sensors).
+   */
+  constructor(public limit = Infinity, readonly width = BIPROP_RAW) {}
 
   push(block: SampleBlock): void {
     if (block.count <= 0) return;
@@ -72,6 +75,7 @@ export class SampleQueue {
     const units = this.nextUnits ?? 'eu';
     const head = this.pushed - this.queued; // position of the next sample to leave
     let n = 0;
+    const NUM_RAW = this.width;
     const want = Math.min(max, this.queued, Math.floor(out.length / NUM_RAW));
     // First pass: how many samples, so the output stride is known.
     for (const b of this.blocks) {

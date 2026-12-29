@@ -1,8 +1,8 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-29T00:34:30.912Z
-- Result: **117 / 117 tests passed** (706 individual checks)
+- Date: 2026-12-29T01:59:49.471Z
+- Result: **125 / 125 tests passed** (795 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
 
@@ -58,7 +58,7 @@ _Ties the simulator’s sensor model to the GPU calibration, using the productio
 
 ## 2 · Derived engine performance (per sample)
 
-Subject: `src/hotfire/gpu/shaders/derived.wgsl`
+Subject: `src/hotfire/gpu/kernels/derived.ts (shader generated from the biprop spec)`
 
 ### ✅ Specific impulse: Isp = F / (ṁ·g0). 444.82 N at 94 + 57 = 151 g/s gives 300.4 s
 
@@ -1081,10 +1081,10 @@ _HotFire must work with any data source, and the Game Master must be replaceable
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| files found | true | 43 | — | PASS |
+| files found | true | 50 | — | PASS |
 | imports that cross between HotFire and the Game Master (shared may import only shared) | none | none | exact | PASS |
 
-> Read 43 files (29 HotFire, 10 Game Master, 4 shared) and 144 relative imports.
+> Read 50 files (32 HotFire, 10 Game Master, 8 shared) and 166 relative imports.
 
 ## 11 · Timeline: the whole run as block summaries, and scrubbing back through it
 
@@ -1660,3 +1660,154 @@ _The Log tab’s Go to button moves the timeline to an entry’s sample, so each
 | over the limit (4): the oldest goes | b,c,d,e | b,c,d,e | exact | PASS |
 | first report: only what is on | Firing control: SAFE | HV-101 Helium isolation: OPEN | Firing control: SAFE | HV-101 Helium isolation: OPEN | exact | PASS |
 | a change: only what changed | Firing control: ARMED | VV-202 Ox tank vent: OPEN | Firing control: ARMED | VV-202 Ox tank vent: OPEN | exact | PASS |
+
+## 15 · Engine spec: any engine, from one bundle file
+
+Subject: `src/shared/spec/ (types, validate, expr, channel-set) · src/hotfire/gpu/kernels/derived.ts`
+
+### ✅ The example biprop spec reproduces the old hard-coded channel table exactly: 19 channels, calibrations, redlines, chart scales
+
+_The biprop was converted to the spec format to be the worked example. If any number moved, every earlier test, recording and Game Master fault would be checked against a different stand._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| channels | 19 | 19 | exact | PASS |
+| measured channels | 16 | 16 | exact | PASS |
+| channels that differ from the old table | none | none | exact | PASS |
+| CH constants that point at a different channel id | none | none | exact | PASS |
+| firing command role | 15 | 15 | exact | PASS |
+| spectrum role | 12 | 12 | exact | PASS |
+
+### ✅ Both example specs pass every check; a broken spec is refused with a message naming the field at fault
+
+_An imported bundle can come from anywhere. A bad one must be refused whole, with a message a test engineer can act on, never half-loaded into the GPU pipeline._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| biprop example: problems | none | none | exact | PASS |
+| solid motor example: problems | none | none | exact | PASS |
+| wrong format tag: refused, message mentions "format" | true | not a HotFire engine spec (its "format" must be "hotfire-engine-spec") | — | PASS |
+| newer version: refused, message mentions "version" | true | spec version 99 is not supported (this HotFire reads version 1) | — | PASS |
+| sensor id with a dash: refused, message mentions "sensors[3]" | true | sensors[3] (PT-OX): id "PT-OX" must start with a letter and use only letters, digits and _ (it is a name in formulas and scripts) | — | PASS |
+| two sensors with one id: refused, message mentions "PC" | true | sensors[1] (PC): id "PC" is already used by sensor sensors[0] (PC) | — | PASS |
+| range with lo above hi: refused, message mentions "range" | true | sensors[0] (PC): range.lo must be below range.hi | — | PASS |
+| group that does not exist: refused, message mentions "nowhere" | true | sensors[0] (PC): group "nowhere" is not one of the spec's groups (derived, pressure, thrust, flow, temperature, vibration, facility) | — | PASS |
+| formula naming an unknown id: refused, message mentions "FUEL" | true | derived[0] (OF): expression uses "FUEL", which is not a sensor, a constant or an earlier derived channel | — | PASS |
+| formula with a syntax error: refused, message mentions "derived[0]" | true | derived[0] (OF): expression "FM_OX / ": the formula ends too soon (at character 9) | — | PASS |
+| formula using a later derived channel: refused, message mentions "ISP" | true | derived[0] (OF): expression uses "ISP", which is not a sensor, a constant or an earlier derived channel | — | PASS |
+| condition that is a number, not true/false: refused, message mentions "when" | true | derived[0] (OF): when must give true or false (a comparison) | — | PASS |
+| formula that is true/false, not a number: refused, message mentions "derived[0]" | true | derived[0] (OF): expression must give a number | — | PASS |
+| spectrum role on a derived channel: refused, message mentions "spectrum" | true | roles.spectrum: "ISP" is not a sensor id | — | PASS |
+| headline id that does not exist: refused, message mentions "NOPE" | true | headline[1]: "NOPE" is not a sensor or derived id | — | PASS |
+| 79 channels (over the 64 the GPU layout allows): refused | true | sensors: 79 channels in all; at most 64 are supported | — | PASS |
+
+### ✅ Formulas: Lua operator precedence and semantics, evaluated in float64; unsupported syntax is refused
+
+_Derived channels are written as Lua expressions, so a formula must mean what it means in Lua: ^ binds tighter than unary minus and is right-associative, % is floored, and/or/not are the logic words._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| 1 + 2 * 3 ^ 2 | 19 | 19 | ± 1.0000e-12 | PASS |
+| 1 + 2 * 3 ^ 2: type | number | number | exact | PASS |
+| 2 ^ 3 ^ 2 | 512 | 512 | ± 1.0000e-12 | PASS |
+| 2 ^ 3 ^ 2: type | number | number | exact | PASS |
+| -2 ^ 2 | -4 | -4 | ± 1.0000e-12 | PASS |
+| -2 ^ 2: type | number | number | exact | PASS |
+| (1 + 2) * 3 | 9 | 9 | ± 1.0000e-12 | PASS |
+| (1 + 2) * 3: type | number | number | exact | PASS |
+| b % a | 2 | 2 | ± 1.0000e-12 | PASS |
+| b % a: type | number | number | exact | PASS |
+| 7 % -3 | -2 | -2 | ± 1.0000e-12 | PASS |
+| 7 % -3: type | number | number | exact | PASS |
+| a / c | 1.5 | 1.5 | ± 1.0000e-12 | PASS |
+| a / c: type | number | number | exact | PASS |
+| math.max(a, b, c) + math.min(a, c) | 5 | 5 | ± 1.0000e-12 | PASS |
+| math.max(a, b, c) + math.min(a, c): type | number | number | exact | PASS |
+| math.sqrt(16) + math.abs(b) | 11 | 11 | ± 1.0000e-12 | PASS |
+| math.sqrt(16) + math.abs(b): type | number | number | exact | PASS |
+| math.floor(-2.5) + math.ceil(2.1) | 0 | 0 | ± 1.0000e-12 | PASS |
+| math.floor(-2.5) + math.ceil(2.1): type | number | number | exact | PASS |
+| a > c and b < 0 | true | true | exact | PASS |
+| a > c and b < 0: type | boolean | boolean | exact | PASS |
+| not (a == 3) or c ~= 2 | false | false | exact | PASS |
+| not (a == 3) or c ~= 2: type | boolean | boolean | exact | PASS |
+| 1e3 * 2.5e-1 | 250 | 250 | ± 1.0000e-12 | PASS |
+| 1e3 * 2.5e-1: type | number | number | exact | PASS |
+| math.pi | 3.1415927 | 3.1415927 | ± 0 | PASS |
+| "a &&& b" is refused | true | "&" is not Lua: use not, and, or | — | PASS |
+| "a -- a comment" is refused | true | comments are not allowed in a formula | — | PASS |
+| "a | b" is refused | true | "|" is not Lua: use not, and, or | — | PASS |
+| "!a" is refused | true | "!" is not Lua: use not, and, or | — | PASS |
+| "a +" is refused | true | the formula ends too soon | — | PASS |
+| "math.tan(a)" is refused | true | math.tan is not available (use math.sqrt, math.abs, math.exp, math.log, math.floor, math.ceil, math.min, math.max) | — | PASS |
+| "(a" is refused | true | expected ")" | — | PASS |
+
+### ✅ Biprop: the shader generated from the spec gives O/F, Isp and c* equal to the float64 reference, firing and off
+
+_The derived shader is no longer hand-written: it is compiled from the spec's formulas. This checks the compiler against an independent float64 evaluation of the same formulas, including the "only where" condition that zeroes ratios of noise between pulses._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| O/F on the GPU vs float64 (2,048 values) | CPU float64 reference | worst error 2.2182e-7 at [1254] | ± 6.8157e-6 | PASS |
+| ISP on the GPU vs float64 (2,048 values) | CPU float64 reference | worst error 1.1235e-4 at [903] | ± 0.001155155 | PASS |
+| C* on the GPU vs float64 (2,048 values) | CPU float64 reference | worst error 3.9098e-4 at [290] | ± 0.0056737313 | PASS |
+| below 10 g/s on either side: all three are exactly 0 | true | all zero | — | PASS |
+
+### ✅ Solid motor: the generated shader derives the thrust coefficient Cf = F / ((Pc − Pa)·At) and thrust in lbf
+
+_The second example has no propellant flow, so no O/F or Isp: it shows a spec deriving different quantities. 2601 N at 780 psia and sea level through a 3.4 cm² throat is Cf = 1.450._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| Cf at 780 psia, 2601 N | 1.4498012 | 1.4498012 | ± 0.001 % | PASS |
+| Cf is the nominal 1.45 | 1.45 | 1.4498012 | ± 0.005 | PASS |
+| thrust in lbf | 584.72806 | 584.72809 | ± 1.0000e-4 % | PASS |
+| Cf on the GPU vs float64 (1,024 values) | CPU float64 reference | worst error 2.1685e-6 at [945] | ± 7.8346e-5 | PASS |
+| F (lbf) on the GPU vs float64 (1,024 values) | CPU float64 reference | worst error 4.1772e-5 at [367] | ± 0.0017879323 | PASS |
+
+### ✅ A user-written formula with every operator and function compiles to WGSL and matches float64, including a chain of derived channels
+
+_Engineers will write their own formulas. Every operator the formula language has must compile to the same arithmetic on the GPU, and a derived channel must be able to build on an earlier one._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| the spec passes the checks | none | none | exact | PASS |
+| D1 on the GPU vs float64 (1,024 values) | CPU float64 reference | worst error 9.4297e-5 at [646] | ± 0.0090032412 | PASS |
+| D2 on the GPU vs float64 (1,024 values) | CPU float64 reference | worst error 1.4659e-4 at [560] | ± 0.03928434 | PASS |
+| D3 on the GPU vs float64 (1,024 values) | CPU float64 reference | worst error 2.0026e-4 at [193] | ± 0.01717002 | PASS |
+| D4 on the GPU vs float64 (1,024 values) | CPU float64 reference | worst error 0 at [0] | ± 1.0000e-5 | PASS |
+| a division by zero (±∞ or NaN) is written as 0 | true | checked every sample | — | PASS |
+
+### ✅ A bundle file round-trips: export, then import, gives the same spec and the same channels
+
+_The bundle is how a spec moves between test stands. Exporting and importing it must not change a single field._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| biprop-100lbf: problems on import | none | none | exact | PASS |
+| biprop-100lbf: re-exported text is identical | identical | identical | exact | PASS |
+| biprop-100lbf: derived shader is identical | identical | identical | exact | PASS |
+| solid-98mm: problems on import | none | none | exact | PASS |
+| solid-98mm: re-exported text is identical | identical | identical | exact | PASS |
+| solid-98mm: derived shader is identical | identical | identical | exact | PASS |
+| a file that is not JSON is refused | true | not valid JSON: Expected property name or '}' in JSON at position 2 (line 1 column 3) | — | PASS |
+
+### ✅ Solid motor end to end: CSV (columns in any order, by alias) → hub → GPU engine; window means equal a float64 reference
+
+_The whole pipeline (column matching, calibration, the generated derived shader, the window statistics) must work for an engine that is not the biprop, sized from its spec._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| sample rate from the time column | 1,000 | 1,000 | exact | PASS |
+| matched sensors | 5 | 5 | exact | PASS |
+| PC found by its name | 4 | 4 | exact | PASS |
+| samples queued | 2,000 | 2,000 | exact | PASS |
+| PC window mean | 780.25847 | 780.25848 | ± 0.001 % | PASS |
+| LC_F window mean | 2600.8917 | 2600.8918 | ± 0.001 % | PASS |
+| TC_NOZ window mean | 171.95 | 171.95 | ± 0.001 % | PASS |
+| P_AMB window mean | 101.29988 | 101.29988 | ± 0.001 % | PASS |
+| CF window mean | 1.4495635 | 1.4495635 | ± 0.001 % | PASS |
+| F_LBF window mean | 584.70372 | 584.70374 | ± 0.001 % | PASS |
+| channels the engine reduced | 11 | 11 | exact | PASS |
+
+> Cf over the firing window: 1.4496 (nominal 1.45).

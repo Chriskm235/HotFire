@@ -137,7 +137,7 @@ export class Adapter {
     if (this.stream && this.hub.streams.get(this.stream)?.ended === null) return;
     const meta = this.csv?.meta;
     const fields: StreamDefaults = { ...this.defaults, ...extra };
-    const sampleRate = Number(extra.sampleRate ?? meta?.sampleRate ?? this.defaults.sampleRate ?? (t ? inferRate(t) : null) ?? NaN);
+    const sampleRate = Number(extra.sampleRate ?? meta?.sampleRate ?? this.defaults.sampleRate ?? (t ? inferRate(t, this.hub.set) : null) ?? NaN);
     if (!Number.isFinite(sampleRate)) {
       throw new DecodeError(
         'sample rate unknown: send a "stream" message, add a "# sample_rate = …" line or a time column (t, in seconds), or open the viewer with ?rate=…',

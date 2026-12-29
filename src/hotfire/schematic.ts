@@ -44,6 +44,8 @@ export interface StandView {
 export interface SchematicOptions {
   /** Hex colour of a channel's strip chart (same as on the Telemetry tab). */
   colorOf: (ch: number) => string;
+  /** The engine's channel (GPU ring row) for a schematic channel, or −1 if the engine spec does not have it. */
+  channelOf: (ch: number) => number;
   /** Called when inspector canvases appear or disappear, so the host can size them. */
   onLayout: () => void;
   /** An anomaly marker (or an inspector row) was chosen: open the anomaly inspector on these. */
@@ -253,7 +255,8 @@ export class Schematic {
       this.panel.querySelectorAll<HTMLElement>('.is-card').forEach((root) => {
         const ch = Number(root.dataset.ch);
         const canvas = root.querySelector('canvas')!;
-        this.charts.push({ canvas, channel: ch, color: hexToRgb(this.opts.colorOf(ch)) });
+        const channel = this.opts.channelOf(ch);
+        if (channel >= 0) this.charts.push({ canvas, channel, color: hexToRgb(this.opts.colorOf(ch)) });
         this.cards.push({
           ch, root,
           now: root.querySelector('.chart-now')!,

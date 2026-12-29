@@ -9,7 +9,8 @@ import { STATS_BYTES, StatsKernel } from '../hotfire/gpu/kernels/stats';
 import { decodeFinal, decodeProbe, FINAL_BYTES, FinalizeKernel, PROBE_BYTES, type ProbeResult, type WindowStats } from '../hotfire/gpu/kernels/finalize';
 import { DecimateKernel } from '../hotfire/gpu/kernels/decimate';
 import { FftKernel } from '../hotfire/gpu/kernels/fft';
-import { CH, NUM_CH, type Calibration } from '../shared/channels';
+import { BIPROP, CH, NUM_CH, type Calibration } from '../shared/channels';
+import type { ChannelSet } from '../shared/spec/channel-set';
 
 const nextPow2 = (n: number) => 2 ** Math.ceil(Math.log2(Math.max(16, n)));
 
@@ -28,11 +29,12 @@ export class GpuTestKit {
   private readonly decimateK: DecimateKernel;
   private readonly finalizeK: FinalizeKernel;
   private readonly fftKernels = new Map<string, FftKernel>();
+  private readonly derivedBySet = new Map<ChannelSet, DerivedKernel>();
 
   constructor(readonly device: GPUDevice, readonly description: string) {
     this.ctx = new GpuContext(device);
     this.calibrateK = new CalibrateKernel(this.ctx);
-    this.derivedK = new DerivedKernel(this.ctx);
+    this.derivedK = new DerivedKernel(this.ctx, BIPROP);
     this.statsK = new StatsKernel(this.ctx);
     this.decimateK = new DecimateKernel(this.ctx);
     this.finalizeK = new FinalizeKernel(this.ctx);
@@ -74,7 +76,7 @@ export class GpuTestKit {
   }
 
   /**
-   * Run derived.wgsl on rows of (Pc psia, thrust N, ox g/s, fuel g/s).
+   * Run the biprop spec's generated derived shader on rows of (Pc psia, thrust N, ox g/s, fuel g/s).
    * Uses the production 19-channel layout.
    */
   async derived(
@@ -97,6 +99,25 @@ export class GpuTestKit {
     const out = await this.readRing(ring);
     const slot = (i: number) => (head + i) & (capacity - 1);
     return rows.map((_, i) => ({ of: out[CH.OF][slot(i)], isp: out[CH.ISP][slot(i)], cstar: out[CH.CSTAR][slot(i)] }));
+  }
+
+  /**
+   * Run any spec's generated derived shader. `sensors[k]` holds the samples of the spec's sensor k
+   * (the order of spec.sensors). Returns every channel's values, sample by sample.
+   */
+  async derivedFor(set: ChannelSet, sensors: ArrayLike<number>[], opts: { capacity?: number; head?: number } = {}): Promise<Float32Array[]> {
+    const count = sensors[0].length;
+    const capacity = opts.capacity ?? nextPow2(count);
+    const head = opts.head ?? 0;
+    let k = this.derivedBySet.get(set);
+    if (!k) this.derivedBySet.set(set, (k = new DerivedKernel(this.ctx, set)));
+    const channels = Array.from({ length: set.numCh }, (_, ch) => (ch < set.numRaw ? sensors[ch] : new Float32Array(count)));
+    const { ring } = this.makeRing(channels, { capacity, start: head });
+    const enc = this.device.createCommandEncoder();
+    k.encode(enc, { ring, head, count });
+    this.ctx.submit(enc);
+    const out = await this.readRing(ring);
+    return out.map((c) => Float32Array.from({ length: count }, (_, i) => c[(head + i) & (capacity - 1)]));
   }
 
   /** Run stats.wgsl, then finalize.wgsl, on several channels at once. */

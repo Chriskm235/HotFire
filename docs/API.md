@@ -11,28 +11,30 @@ HotFire only displays data. Anything can feed it: a DAQ gateway, a replay tool, 
 
 ## Channels
 
-HotFire shows one test stand: 16 measured channels. A source may send any subset, under any of the names below. Names are matched case-insensitively, ignoring spaces, `_`, `-`, `.`, and a trailing unit in brackets, so `PC`, `pc`, `PC [psia]` and `Chamber pressure` are the same channel.
+Which channels HotFire reads is set by the **engine spec** it runs (see the [README](../README.md#engine-specs)): each sensor has a unique ID, a unit, a range and calibration, redlines and an expected reading. A source may send any subset, under a sensor's ID, its tag, its name or one of its other column names. Names are matched case-insensitively, ignoring spaces, `_`, `-`, `.`, and a trailing unit in brackets, so `PC`, `pc`, `PC [psia]` and `Chamber pressure` are the same channel. `window.HotFire.channels` lists the running spec's sensors (`index`, `id`, `tag`, `name`, `unit`).
 
-| # | Tag | Also accepted | Unit (when `units: "eu"`) | ADC calibration (when `units: "counts"`) |
+The built-in example, the 100 lbf biprop thruster the Game Master simulates, has 16 measured channels:
+
+| # | ID | Also accepted | Unit (when `units: "eu"`) | ADC calibration (when `units: "counts"`) |
 |---|---|---|---|---|
 | 0 | `PC` | `Chamber pressure` | psia | 0–300 psia over 0–65535 |
-| 1 | `PINJ-OX` | `PINJ_OX`, `Ox injector pressure` | psia | 0–500 |
-| 2 | `PINJ-FU` | `PINJ_FU`, `Fuel injector pressure` | psia | 0–500 |
-| 3 | `PT-OX` | `PTANK_OX`, `Ox run-tank pressure` | psia | 0–500 |
-| 4 | `PT-FU` | `PTANK_FU`, `Fuel run-tank pressure` | psia | 0–500 |
-| 5 | `FM-OX` | `MDOT_OX`, `Ox mass flow` | g/s | −10–200 |
-| 6 | `FM-FU` | `MDOT_FU`, `Fuel mass flow` | g/s | −10–200 |
-| 7 | `LC-F` | `THRUST`, `Thrust` | N | −200–1000 |
-| 8 | `TC-WALL` | `T_WALL`, `Chamber wall temperature` | °C | −50–1400, quadratic |
-| 9 | `TC-THR` | `T_THROAT`, `Throat temperature` | °C | −50–1400, quadratic |
-| 10 | `TC-OXF` | `T_OX_FEED`, `Ox feed temperature` | °C | −50–100 |
-| 11 | `TC-FUF` | `T_FU_FEED`, `Fuel feed temperature` | °C | −50–100 |
-| 12 | `ACC-X` | `ACC_X`, `Injector vibration, X` | g | −100–100 |
-| 13 | `ACC-Y` | `ACC_Y`, `Injector vibration, Y` | g | −100–100 |
-| 14 | `P-CELL` | `P_CELL`, `Vacuum cell pressure` | torr | 0–50 |
-| 15 | `FV-CMD` | `VALVE`, `Main valve command` | 0 / 1 | 0–1 |
+| 1 | `PINJ_OX` | `PINJ-OX`, `Ox injector pressure` | psia | 0–500 |
+| 2 | `PINJ_FU` | `PINJ-FU`, `Fuel injector pressure` | psia | 0–500 |
+| 3 | `PT_OX` | `PT-OX`, `PTANK_OX`, `Ox run-tank pressure` | psia | 0–500 |
+| 4 | `PT_FU` | `PT-FU`, `PTANK_FU`, `Fuel run-tank pressure` | psia | 0–500 |
+| 5 | `FM_OX` | `FM-OX`, `MDOT_OX`, `Ox mass flow (MON-3)` | g/s | −10–200 |
+| 6 | `FM_FU` | `FM-FU`, `MDOT_FU`, `Fuel mass flow (MMH)` | g/s | −10–200 |
+| 7 | `LC_F` | `LC-F`, `THRUST`, `Thrust (load cell)` | N | −200–1000 |
+| 8 | `TC_WALL` | `TC-WALL`, `T_WALL`, `Chamber wall temperature` | °C | −50–1400, quadratic |
+| 9 | `TC_THR` | `TC-THR`, `T_THROAT`, `Throat temperature` | °C | −50–1400, quadratic |
+| 10 | `TC_OXF` | `TC-OXF`, `T_OX_FEED`, `Ox feed temperature` | °C | −50–100 |
+| 11 | `TC_FUF` | `TC-FUF`, `T_FU_FEED`, `Fuel feed temperature` | °C | −50–100 |
+| 12 | `ACC_X` | `ACC-X`, `Injector vibration, X` | g | −100–100 |
+| 13 | `ACC_Y` | `ACC-Y`, `Injector vibration, Y` | g | −100–100 |
+| 14 | `P_CELL` | `P-CELL`, `Vacuum cell pressure` | torr | 0–50 |
+| 15 | `FV_CMD` | `FV-CMD`, `VALVE`, `Main valve command` | 0 / 1 | 0–1 |
 
-The exact polynomials are in [`src/shared/channels.ts`](../src/shared/channels.ts). `O/F`, `ISP` and `C*` are **computed on the GPU** from PC, flows and thrust, so values sent for them are ignored. A column named `t`, `time`, `timestamp` or `seconds` is the sample time in seconds; HotFire uses it only to work out the sample rate. Any other name is ignored and listed in the viewer's **Data source** panel.
+The exact numbers are in its spec, [`biprop-100lbf.hotfire.json`](../src/shared/spec/examples/biprop-100lbf.hotfire.json). `O/F`, `ISP` and `C*` are **computed on the GPU** from the spec's formulas (PC, flows and thrust), so values sent for them are ignored. The [solid motor example](../src/shared/spec/examples/solid-motor.hotfire.json) reads `PC`, `LC_F`, `TC_FWD`, `TC_AFT`, `TC_NOZ`, `ACC_AX`, `ACC_RAD`, `P_AMB` and `IGN_CMD` instead. A column named `t`, `time`, `timestamp` or `seconds` is the sample time in seconds; HotFire uses it only to work out the sample rate. Any other name is ignored and listed in the viewer's **Data source** panel.
 
 ## Ways in
 
@@ -99,7 +101,7 @@ Every message is a plain object with `hotfire: 1` and a `type`.
 | `source` | yes | | Name shown in the viewer |
 | `sampleRate` | yes | | Samples per second per channel, 1 Hz – 1 MHz |
 | `units` | | `"eu"` | `"eu"`: engineering units, used as sent. `"counts"`: 16-bit ADC counts, calibrated on the GPU |
-| `channels` | | all 16, in table order | Name of each column of `rows` and binary data |
+| `channels` | | every sensor of the running spec, in its order | Name of each column of `rows` and binary data |
 | `dtype` | | `"float32"` | Binary element type: `float32` `float64` `int16` `uint16` `int32` `uint32`, little-endian |
 | `layout` | | `"interleaved"` | Binary order: `interleaved` (c0 c1 c2 c0 c1 c2 …) or `planar` (all of c0, then all of c1, …) |
 | `pacing` | | `"live"` | `"live"`: show data as it arrives. `"replay"`: play it at `sampleRate`, so a file sent all at once takes its real length |
@@ -182,7 +184,7 @@ t,PC,PINJ-OX,FM-OX,FM-FU,LC-F
 ```
 
 - The delimiter is found from the first line: tab, then `;`, then `,`. Fields may be double-quoted.
-- The first line is a header if any field in it is not a number. Without one, columns follow `?channels=` or the standard order.
+- The first line is a header if any field in it is not a number. Without one, columns follow `?channels=` or the running spec's sensor order.
 - `# key = value` comment lines may set `sample_rate` (or `rate`, `fs`), `units` and `source`.
 - With no stated rate, HotFire uses the `t` column: (rows − 1) / (t_last − t_first).
 - Over a WebSocket, send the header once, then rows in any pieces; a row may even span two frames.
@@ -218,11 +220,11 @@ The Game Master streams this way: 20 kHz, `uint16`, `planar`, `counts`, all 16 c
 
 ### WAV
 
-Multichannel RIFF/WAVE with PCM (16-, 24- or 32-bit integer) or IEEE float (32- or 64-bit) samples. The sample rate and channel count come from the file. Channels follow the standard order unless `?channels=` says otherwise. Values are used exactly as stored, so write engineering units as float WAV.
+Multichannel RIFF/WAVE with PCM (16-, 24- or 32-bit integer) or IEEE float (32- or 64-bit) samples. The sample rate and channel count come from the file. Channels follow the running spec's sensor order unless `?channels=` says otherwise. Values are used exactly as stored, so write engineering units as float WAV.
 
 ## Rules
 
-- **Missing channels.** A channel a source never sends is shown as *no data*. It has no readouts and raises no redline alarms. O/F, Isp and c* are *no data* when an input they need is missing.
+- **Missing channels.** A channel a source never sends is shown as *no data*. It has no readouts and raises no redline alarms. A derived channel (O/F, Isp and c* for the biprop) is *no data* when a sensor its formula reads is missing.
 - **Missing values.** An empty cell, `null`, `NaN` or a non-number holds that channel's previous value, and the **Data source** panel counts how many were filled. A NaN never reaches the GPU, because one would turn every statistic on its channel into NaN.
 - **One stream at a time.** The most recently announced stream is shown. Samples for other streams are counted and dropped.
 - **Falling behind.** A live stream may have up to 2¹⁹ samples per channel waiting (26 s at 20 kHz). After that the oldest are dropped and counted. This happens if the viewer's tab is hidden for a long time. Replays are never dropped.

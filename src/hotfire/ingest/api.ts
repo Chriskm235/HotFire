@@ -13,7 +13,6 @@
  *
  * See docs/API.md for every format and transport.
  */
-import { CHANNELS, NUM_RAW } from '../../shared/channels';
 import { PROTOCOL_VERSION, type SamplesPayload, type SourceMessage, type StateMessage } from '../../shared/ingest-protocol';
 import { Adapter, type StreamDefaults } from './adapter';
 import type { SourceHub } from './hub';
@@ -31,8 +30,8 @@ export interface StreamHandle {
 
 export interface HotFireApi {
   readonly version: number;
-  /** The 16 measured channels the viewer accepts, in standard order. */
-  readonly channels: ReadonlyArray<{ index: number; tag: string; name: string; unit: string }>;
+  /** The measured channels the viewer accepts (the loaded engine spec's sensors), in standard order. */
+  readonly channels: ReadonlyArray<{ index: number; id: string; tag: string; name: string; unit: string }>;
   /** Start a stream; it replaces whatever the viewer is showing. */
   openStream(opts: StreamDefaults & { sampleRate: number }): StreamHandle;
   /** Hand over one protocol message. */
@@ -52,7 +51,7 @@ let apiStreams = 0;
 export function createApi(hub: SourceHub, hooks: { onConnect?: (ws: WebSocketSource) => void } = {}): HotFireApi {
   return {
     version: PROTOCOL_VERSION,
-    channels: CHANNELS.slice(0, NUM_RAW).map((c, index) => ({ index, tag: c.tag, name: c.name, unit: c.unit })),
+    channels: hub.set.sensors.map((c) => ({ index: c.index, id: c.id, tag: c.tag, name: c.name, unit: c.unit })),
     openStream(opts) {
       const id = `api-${++apiStreams}-${Date.now().toString(36)}`;
       const adapter = new Adapter(hub, 'JavaScript API', opts, 'api');

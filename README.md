@@ -4,6 +4,8 @@
 
 HotFire also watches its own data. A **failure detector** flags anomalies on any sensor, marks them on the charts and the engine schematic, and works out which failures could explain each one, ruling causes out as the test goes on. A **Log** tab records every state change, milestone, warning, error and diagnosis, each with a button that moves the timeline to that moment.
 
+HotFire is not tied to one engine. An **engine spec**, one `.hotfire.json` bundle file, lists the sensors (each with a unique ID, unit, range, calibration, redlines and expected reading), the quantities the GPU derives from them with Lua formulas, and how the Telemetry tab groups and headlines them. The **Engine spec** tab edits, checks, imports and exports specs. Two come built in: the 100 lbf biprop thruster the Game Master simulates, and a 98 mm solid rocket motor with its own recording.
+
 The **Game Master** is a separate tool that generates the data: a simulated test stand with a failure-injection console and an operator console for firing it, used to test HotFire and to train operators. It talks to HotFire through the same public API as any other source.
 
 Built to explore GPU-side reduction of high-rate hot-fire telemetry, and test design that a test engineer can audit line by line.
@@ -30,7 +32,7 @@ Built to explore GPU-side reduction of high-rate hot-fire telemetry, and test de
 
 - **HotFire** ([`src/hotfire/`](src/hotfire)) contains no simulator code. It shows whichever source is active, says where the data comes from and how healthy it is (live, stalled, ended), and lists unknown or missing channels in its **Data source** panel. A channel a source does not send shows *no data* and raises no alarms.
 - **The Game Master** ([`src/gamemaster/`](src/gamemaster)) runs the simulator in a Web Worker and streams raw ADC counts to every HotFire viewer in the browser. It can also **download a recording** of the current test mode and faults, in any of the formats HotFire reads.
-- **The contract** ([`src/shared/`](src/shared)) is all they share: the channel map and calibrations, the stand's operating point, and the protocol types. A test fails if either side imports the other.
+- **The contract** ([`src/shared/`](src/shared)) is all they share: the engine spec format and the example specs, the stand's operating point, and the protocol types. A test fails if either side imports the other.
 
 ## Feeding HotFire your own data
 
@@ -52,16 +54,51 @@ The full reference is in [`docs/API.md`](docs/API.md). In short:
 | Binary | Little-endian float32/64, int16/32, uint16/32; interleaved or planar |
 | WAV | PCM 16/24/32-bit or float 32/64; one channel per audio channel |
 
-Values may be engineering units or raw ADC counts; counts are calibrated on the GPU with the stand's polynomials. Channel names are matched loosely (`PC`, `pc`, `PC [psia]` and `Chamber pressure` are the same channel), so a source can send any subset. Empty or non-numeric values hold the previous value, so no NaN reaches the GPU. Live streams are drawn as soon as they arrive; recordings replay at their own sample rate.
+Values may be engineering units or raw ADC counts; counts are calibrated on the GPU with the polynomials in the engine spec. Channel names are matched loosely against each sensor's ID, tag, name and other column names in the spec (`PC`, `pc`, `PC [psia]` and `Chamber pressure` are the same channel), so a source can send any subset. Empty or non-numeric values hold the previous value, so no NaN reaches the GPU. Live streams are drawn as soon as they arrive; recordings replay at their own sample rate.
+
+## Engine specs
+
+Everything HotFire knows about an engine comes from its engine spec: one JSON document, `format: "hotfire-engine-spec"`, that travels as a single `*.hotfire.json` bundle file. It has:
+
+| Part | What it holds |
+|---|---|
+| **Sensors** | The DAQ's measured channels, in the order a source sends them when it names no columns. Each has a unique **ID** (`PINJ_OX`, usable in formulas), a display tag (`PINJ-OX`), a name, a **unit**, its transducer **range**, the ADC **calibration** (linear, quadratic or any cubic), **redlines**, the **reading expected** while firing and while off, each **± a tolerance**, readout decimals, and other column names a source may use |
+| **Derived channels** | Quantities the GPU computes for every sample from a **Lua expression** over sensor IDs, constants and earlier derived channels, e.g. `LC_F / ((FM_OX + FM_FU) * 0.001 * g0)`, with an optional "only where" condition (`FM_OX >= minFlow and FM_FU >= minFlow`) that writes 0 instead of a ratio of noise. They carry redlines and expected readings like sensors |
+| **Constants** | Named numbers the formulas use: throat area, g0, unit conversions |
+| **Groups, roles, headline** | The chart sections and their colours; which sensor is the firing command (0/1) and which accelerometer the FFT analyses; and which channels head the Telemetry tab |
+
+```json
+{ "id": "LC_F", "tag": "LC-F", "name": "Thrust (load cell)", "unit": "N", "group": "thrust",
+  "range": { "lo": -200, "hi": 1000 }, "expected": { "firing": { "value": 444, "tolerance": 35 } } }
+{ "id": "ISP", "name": "Specific impulse", "unit": "s", "group": "derived",
+  "expression": "LC_F / ((FM_OX + FM_FU) * 0.001 * g0)", "when": "FM_OX >= minFlow and FM_FU >= minFlow" }
+```
+
+**Formulas are compiled to WGSL.** HotFire parses each expression (Lua 5.4 syntax and precedence: `+ − * / % ^`, comparisons, `and or not`, `math.sqrt`, `abs`, `exp`, `log`, `floor`, `ceil`, `min`, `max`, `pi`), checks its type and every name in it, and generates the derived-channel compute shader from the spec. A result that is ±∞ or NaN is written as 0. The tests check the generated shader against a float64 evaluation of the same formulas.
+
+**The Engine spec tab** shows the spec running now, as editable tables. Every edit re-runs the same checks a bundle gets on import, and lists any problem by field (*derived[0] (OF): expression "FM_OX / / FM_FU": unexpected "/" (at character 9)*). **Apply and reload** keeps the spec in this browser and restarts HotFire on it; **Export bundle** downloads it; **Import bundle** loads one into the editor, problems and all, so they can be fixed there. `#spec` opens the tab.
+
+![The Engine spec tab: the two built-in examples, and the running biprop spec as editable tables of sensors, each with ID, tag, unit, range, calibration, redlines and expected reading ± tolerance](docs/spec.png)
+
+**Two examples, built in.**
+
+- **100 lbf MMH/MON-3 biprop thruster** ([`biprop-100lbf.hotfire.json`](src/shared/spec/examples/biprop-100lbf.hotfire.json)): the stand the Game Master simulates, converted from HotFire's old fixed channel table. A test checks every calibration, redline and chart setting against that table. O/F, Isp and c* are derived channels.
+- **98 mm solid rocket motor** ([`solid-motor.hotfire.json`](src/shared/spec/examples/solid-motor.hotfire.json)): chamber pressure, a load cell, case and nozzle thermocouples, two accelerometers, ambient pressure and the igniter command. With no propellant flow to meter, the GPU derives the **thrust coefficient** Cf = F / ((Pc − Pa)·At) and thrust in lbf instead. [**Try it**](https://chriskm235.github.io/HotFire/?engine=solid-98mm&replay=./examples/solid-98mm.csv) with its 7 s example recording ([`public/examples/solid-98mm.csv`](public/examples/solid-98mm.csv), made by [`scripts/solid-recording.mjs`](scripts/solid-recording.mjs)), or choose **Run it** and then **▶ Play its example recording** on the Engine spec tab.
+
+![The solid motor example after replaying its recording, reviewed at T+ 4.5 s near the end of the burn: Cf holds about 1.457, chamber pressure shows the ignition spike, and the spectrum finds the 180 Hz radial tone](docs/solid.png)
+
+`?engine=<example id>` runs a built-in example for one visit without saving it. A spec can have up to 64 channels; HotFire sizes its GPU buffers from the spec and asks the GPU for its largest buffers, and the timeline keeps fewer, larger history blocks when there are many channels.
+
+**Still to come.** The engine schematic and the failure detector are still written for the biprop. They run on any spec that has the biprop's sensors (an edited copy with new redlines, extra sensors or another order), and say so on other engines. The next steps move them into the spec as well: schematics drawn in an in-browser editor or imported from draw.io, with plumbing, electrical and mechanical connections and sensor placement; and failures defined by their symptoms and the tests that rule them out, in Lua or visual blocks, each with a plain-language explanation, used by both the Game Master and the detector.
 
 ## What HotFire computes
 
-Each frame, the GPU processes whatever arrived (320,000 samples/s from the Game Master: 16 channels at 20 kHz):
+Each frame, the GPU processes whatever arrived (320,000 samples/s from the Game Master: 16 channels at 20 kHz). The channel counts below are the biprop's; every buffer is sized from the running engine spec:
 
 | Step | Shader | What it computes |
 |---|---|---|
 | 1. Calibrate | [`calibrate.wgsl`](src/hotfire/gpu/shaders/calibrate.wgsl) | ADC counts → engineering units with a per-channel cubic (identity for sources already in engineering units), written into a 2¹⁹-sample-per-channel ring buffer |
-| 2. Derive | [`derived.wgsl`](src/hotfire/gpu/shaders/derived.wgsl) | Per-sample **O/F, Isp, c\***, gated off below 10 g/s of either propellant |
+| 2. Derive | generated from the spec ([`channel-set.ts`](src/shared/spec/channel-set.ts)) | Every derived channel of the spec, per sample: for the biprop **O/F, Isp, c\***, gated off below 10 g/s of either propellant |
 | 3. Reduce | [`stats.wgsl`](src/hotfire/gpu/shaders/stats.wgsl) | Count, mean, σ, min and max for all 19 channels over the window (up to 400,000 samples each, **7.6 M values per frame**), plus **redline exceedance counts and the first-exceedance index**. The same reduction runs again over the newest 100 ms at the live end, for the [failure detector](#failure-detection) |
 | 4. Decimate | [`decimate.wgsl`](src/hotfire/gpu/shaders/decimate.wgsl) | Min/max envelope with one column per screen pixel, so a single 50 µs spike is never dropped |
 | 5. Spectrum | [`fft.wgsl`](src/hotfire/gpu/shaders/fft.wgsl) | Radix-2 Stockham FFT (N = 4096, Hann) of the injector accelerometer, plus the dominant-peak search and its frequency in Hz |
@@ -104,7 +141,7 @@ The run's history starts again when a new source (or a new sample rate) takes ov
 
 ## Engine schematic
 
-HotFire's **Engine schematic** tab is a live P&ID-style drawing of the stand: helium pressurant → regulators → run tanks → feed lines (filter, flowmeter, feed thermocouple) → main valve → injector → chamber → nozzle, inside the vacuum cell with its pump, plus the thrust stand, 28 VDC power, valve driver, DAQ and this GPU viewer. Every sensor sits where it is mounted, with its live value beside it. The headline gauges (Pc, thrust, Isp, O/F, c*, vibration) stay on the Telemetry tab, so the drawing starts right under the top bar.
+HotFire's **Engine schematic** tab is a live P&ID-style drawing of the biprop stand (a spec without the biprop's sensors shows a notice instead, until schematics join the [engine spec](#engine-specs)): helium pressurant → regulators → run tanks → feed lines (filter, flowmeter, feed thermocouple) → main valve → injector → chamber → nozzle, inside the vacuum cell with its pump, plus the thrust stand, 28 VDC power, valve driver, DAQ and this GPU viewer. Every sensor sits where it is mounted, with its live value beside it. The headline gauges (the spec's headline channels and the dominant vibration) stay on the Telemetry tab, so the drawing starts right under the top bar.
 
 - **What flows where.** Oxidiser, fuel, helium, electrical power, sensor signals, exhaust and mechanical load paths each have their own colour *and* line style (validated as a colour-blind-safe set). Dashes move at the measured flow rate, so a closed valve, a starved line or a leak flowing with the valve shut is visible at a glance.
 - **Heat.** Every part with a thermocouple glows orange with the temperature it reads, relative to the range that part is expected to see: the chamber with its wall (TC-WALL, room temperature to its 1000 °C redline), the throat and nozzle (TC-THR, room temperature to its 1250 °C redline), and the ox and fuel feed lines, whose heat fills their thermocouple bubbles (TC-OXF, TC-FUF) across the 10–30 °C propellant band, so the pipes keep their propellant colours. So a full glow on the engine means a part at its redline, and a feed thermocouple shows how warm its propellant is. The chamber lights up as its wall heats and fades as it cools after shutdown.
@@ -215,7 +252,7 @@ The tests are written to be read by an engineer who does not write WebGPU. Each 
 
 Expected values are either worked out by hand in the test file or come from a deliberately simple **float64 CPU reference** ([`src/testing/reference.ts`](src/testing/reference.ts)). The tests call the **production shaders**, with no mocks, through a thin wrapper ([`src/testing/gpu-kit.ts`](src/testing/gpu-kit.ts)).
 
-117 tests and 706 checks in 14 suites ([`src/testing/specs/`](src/testing/specs)). Highlights:
+125 tests and 795 checks in 15 suites ([`src/testing/specs/`](src/testing/specs)). Highlights:
 
 - **Numerical stability.** On a 10⁶ offset with σ = 1 noise, the naive float32 formula `E[x²] − E[x]²` returns a variance of 255,852,544. The shader's shifted Welford/Chan reduction matches float64 to 8 significant digits. The test shows both numbers.
 - **Parallel edge cases.** Window lengths of 1, 255, 256, 257, 4095, 4096, 4097 and 8193 (the workgroup and chunk boundaries). Ring buffers that wrap. Empty windows. Each of 4 channels in one dispatch must see only its own data.
@@ -229,6 +266,7 @@ Expected values are either worked out by hand in the test file or come from a de
 - **Operator console.** ARM is refused, naming what is missing, until every permissive is met, and the plumbing locks once armed. The valve opens exactly countdown × 20,000 samples after FIRE (plus any HOLD) and stays open exactly the loaded number of samples. HotFire's GPU sees Pc, thrust and O/F within 1–2 % of nominal. A 5-pulse train is 5 × 1,000 open samples, 3,000 apart. The post-fire purge reads 35 psia in both manifolds and the stand returns to SAFE after 3 s. A hard start aborts 0.5 ms after Pc first passes 160 psia, about 6 ms after T−0. No light aborts after exactly 0.35 s. A burnt-out thermocouple aborts after 100 ms, and with its redline inhibited the burn runs to the end. A vented tank falls to 14.7 + 235·e⁻⁴ psia in 6 s and refills at 60 psi/s. Losing the DAQ mid-countdown recycles it.
 - **Stand discretes.** A state change pushed between two batches of samples comes out of HotFire's queue on exactly the sample it applies from, whether the frame loop drains it in chunks of 1, 7, 300 or 4,096 samples, and still lands right after an over-full live queue drops samples. Running the Game Master through HotFire's hub, ARMED starts on the sample after the command, FIRING on the first sample FV-CMD is open, and ABORT (with the purge) on the first sample it is shut after a hard start. Bad state fields are refused with a message naming them, partial valve updates keep the rest, and the console, the drawing and the shared valve list name the same seven valves.
 - **Failure detection.** The 100 ms monitor window matches a float64 reference over its 2,000 samples, even while the view looks elsewhere. Fault-free runs raise no anomaly. Each of 27 Game Master fault cases, injected into a simulated run, opens the expected anomaly, and the detector decides that the true cause is likely, including helium slugs and a slow main valve. In a pulse train, a slow or stuck valve is told from a clog by the impulse and O/F of the pulses. Healthy runs, the slow and stuck valves and the slugs are checked again at the viewer's 16 ms update rate. A clog injected mid-run is raised within 0.5 s; later firings rule out the regulator and the main valve while the anomaly stays open. The log keeps entries in time order and names stand changes as an operator would.
+- **Engine specs.** The biprop spec reproduces the old hard-coded table exactly (19 channels: calibrations, redlines, chart scales). Both examples pass every check, and 13 kinds of broken spec are refused with a message naming the field. Formulas follow Lua precedence and semantics (`2 ^ 3 ^ 2` = 512, `-2 ^ 2` = −4, floored `%`). The shader generated from each spec, and from a test spec using every operator and function with a chain of derived channels, matches float64 on every sample (worst error about 10⁻⁷ relative). A bundle exported and imported again is identical. End to end, a solid motor CSV with its columns in another order, one named by its description, goes through the hub and the GPU engine sized from its spec, and the window means of every channel, Cf included, match a float64 reference.
 - **Timeline.** Each 256-sample block summary matches a float64 reference over its samples; scrubbing back within the ring gives exactly the numbers shown live; a window rebuilt from blocks after its samples have left the ring matches the full-rate result on all 19 channels through a hard start (worst mean difference about 10⁻⁷); after the store fills and merges twice, every 1,024-sample block still matches the reference; a single 50 µs spike that left the ring long ago still shows in the chart column it belongs to, and counts as one redline exceedance, when the playhead goes back to it.
 
 The same spec files run in three places:
@@ -248,7 +286,7 @@ A sample report from an NVIDIA GPU is in [`docs/TEST_REPORT.md`](docs/TEST_REPOR
 - **Variance in float32.** Each thread uses Welford updates; partials are combined with Chan's parallel merge in a workgroup tree reduction, then across workgroups. Samples are accumulated as `x − K`, where K is the window's first sample, so the accumulators stay small on large offsets. `finalize.wgsl` adds K back; that one float32 rounding (relative error ≤ 6·10⁻⁸) is far below sensor resolution.
 - **FFT twiddles and window** are computed on the CPU in float64 and uploaded as tables. WGSL only guarantees ~2⁻¹¹ absolute accuracy for `sin`/`cos`, so this keeps the spectrum independent of the GPU vendor.
 - **Integer limits are explicit.** Bucket maths `(b+1)·count` must fit in u32, so `buckets ≤ 4096` and `count ≤ 2¹⁹`; the host checks this before dispatching.
-- **Derived quantities are gated.** Below 10 g/s per propellant, O/F, Isp and c\* are 0, never NaN or ∞. A NaN would poison every downstream statistic.
+- **Derived quantities are gated.** A derived channel's "only where" condition writes 0 where it is false (for the biprop, below 10 g/s per propellant), and the generated shader writes 0 for any ±∞ or NaN result. A NaN would poison every downstream statistic.
 - **One input path for both units.** Raw values reach the GPU as float32, which holds any 16-bit count exactly. The calibrate shader applies the stand's polynomials to counts and identity coefficients to engineering units, so both take the same path.
 - **History blocks keep their own shift.** Each block stores its mean relative to its own first sample K_b. Blocks are combined in a frame with shift K by rebasing (mean + K_b − K) before Chan's merge, and first-exceedance indices are moved by the samples before each block, so a window built from blocks has the same meaning as one built from samples.
 - **Uniforms and uploads.** One 256-byte-aligned arena per submit, so dispatches can never see each other's parameters; raw uploads in one submit go to separate aligned offsets for the same reason.
@@ -304,7 +342,10 @@ gamemaster.html              Game Master
 tests.html                   GPU unit tests in the browser
 
 src/shared/                  the contract: the only code both tools import
-  channels.ts                channel map, calibrations, redlines, engine constants
+  spec/                      engine specs: types, validate (checks and bundle files), expr (the Lua formula
+                             language: parser, float64 evaluator, WGSL compiler), channel-set (the runtime
+                             channel table and the generated derived shader), examples/*.hotfire.json
+  channels.ts                the example biprop's channel set and its fixed channel indices
   operating-point.ts         the stand's nominal operating point and feed-system model
   stand.ts                   the stand's discretes: firing-control states and valve tags
   ingest-protocol.ts         ingest protocol v1: stream / samples / status / state / end, heartbeat
@@ -312,6 +353,9 @@ src/shared/                  the contract: the only code both tools import
 
 src/hotfire/                 the viewer: reads data, never makes it
   main.ts                    page, frame loop, data-source panel, health and "no data" display
+  active-spec.ts             which engine spec runs: ?engine=, the one saved in this browser, or the example
+  spec-view.ts               Engine spec tab: editor, live checks, import and export
+  biprop-view.ts             runs the biprop's schematic and detector on any spec with its sensors
   ingest/                    transports (WebSocket, postMessage, BroadcastChannel, files),
                              adapter, decoders (CSV/TSV, JSON, NDJSON, binary, WAV),
                              channel-name matching, source hub, sample queue, window.HotFire API
@@ -341,6 +385,8 @@ src/gamemaster/              the simulator: makes data, never displays it
   sim/console.ts             stand controller: state machine, permissives, sequencer, redline aborts
 
 examples/                    a WebSocket source (Node) and a postMessage source (page)
+public/examples/             the solid motor's example recording
+scripts/solid-recording.mjs  writes that recording
 docs/API.md                  ingest API reference
 src/testing/                 harness, CPU reference, GPU test kit, specs
 test/gpu.test.ts             Vitest entry point (Node + Dawn)
@@ -350,7 +396,8 @@ test/soak.ts                 long-run soak test (npm run soak)
 ## Possible next steps
 
 - Mixed-rate channels (e.g. 100 kHz accelerometers, 10 Hz thermocouples) with per-channel rings and time alignment.
-- More stands: a channel map sent in the `stream` message rather than fixed in `src/shared/`.
+- Engine specs, next steps: schematics in the spec (in-browser editor, draw.io import), then failures as Lua or visual-block scripts that drive both the Game Master and the detector.
+- A source that sends its engine spec in the `stream` message.
 - TDMS and HDF5 readers, and WebTransport for lossy-link DAQ gateways.
 - GPU timestamp queries to report per-kernel cost.
 - Server-side reuse: the same WGSL kernels run headless under Dawn in Node, the same way the tests run.

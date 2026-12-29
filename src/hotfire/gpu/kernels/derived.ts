@@ -1,43 +1,24 @@
-import code from '../shaders/derived.wgsl?raw';
 import { ceilDiv, type GpuContext, type RingBuffer } from '../context';
-import { CH, ENGINE } from '../../../shared/channels';
+import type { ChannelSet } from '../../../shared/spec/channel-set';
 
-export interface EngineConstants {
-  throatArea_m2: number;
-  minFlow_gps: number;
-  g0: number;
-  psiToPa: number;
-}
-
-/** Per-sample O/F, Isp and c* from calibrated channels. See derived.wgsl. */
+/**
+ * Per-sample derived channels (for the example biprop: O/F, Isp and c*), computed by a shader
+ * generated from the engine spec's formulas (ChannelSet.derivedWgsl). A spec without derived
+ * channels dispatches nothing.
+ */
 export class DerivedKernel {
-  private readonly pipeline: GPUComputePipeline;
+  private readonly pipeline: GPUComputePipeline | null;
 
-  constructor(private readonly ctx: GpuContext, private readonly engine: EngineConstants = ENGINE) {
-    this.pipeline = ctx.computePipeline('derived', code, 'main', {
-      CH_PC: CH.PC,
-      CH_THRUST: CH.THRUST,
-      CH_MDOT_OX: CH.MDOT_OX,
-      CH_MDOT_FU: CH.MDOT_FU,
-      CH_OF: CH.OF,
-      CH_ISP: CH.ISP,
-      CH_CSTAR: CH.CSTAR,
-    });
+  constructor(private readonly ctx: GpuContext, readonly set: ChannelSet) {
+    this.pipeline = set.numCh > set.numRaw ? ctx.computePipeline(`derived:${set.spec.id}`, set.derivedWgsl(), 'main') : null;
   }
 
   encode(enc: GPUCommandEncoder, a: { ring: RingBuffer; head: number; count: number }): void {
-    if (a.count === 0) return;
-    const e = this.engine;
+    if (a.count === 0 || !this.pipeline) return;
     const bind = this.ctx.device.createBindGroup({
       layout: this.pipeline.getBindGroupLayout(0),
       entries: [
-        {
-          binding: 0,
-          resource: this.ctx.uniform([
-            ['u32', a.head], ['u32', a.count], ['u32', a.ring.capacity - 1], ['u32', 0],
-            ['f32', e.throatArea_m2], ['f32', e.minFlow_gps], ['f32', e.g0], ['f32', e.psiToPa],
-          ]),
-        },
+        { binding: 0, resource: this.ctx.uniform([['u32', a.head], ['u32', a.count], ['u32', a.ring.capacity - 1], ['u32', 0]]) },
         { binding: 1, resource: { buffer: a.ring.buffer } },
       ],
     });

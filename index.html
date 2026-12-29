@@ -15,7 +15,7 @@
         <span class="brand-mark" aria-hidden="true"></span>
         <div>
           <h1>HotFire</h1>
-          <p class="sub">Hot-fire telemetry · 100 lbf MMH / MON-3 thruster · vacuum stand</p>
+          <p class="sub" id="engine-sub">Hot-fire telemetry</p>
         </div>
       </div>
       <button type="button" class="stand-badge" id="stand-badge" hidden></button>
@@ -43,6 +43,7 @@
             <button type="button" role="tab" id="tab-telemetry" aria-controls="view-telemetry" aria-selected="true">Telemetry</button>
             <button type="button" role="tab" id="tab-schematic" aria-controls="view-schematic" aria-selected="false" tabindex="-1">Engine schematic</button>
             <button type="button" role="tab" id="tab-log" aria-controls="view-log" aria-selected="false" tabindex="-1">Log <span class="tab-badge" id="log-badge" hidden></span></button>
+            <button type="button" role="tab" id="tab-spec" aria-controls="view-spec" aria-selected="false" tabindex="-1">Engine spec</button>
           </div>
           <span class="tl-state" id="tl-state">● Live</span>
           <button type="button" id="tl-play" aria-pressed="false" title="Play from the playhead at real time (Space)">▶ Play</button>
@@ -105,14 +106,7 @@
         </div>
       </section>
 
-      <section class="kpis" id="kpis" aria-label="Live engine performance (last 50 ms)">
-        <div class="kpi"><span class="kpi-label">Chamber pressure</span><span class="kpi-value" id="kpi-pc">—</span><span class="kpi-unit">psia</span></div>
-        <div class="kpi"><span class="kpi-label">Thrust</span><span class="kpi-value" id="kpi-thrust">—</span><span class="kpi-unit">N</span></div>
-        <div class="kpi"><span class="kpi-label">Specific impulse</span><span class="kpi-value" id="kpi-isp">—</span><span class="kpi-unit">s</span></div>
-        <div class="kpi"><span class="kpi-label">Mixture ratio O/F</span><span class="kpi-value" id="kpi-of">—</span><span class="kpi-unit"></span></div>
-        <div class="kpi"><span class="kpi-label">c* efficiency velocity</span><span class="kpi-value" id="kpi-cstar">—</span><span class="kpi-unit">m/s</span></div>
-        <div class="kpi"><span class="kpi-label">Dominant vibration</span><span class="kpi-value" id="kpi-vib">—</span><span class="kpi-unit">Hz</span></div>
-      </section>
+      <section class="kpis" id="kpis" aria-label="Live engine performance (last 50 ms)"></section>
 
       <section class="throughput" aria-label="GPU throughput">
         <span><b id="tp-ingest">—</b> samples/s ingested</span>
@@ -137,8 +131,8 @@
             <ul class="redlines" id="redlines"><li class="ok"><span class="icon" aria-hidden="true">✓</span>No exceedances in window</li></ul>
           </section>
 
-          <section class="panel" aria-labelledby="spec-h">
-            <h2 id="spec-h">Injector vibration spectrum <span class="muted">ACC-X · Hann · N = 4096</span></h2>
+          <section class="panel" aria-labelledby="spec-h" id="spec-panel">
+            <h2 id="spec-h">Vibration spectrum <span class="muted" id="spec-what"></span></h2>
             <div class="spectrum-wrap">
               <canvas id="spectrum" aria-label="Vibration amplitude spectrum"></canvas>
               <div class="spec-axis-y"><span>+20 dB g</span><span>−80</span></div>
@@ -159,13 +153,13 @@
 
           <section class="panel about">
             <h2>How it works</h2>
-            <p>HotFire reads 16 measured channels from any data source, as engineering units or 16-bit ADC counts. Every frame, WebGPU compute shaders:</p>
+            <p>HotFire reads the <span id="hiw-sensors">measured channels</span> its engine spec lists from any data source, as engineering units or 16-bit ADC counts. Every frame, WebGPU compute shaders:</p>
             <ol>
               <li>calibrate the values into engineering units in a 2¹⁹-sample ring buffer,</li>
-              <li>derive O/F, Isp and c* per sample,</li>
+              <li><span id="hiw-derived">derive the spec's formula channels per sample,</span> with a shader generated from the spec,</li>
               <li>reduce the window (mean, σ, min, max, redlines) with a stable parallel algorithm,</li>
               <li>min/max-decimate each channel to one column per screen pixel,</li>
-              <li>FFT the vibration channel,</li>
+              <li id="hiw-fft">FFT the vibration channel,</li>
               <li>finish every displayed number: mean, σ, chart axes, redline positions and timings,</li>
               <li>summarise every 256 samples into a block kept for the whole run, so the timeline can go back to any moment.</li>
             </ol>
@@ -176,7 +170,12 @@
       </div>
 
       <div class="schem-view" id="view-schematic" role="tabpanel" aria-labelledby="tab-schematic" hidden>
-        <section class="panel schem-panel">
+        <section class="panel schem-unavailable" id="schem-unavailable" hidden>
+          <h2>No schematic for this engine yet</h2>
+          <p>The schematic is drawn for the example biprop thruster, and <b id="schem-na-name"></b> does not have its sensors. Drawing any engine, with an in-browser editor and draw.io import, is the next step of the engine-spec work. Telemetry, redlines and the timeline work for this engine now.</p>
+          <p><a href="#spec" id="schem-na-spec">Open the Engine spec tab →</a></p>
+        </section>
+        <section class="panel schem-panel" id="schem-panel">
           <div class="schem-top">
             <h2>Engine and test stand <span class="muted" id="schem-when">· live · select any part or sensor to inspect it</span></h2>
             <div class="legend" id="schem-legend" aria-label="Legend"></div>
@@ -221,6 +220,7 @@
           </details>
         </aside>
       </div>
+      <div class="spec-view" id="view-spec" role="tabpanel" aria-labelledby="tab-spec" hidden></div>
     </main>
 
     <dialog class="anom-dialog" id="anom-dialog" aria-label="Anomaly inspector"></dialog>

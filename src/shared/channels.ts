@@ -1,16 +1,28 @@
 /**
- * Channel map for a vacuum hot-fire stand testing a ~100 lbf-class (445 N)
- * MMH / MON-3 bipropellant thruster.
+ * The example engine: a vacuum hot-fire stand testing a ~100 lbf-class (445 N) MMH / MON-3
+ * bipropellant thruster, read from its engine spec (spec/examples/biprop-100lbf.hotfire.json).
  *
- * Channels 0–15 are "raw" DAQ channels: they arrive as 16-bit ADC counts and the
- * GPU converts them to engineering units (EU) with a calibration polynomial.
- * Channels 16–18 are "derived": the GPU computes them per-sample from the raw
- * channels after calibration.
+ * HotFire runs whatever spec is loaded; this module is the biprop's fixed view of it, for the
+ * code that is still written for that engine (the Game Master's simulator, the biprop's
+ * failure detector and drawing, and the tests). `CH` names its channel indices; they are
+ * checked against the spec's ids when this module loads, so the two cannot drift apart.
+ *
+ * Channels 0–15 are the DAQ's measured channels (16-bit ADC counts, calibrated on the GPU);
+ * 16–18 are derived per sample on the GPU from the spec's formulas (O/F, Isp, c*).
  */
+import bipropJson from './spec/examples/biprop-100lbf.hotfire.json';
+import { ChannelSet, type Channel } from './spec/channel-set';
+import { validateSpec } from './spec/validate';
 
-export const ADC_MAX = 65535;
+export { ADC_MAX, evalCal, euToCounts, linearCal, quadraticCal, type Calibration } from './spec/channel-set';
 
-/** Channel indices. These are also passed into the WGSL shaders as override constants. */
+const check = validateSpec(bipropJson);
+if (!check.spec) throw new Error(`the example biprop spec is invalid: ${check.errors.join('; ')}`);
+
+/** The biprop engine spec, ready to run. */
+export const BIPROP = new ChannelSet(check.spec);
+
+/** Channel indices of the biprop spec. */
 export const CH = {
   PC: 0,
   PINJ_OX: 1,
@@ -33,101 +45,52 @@ export const CH = {
   CSTAR: 18,
 } as const;
 
-export const NUM_RAW = 16;
-export const NUM_CH = 19;
-
-/** Calibration polynomial: EU = c0 + c1·x + c2·x² + c3·x³, where x = raw ADC counts. */
-export type Calibration = [c0: number, c1: number, c2: number, c3: number];
-
-export type Group = 'pressure' | 'flow' | 'thrust' | 'temperature' | 'vibration' | 'facility' | 'derived';
-
-export interface ChannelDef {
-  tag: string;
-  name: string;
-  unit: string;
-  group: Group;
-  cal: Calibration;
-  /** Redlines. A sample is an exceedance if value < lo or value > hi. ±Infinity = no limit. */
-  limits: { lo: number; hi: number };
-  /** Smallest half-span the chart autoscale will zoom to, so pure noise is not blown up. */
-  minHalfSpan: number;
-  /** Decimals to show in readouts. */
-  decimals: number;
+/** The spec id behind each name in CH. */
+const CH_IDS: Record<keyof typeof CH, string> = {
+  PC: 'PC',
+  PINJ_OX: 'PINJ_OX',
+  PINJ_FU: 'PINJ_FU',
+  PTANK_OX: 'PT_OX',
+  PTANK_FU: 'PT_FU',
+  MDOT_OX: 'FM_OX',
+  MDOT_FU: 'FM_FU',
+  THRUST: 'LC_F',
+  T_WALL: 'TC_WALL',
+  T_THROAT: 'TC_THR',
+  T_OX_FEED: 'TC_OXF',
+  T_FU_FEED: 'TC_FUF',
+  ACC_X: 'ACC_X',
+  ACC_Y: 'ACC_Y',
+  P_CELL: 'P_CELL',
+  VALVE: 'FV_CMD',
+  OF: 'OF',
+  ISP: 'ISP',
+  CSTAR: 'CSTAR',
+};
+for (const [k, ch] of Object.entries(CH)) {
+  const at = BIPROP.index(CH_IDS[k as keyof typeof CH]);
+  if (at !== ch) throw new Error(`biprop spec: CH.${k} is ${ch} but the spec puts ${CH_IDS[k as keyof typeof CH]} at ${at}`);
 }
 
-const NONE = Infinity;
+export const NUM_RAW = BIPROP.numRaw;
+export const NUM_CH = BIPROP.numCh;
 
-/** Linear transducer: 0 counts → lo, 65535 counts → hi. */
-export function linearCal(lo: number, hi: number): Calibration {
-  return [lo, (hi - lo) / ADC_MAX, 0, 0];
-}
+export type ChannelDef = Channel;
+export const CHANNELS: readonly Channel[] = BIPROP.channels;
 
-/**
- * Mildly non-linear sensor (e.g. a thermocouple after cold-junction compensation):
- * with u = x / 65535,  EU = lo + 0.9·(hi−lo)·u + 0.1·(hi−lo)·u²
- */
-export function quadraticCal(lo: number, hi: number): Calibration {
-  const span = hi - lo;
-  return [lo, (0.9 * span) / ADC_MAX, (0.1 * span) / (ADC_MAX * ADC_MAX), 0];
-}
-
-/** Inverse calibration used by the simulator to turn a physical value into ADC counts. */
-export function euToCounts(cal: Calibration, eu: number): number {
-  const [c0, c1, c2] = cal;
-  let x: number;
-  if (c2 === 0) {
-    x = (eu - c0) / c1;
-  } else {
-    // c2·x² + c1·x + (c0 − eu) = 0, positive root
-    const disc = c1 * c1 - 4 * c2 * (c0 - eu);
-    x = (-c1 + Math.sqrt(Math.max(0, disc))) / (2 * c2);
-  }
-  return Math.min(ADC_MAX, Math.max(0, Math.round(x)));
-}
-
-/** Evaluate a calibration polynomial in float64 (CPU reference). */
-export function evalCal(cal: Calibration, x: number): number {
-  const [c0, c1, c2, c3] = cal;
-  return c0 + x * (c1 + x * (c2 + x * c3));
-}
-
-const IDENTITY: Calibration = [0, 1, 0, 0];
-
-export const CHANNELS: ChannelDef[] = [
-  { tag: 'PC', name: 'Chamber pressure', unit: 'psia', group: 'pressure', cal: linearCal(0, 300), limits: { lo: -NONE, hi: 160 }, minHalfSpan: 2, decimals: 1 },
-  { tag: 'PINJ-OX', name: 'Ox injector pressure', unit: 'psia', group: 'pressure', cal: linearCal(0, 500), limits: { lo: -NONE, hi: NONE }, minHalfSpan: 2, decimals: 1 },
-  { tag: 'PINJ-FU', name: 'Fuel injector pressure', unit: 'psia', group: 'pressure', cal: linearCal(0, 500), limits: { lo: -NONE, hi: NONE }, minHalfSpan: 2, decimals: 1 },
-  { tag: 'PT-OX', name: 'Ox run-tank pressure', unit: 'psia', group: 'pressure', cal: linearCal(0, 500), limits: { lo: 200, hi: 300 }, minHalfSpan: 2, decimals: 1 },
-  { tag: 'PT-FU', name: 'Fuel run-tank pressure', unit: 'psia', group: 'pressure', cal: linearCal(0, 500), limits: { lo: 200, hi: 300 }, minHalfSpan: 2, decimals: 1 },
-  { tag: 'FM-OX', name: 'Ox mass flow (MON-3)', unit: 'g/s', group: 'flow', cal: linearCal(-10, 200), limits: { lo: -NONE, hi: NONE }, minHalfSpan: 1, decimals: 1 },
-  { tag: 'FM-FU', name: 'Fuel mass flow (MMH)', unit: 'g/s', group: 'flow', cal: linearCal(-10, 200), limits: { lo: -NONE, hi: NONE }, minHalfSpan: 1, decimals: 1 },
-  { tag: 'LC-F', name: 'Thrust (load cell)', unit: 'N', group: 'thrust', cal: linearCal(-200, 1000), limits: { lo: -NONE, hi: NONE }, minHalfSpan: 5, decimals: 1 },
-  { tag: 'TC-WALL', name: 'Chamber wall temperature', unit: '°C', group: 'temperature', cal: quadraticCal(-50, 1400), limits: { lo: -NONE, hi: 1000 }, minHalfSpan: 2, decimals: 0 },
-  { tag: 'TC-THR', name: 'Throat temperature', unit: '°C', group: 'temperature', cal: quadraticCal(-50, 1400), limits: { lo: -NONE, hi: 1250 }, minHalfSpan: 2, decimals: 0 },
-  { tag: 'TC-OXF', name: 'Ox feed temperature', unit: '°C', group: 'temperature', cal: linearCal(-50, 100), limits: { lo: -NONE, hi: NONE }, minHalfSpan: 0.5, decimals: 2 },
-  { tag: 'TC-FUF', name: 'Fuel feed temperature', unit: '°C', group: 'temperature', cal: linearCal(-50, 100), limits: { lo: -NONE, hi: NONE }, minHalfSpan: 0.5, decimals: 2 },
-  { tag: 'ACC-X', name: 'Injector vibration, X', unit: 'g', group: 'vibration', cal: linearCal(-100, 100), limits: { lo: -25, hi: 25 }, minHalfSpan: 1, decimals: 2 },
-  { tag: 'ACC-Y', name: 'Injector vibration, Y', unit: 'g', group: 'vibration', cal: linearCal(-100, 100), limits: { lo: -25, hi: 25 }, minHalfSpan: 1, decimals: 2 },
-  { tag: 'P-CELL', name: 'Vacuum cell pressure', unit: 'torr', group: 'facility', cal: linearCal(0, 50), limits: { lo: -NONE, hi: 20 }, minHalfSpan: 0.5, decimals: 2 },
-  { tag: 'FV-CMD', name: 'Main valve command', unit: '', group: 'facility', cal: linearCal(0, 1), limits: { lo: -NONE, hi: NONE }, minHalfSpan: 0.5, decimals: 0 },
-  // ── derived on the GPU ─────────────────────────────────────────────────────
-  { tag: 'O/F', name: 'Mixture ratio (ox / fuel)', unit: '', group: 'derived', cal: IDENTITY, limits: { lo: -NONE, hi: 2.1 }, minHalfSpan: 0.05, decimals: 3 },
-  { tag: 'ISP', name: 'Specific impulse', unit: 's', group: 'derived', cal: IDENTITY, limits: { lo: -NONE, hi: NONE }, minHalfSpan: 5, decimals: 1 },
-  { tag: 'C*', name: 'Characteristic velocity', unit: 'm/s', group: 'derived', cal: IDENTITY, limits: { lo: -NONE, hi: NONE }, minHalfSpan: 20, decimals: 0 },
-];
-
-/** Engine / stand constants used by the derived-quantity shader. */
+/** Engine constants of the biprop spec, by their old names. */
+const constant = (id: string) => {
+  const v = BIPROP.constants.get(id);
+  if (v === undefined) throw new Error(`biprop spec: constant ${id} is missing`);
+  return v;
+};
 export const ENGINE = {
   /** Nozzle throat area, m² (Dt ≈ 18.9 mm). */
-  throatArea_m2: 2.8e-4,
-  /**
-   * Below this flow (g/s, per propellant; ~10–18 % of nominal) the engine is considered "off"
-   * and derived values are 0. Near zero flow, O/F and Isp are ratios of noise and would
-   * otherwise spike and trip false redlines during start-up and shutdown transients.
-   */
-  minFlow_gps: 10,
+  throatArea_m2: constant('throatArea'),
+  /** Below this flow (g/s, per propellant) the engine counts as off and O/F, Isp and c* are 0. */
+  minFlow_gps: constant('minFlow'),
   /** Standard gravity, m/s². */
-  g0: 9.80665,
+  g0: constant('g0'),
   /** 1 psi in pascals. */
-  psiToPa: 6894.757293168,
+  psiToPa: constant('psiToPa'),
 };

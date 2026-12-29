@@ -1,0 +1,569 @@
+{
+  "format": "hotfire-engine-spec",
+  "version": 1,
+  "id": "biprop-100lbf",
+  "name": "100 lbf MMH/MON-3 bipropellant thruster",
+  "description": "A ~445 N (100 lbf-class) hypergolic MMH/MON-3 bipropellant thruster on a vacuum test stand: regulated helium pressurisation, ox and fuel run tanks, feed lines with filters and turbine flowmeters, a main propellant valve, and a vacuum cell with its pumps. 16 DAQ channels at 20 kHz; the GPU derives O/F, Isp and c* per sample.",
+  "groups": [
+    {
+      "id": "derived",
+      "name": "Performance (computed per sample on GPU)",
+      "color": "#e24d8b"
+    },
+    {
+      "id": "pressure",
+      "name": "Pressures",
+      "color": "#338ced"
+    },
+    {
+      "id": "thrust",
+      "name": "Thrust",
+      "color": "#e76624"
+    },
+    {
+      "id": "flow",
+      "name": "Propellant flow",
+      "color": "#00a888"
+    },
+    {
+      "id": "temperature",
+      "name": "Temperatures",
+      "color": "#d28e05"
+    },
+    {
+      "id": "vibration",
+      "name": "Vibration",
+      "color": "#9887ef"
+    },
+    {
+      "id": "facility",
+      "name": "Facility",
+      "color": "#9c9c9c"
+    }
+  ],
+  "sensors": [
+    {
+      "id": "PC",
+      "name": "Chamber pressure",
+      "unit": "psia",
+      "group": "pressure",
+      "redline": {
+        "hi": 160
+      },
+      "expected": {
+        "firing": {
+          "value": 125,
+          "tolerance": 6
+        },
+        "off": {
+          "value": 0,
+          "tolerance": 2
+        }
+      },
+      "display": {
+        "decimals": 1,
+        "minHalfSpan": 2
+      },
+      "range": {
+        "lo": 0,
+        "hi": 300
+      }
+    },
+    {
+      "id": "PINJ_OX",
+      "tag": "PINJ-OX",
+      "name": "Ox injector pressure",
+      "unit": "psia",
+      "group": "pressure",
+      "expected": {
+        "firing": {
+          "value": 163,
+          "tolerance": 8
+        },
+        "off": {
+          "value": 0,
+          "tolerance": 5
+        }
+      },
+      "display": {
+        "decimals": 1,
+        "minHalfSpan": 2
+      },
+      "range": {
+        "lo": 0,
+        "hi": 500
+      }
+    },
+    {
+      "id": "PINJ_FU",
+      "tag": "PINJ-FU",
+      "name": "Fuel injector pressure",
+      "unit": "psia",
+      "group": "pressure",
+      "expected": {
+        "firing": {
+          "value": 156,
+          "tolerance": 8
+        },
+        "off": {
+          "value": 0,
+          "tolerance": 5
+        }
+      },
+      "display": {
+        "decimals": 1,
+        "minHalfSpan": 2
+      },
+      "range": {
+        "lo": 0,
+        "hi": 500
+      }
+    },
+    {
+      "id": "PT_OX",
+      "tag": "PT-OX",
+      "aliases": [
+        "PTANK_OX"
+      ],
+      "name": "Ox run-tank pressure",
+      "unit": "psia",
+      "group": "pressure",
+      "redline": {
+        "lo": 200,
+        "hi": 300
+      },
+      "expected": {
+        "firing": {
+          "value": 243,
+          "tolerance": 8
+        },
+        "off": {
+          "value": 250,
+          "tolerance": 8
+        }
+      },
+      "display": {
+        "decimals": 1,
+        "minHalfSpan": 2
+      },
+      "range": {
+        "lo": 0,
+        "hi": 500
+      }
+    },
+    {
+      "id": "PT_FU",
+      "tag": "PT-FU",
+      "aliases": [
+        "PTANK_FU"
+      ],
+      "name": "Fuel run-tank pressure",
+      "unit": "psia",
+      "group": "pressure",
+      "redline": {
+        "lo": 200,
+        "hi": 300
+      },
+      "expected": {
+        "firing": {
+          "value": 243,
+          "tolerance": 8
+        },
+        "off": {
+          "value": 248,
+          "tolerance": 8
+        }
+      },
+      "display": {
+        "decimals": 1,
+        "minHalfSpan": 2
+      },
+      "range": {
+        "lo": 0,
+        "hi": 500
+      }
+    },
+    {
+      "id": "FM_OX",
+      "tag": "FM-OX",
+      "aliases": [
+        "MDOT_OX"
+      ],
+      "name": "Ox mass flow (MON-3)",
+      "unit": "g/s",
+      "group": "flow",
+      "expected": {
+        "firing": {
+          "value": 94,
+          "tolerance": 7.5
+        },
+        "off": {
+          "value": 0,
+          "tolerance": 3
+        }
+      },
+      "display": {
+        "decimals": 1,
+        "minHalfSpan": 1
+      },
+      "range": {
+        "lo": -10,
+        "hi": 200
+      }
+    },
+    {
+      "id": "FM_FU",
+      "tag": "FM-FU",
+      "aliases": [
+        "MDOT_FU"
+      ],
+      "name": "Fuel mass flow (MMH)",
+      "unit": "g/s",
+      "group": "flow",
+      "expected": {
+        "firing": {
+          "value": 57,
+          "tolerance": 4.5
+        },
+        "off": {
+          "value": 0,
+          "tolerance": 3
+        }
+      },
+      "display": {
+        "decimals": 1,
+        "minHalfSpan": 1
+      },
+      "range": {
+        "lo": -10,
+        "hi": 200
+      }
+    },
+    {
+      "id": "LC_F",
+      "tag": "LC-F",
+      "aliases": [
+        "THRUST"
+      ],
+      "name": "Thrust (load cell)",
+      "unit": "N",
+      "group": "thrust",
+      "expected": {
+        "firing": {
+          "value": 444,
+          "tolerance": 35
+        },
+        "off": {
+          "value": 0,
+          "tolerance": 5
+        }
+      },
+      "display": {
+        "decimals": 1,
+        "minHalfSpan": 5
+      },
+      "range": {
+        "lo": -200,
+        "hi": 1000
+      }
+    },
+    {
+      "id": "TC_WALL",
+      "tag": "TC-WALL",
+      "aliases": [
+        "T_WALL"
+      ],
+      "name": "Chamber wall temperature",
+      "unit": "°C",
+      "group": "temperature",
+      "redline": {
+        "hi": 1000
+      },
+      "display": {
+        "decimals": 0,
+        "minHalfSpan": 2
+      },
+      "range": {
+        "lo": -50,
+        "hi": 1400
+      },
+      "calibration": {
+        "type": "quadratic"
+      }
+    },
+    {
+      "id": "TC_THR",
+      "tag": "TC-THR",
+      "aliases": [
+        "T_THROAT"
+      ],
+      "name": "Throat temperature",
+      "unit": "°C",
+      "group": "temperature",
+      "redline": {
+        "hi": 1250
+      },
+      "display": {
+        "decimals": 0,
+        "minHalfSpan": 2
+      },
+      "range": {
+        "lo": -50,
+        "hi": 1400
+      },
+      "calibration": {
+        "type": "quadratic"
+      }
+    },
+    {
+      "id": "TC_OXF",
+      "tag": "TC-OXF",
+      "aliases": [
+        "T_OX_FEED"
+      ],
+      "name": "Ox feed temperature",
+      "unit": "°C",
+      "group": "temperature",
+      "expected": {
+        "firing": {
+          "value": 19.5,
+          "tolerance": 5
+        },
+        "off": {
+          "value": 21,
+          "tolerance": 5
+        }
+      },
+      "display": {
+        "decimals": 2,
+        "minHalfSpan": 0.5
+      },
+      "range": {
+        "lo": -50,
+        "hi": 100
+      }
+    },
+    {
+      "id": "TC_FUF",
+      "tag": "TC-FUF",
+      "aliases": [
+        "T_FU_FEED"
+      ],
+      "name": "Fuel feed temperature",
+      "unit": "°C",
+      "group": "temperature",
+      "expected": {
+        "firing": {
+          "value": 21,
+          "tolerance": 5
+        },
+        "off": {
+          "value": 22,
+          "tolerance": 5
+        }
+      },
+      "display": {
+        "decimals": 2,
+        "minHalfSpan": 0.5
+      },
+      "range": {
+        "lo": -50,
+        "hi": 100
+      }
+    },
+    {
+      "id": "ACC_X",
+      "tag": "ACC-X",
+      "name": "Injector vibration, X",
+      "unit": "g",
+      "group": "vibration",
+      "redline": {
+        "lo": -25,
+        "hi": 25
+      },
+      "expected": {
+        "off": {
+          "value": 0,
+          "tolerance": 0.5
+        }
+      },
+      "display": {
+        "decimals": 2,
+        "minHalfSpan": 1
+      },
+      "range": {
+        "lo": -100,
+        "hi": 100
+      }
+    },
+    {
+      "id": "ACC_Y",
+      "tag": "ACC-Y",
+      "name": "Injector vibration, Y",
+      "unit": "g",
+      "group": "vibration",
+      "redline": {
+        "lo": -25,
+        "hi": 25
+      },
+      "expected": {
+        "off": {
+          "value": 0,
+          "tolerance": 0.5
+        }
+      },
+      "display": {
+        "decimals": 2,
+        "minHalfSpan": 1
+      },
+      "range": {
+        "lo": -100,
+        "hi": 100
+      }
+    },
+    {
+      "id": "P_CELL",
+      "tag": "P-CELL",
+      "name": "Vacuum cell pressure",
+      "unit": "torr",
+      "group": "facility",
+      "redline": {
+        "hi": 20
+      },
+      "expected": {
+        "firing": {
+          "value": 7.3,
+          "tolerance": 2
+        },
+        "off": {
+          "value": 0.3,
+          "tolerance": 1
+        }
+      },
+      "display": {
+        "decimals": 2,
+        "minHalfSpan": 0.5
+      },
+      "range": {
+        "lo": 0,
+        "hi": 50
+      }
+    },
+    {
+      "id": "FV_CMD",
+      "tag": "FV-CMD",
+      "aliases": [
+        "VALVE"
+      ],
+      "name": "Main valve command",
+      "unit": "",
+      "group": "facility",
+      "display": {
+        "decimals": 0,
+        "minHalfSpan": 0.5
+      },
+      "range": {
+        "lo": 0,
+        "hi": 1
+      }
+    }
+  ],
+  "derived": [
+    {
+      "id": "OF",
+      "tag": "O/F",
+      "name": "Mixture ratio (ox / fuel)",
+      "unit": "",
+      "group": "derived",
+      "redline": {
+        "hi": 2.1
+      },
+      "expected": {
+        "firing": {
+          "value": 1.649,
+          "tolerance": 0.1
+        }
+      },
+      "display": {
+        "decimals": 3,
+        "minHalfSpan": 0.05
+      },
+      "expression": "FM_OX / FM_FU",
+      "when": "FM_OX >= minFlow and FM_FU >= minFlow"
+    },
+    {
+      "id": "ISP",
+      "name": "Specific impulse",
+      "unit": "s",
+      "group": "derived",
+      "expected": {
+        "firing": {
+          "value": 300,
+          "tolerance": 15
+        }
+      },
+      "display": {
+        "decimals": 1,
+        "minHalfSpan": 5
+      },
+      "expression": "LC_F / ((FM_OX + FM_FU) * 0.001 * g0)",
+      "when": "FM_OX >= minFlow and FM_FU >= minFlow"
+    },
+    {
+      "id": "CSTAR",
+      "tag": "C*",
+      "name": "Characteristic velocity",
+      "unit": "m/s",
+      "group": "derived",
+      "expected": {
+        "firing": {
+          "value": 1598,
+          "tolerance": 80
+        }
+      },
+      "display": {
+        "decimals": 0,
+        "minHalfSpan": 20
+      },
+      "expression": "PC * psiToPa * throatArea / ((FM_OX + FM_FU) * 0.001)",
+      "when": "FM_OX >= minFlow and FM_FU >= minFlow"
+    }
+  ],
+  "constants": [
+    {
+      "id": "throatArea",
+      "value": 0.00028,
+      "unit": "m²",
+      "description": "Nozzle throat area (Dt ≈ 18.9 mm)"
+    },
+    {
+      "id": "minFlow",
+      "value": 10,
+      "unit": "g/s",
+      "description": "Below this flow per propellant the engine counts as off and O/F, Isp and c* read 0: near zero flow they are ratios of noise"
+    },
+    {
+      "id": "g0",
+      "value": 9.80665,
+      "unit": "m/s²",
+      "description": "Standard gravity"
+    },
+    {
+      "id": "psiToPa",
+      "value": 6894.757293168,
+      "unit": "Pa/psi",
+      "description": "One psi in pascals"
+    }
+  ],
+  "roles": {
+    "firingCommand": "FV_CMD",
+    "spectrum": "ACC_X"
+  },
+  "headline": [
+    "PC",
+    "LC_F",
+    "ISP",
+    "OF",
+    "CSTAR"
+  ]
+}

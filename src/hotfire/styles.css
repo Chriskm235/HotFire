@@ -2,7 +2,7 @@
 
 /* ── KPIs and throughput ─────────────────────────────── */
 main { padding: 16px 20px 40px; }
-.kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+.kpis { display: grid; grid-template-columns: repeat(var(--kpi-cols, 6), minmax(0, 1fr)); gap: 12px; }
 .kpis[hidden] { display: none; }
 .kpi {
   background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px;
@@ -481,3 +481,48 @@ body.reviewing .tl-time { color: var(--warning); }
   .log-view { grid-template-columns: 1fr; }
   .anom-panel { position: static; max-height: none; }
 }
+
+/* ── Engine spec tab ─────────────────────────────────── */
+.spec-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.spec-view[hidden] { display: none; }
+.spec-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+.spec-title h2 { margin: 0; }
+.spec-title .inline-row { width: auto; }
+.spec-head > p { color: var(--text-secondary); font-size: 12px; max-width: 110ch; margin: 6px 0 12px; }
+.spec-problem { color: var(--warning); font-size: 12px; margin: 6px 0; }
+.spec-examples { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; }
+.spec-example { background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; display: grid; gap: 6px; align-content: start; }
+.spec-example.running { border-color: var(--accent); }
+.spec-example h3 { font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.spec-example p { font-size: 12px; color: var(--text-secondary); }
+.spec-example .inline-row { width: auto; margin-top: 2px; }
+.tag-running { font-size: 11px; font-weight: 600; color: var(--accent); border: 1px solid var(--accent); border-radius: 10px; padding: 0 7px; }
+.spec-status { font-size: 12px; border-radius: 6px; padding: 8px 10px; margin: 4px 0 10px; }
+.spec-status.ok { color: var(--good); background: rgba(10, 172, 35, 0.08); border: 1px solid rgba(10, 172, 35, 0.35); }
+.spec-status.bad { color: var(--text-primary); background: rgba(220, 60, 61, 0.08); border: 1px solid rgba(220, 60, 61, 0.45); }
+.spec-status.bad b { color: var(--critical); }
+.spec-status ul { margin: 4px 0 0 18px; color: var(--text-secondary); }
+.spec-edit h3 { font-size: 12px; font-weight: 600; margin: 16px 0 6px; }
+.spec-edit h3 .muted { font-weight: 400; }
+.spec-edit .table-scroll { max-height: none; margin-bottom: 6px; }
+.spec-table { border-collapse: collapse; font-size: 12px; }
+.spec-table th { text-align: left; font-weight: 500; color: var(--text-secondary); padding: 3px 4px; white-space: nowrap; }
+.spec-table td { padding: 2px 4px; vertical-align: top; }
+.spec-table .field, .spec-engine .field { font-size: 12px; padding: 3px 6px; }
+.spec-table select.field { max-width: 10.5em; }
+.spec-table .nowrap { white-space: nowrap; color: var(--text-tertiary); }
+.spec-edit .mono { font-family: var(--mono); }
+.w-id { width: 9.5em; } .w-tag { width: 6.5em; } .w-name { width: 14em; } .w-unit { width: 4.5em; } .w-num { width: 5.2em; }
+.w-dec { width: 3em; } .w-alias { width: 9em; } .w-expr { width: 22em; } .w-coef { width: 14em; margin-top: 3px; } .w-val { width: 8em; }
+.w-desc { width: 16em; } .w-wide { width: 24em; } .w-full { width: 100%; }
+.row-del { padding: 2px 7px; color: var(--text-secondary); }
+.row-del:hover { color: var(--critical); border-color: var(--critical); }
+.spec-engine { border: 0; display: flex; gap: 14px; flex-wrap: wrap; align-items: end; margin: 4px 0 8px; }
+.spec-engine label { display: grid; gap: 3px; font-size: 11px; color: var(--text-secondary); }
+.spec-engine label.grow { flex: 1; min-width: 260px; }
+.spec-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 0 24px; }
+.swatch-lg { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: middle; border: 1px solid var(--border); }
+.schem-unavailable { max-width: 760px; }
+.schem-unavailable p { color: var(--text-secondary); font-size: 13px; margin-top: 8px; }
+body[data-view='spec'] .empty-state, body[data-view='spec'] .throughput { display: none; }
+body[data-view='spec'] #view-spec { margin-top: 14px; }

@@ -3,7 +3,9 @@
  * (see ingest/) and shows it; it never generates data itself. The Game Master
  * (src/gamemaster/) is one such source.
  */
-import { CHANNELS, CH, NUM_CH, NUM_RAW, type Group } from '../shared/channels';
+import { loadActiveSpec } from './active-spec';
+import { BipropView } from './biprop-view';
+import { SpecView } from './spec-view';
 import { GpuContext } from './gpu/context';
 import { TelemetryEngine, type Readout } from './gpu/engine';
 import { ChartRenderer, type ChartSpec } from './gpu/charts';
@@ -28,40 +30,47 @@ const CAPACITY = 1 << 19; // ring: 524,288 samples per channel ≈ 26 s at 20 kH
 const MAX_CHUNK = 1 << 15; // most samples per channel sent to the GPU in one frame (catch-up after a burst)
 const FFT_SIZE = 4096;
 const NOW_SECONDS = 0.05; // "now" readouts = mean of the last 50 ms
-const HISTORY_BLOCKS = 1 << 17; // timeline store: 19 ch × 131,072 blocks × 32 B = 80 MB; 28 min at 20 kHz before blocks first merge
+const MAX_HISTORY_BLOCKS = 1 << 17; // timeline store: 131,072 blocks × 32 B per channel (19 ch: 80 MB); 28 min at 20 kHz before blocks first merge
+const STATS_BYTES = 32;
 
-/** Dark-mode categorical slots, validated as a set (see README). Facility uses neutral grey. */
-const GROUP_COLORS: Record<Group, string> = {
-  pressure: '#338ced',
-  thrust: '#e76624',
-  flow: '#00a888',
-  temperature: '#d28e05',
-  derived: '#e24d8b',
-  vibration: '#9887ef',
-  facility: '#9c9c9c',
-};
-const GROUP_TITLES: Array<[Group, string]> = [
-  ['derived', 'Performance (computed per sample on GPU)'],
-  ['pressure', 'Pressures'],
-  ['thrust', 'Thrust'],
-  ['flow', 'Propellant flow'],
-  ['temperature', 'Temperatures'],
-  ['vibration', 'Vibration'],
-  ['facility', 'Facility'],
-];
+/**
+ * Timeline blocks that fit the GPU: the store is one buffer of blocks × channels × 32 B, so a spec
+ * with many channels keeps fewer blocks (they merge sooner) rather than fail to allocate.
+ */
+function historyBlocks(maxBytes: number, numCh: number): number {
+  let blocks = MAX_HISTORY_BLOCKS;
+  while (blocks > 1024 && blocks * numCh * STATS_BYTES > maxBytes) blocks /= 2;
+  return blocks;
+}
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 async function start() {
   if (!('gpu' in navigator)) return unsupported('navigator.gpu is undefined.');
   const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
   if (!adapter) return unsupported('requestAdapter() returned null.');
-  const device = await adapter.requestDevice();
+  // Ask for the adapter's largest buffers: a spec with many channels needs a larger ring and timeline store.
+  const device = await adapter.requestDevice({
+    requiredLimits: { maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize, maxBufferSize: adapter.limits.maxBufferSize },
+  });
   device.lost.then((info) => console.error('GPU device lost:', info.message));
   device.addEventListener('uncapturederror', (e) => console.error('WebGPU error:', (e as GPUUncapturedErrorEvent).error.message));
 
+  // ── the engine spec: which sensors, derived channels, groups and gauges ───
+  const active = loadActiveSpec();
+  const set = active.set;
+  const { channels: CHANNELS, numCh: NUM_CH, numRaw: NUM_RAW } = set;
+  /** The schematic and failure detector know the example biprop; they run on any spec with its sensors. */
+  const bip = new BipropView(set);
+  $('engine-sub').textContent = `Hot-fire telemetry · ${set.spec.name}`;
+  document.title = `HotFire · ${set.spec.name}`;
+
   const ctx = new GpuContext(device);
-  const engine = new TelemetryEngine(ctx, { sampleRate: DEFAULT_RATE, capacity: CAPACITY, maxChunk: MAX_CHUNK, fftSize: FFT_SIZE, historyBlocks: HISTORY_BLOCKS });
+  const maxBytes = Math.min(device.limits.maxStorageBufferBindingSize, device.limits.maxBufferSize);
+  const engine = new TelemetryEngine(ctx, {
+    sampleRate: DEFAULT_RATE, capacity: CAPACITY, maxChunk: MAX_CHUNK, fftSize: FFT_SIZE, historyBlocks: historyBlocks(maxBytes, NUM_CH), channels: set,
+  });
   const renderer = new ChartRenderer(ctx, navigator.gpu.getPreferredCanvasFormat());
   const staging = new Float32Array(NUM_RAW * MAX_CHUNK);
 
@@ -87,20 +96,21 @@ async function start() {
   }
   const cards: Card[] = [];
   const chartsEl = $('charts');
-  for (const [group, title] of GROUP_TITLES) {
-    const color = GROUP_COLORS[group];
+  for (const group of set.groups) {
+    if (!CHANNELS.some((c) => c.group === group.id)) continue;
+    const color = group.color;
     const h = document.createElement('div');
     h.className = 'group-title';
-    h.innerHTML = `<span class="swatch" style="background:${color}"></span>${title}`;
+    h.innerHTML = `<span class="swatch" style="background:${color}"></span>${esc(group.name)}`;
     chartsEl.append(h);
     CHANNELS.forEach((c, ch) => {
-      if (c.group !== group) return;
+      if (c.group !== group.id) return;
       const root = document.createElement('article');
       root.className = 'chart';
       root.innerHTML = `
-        <div class="chart-head"><span class="chart-tag">${c.tag}</span><span class="chart-name">${c.name}</span><button type="button" class="anom-btn" hidden></button><span class="chart-now">—</span></div>
+        <div class="chart-head"><span class="chart-tag">${esc(c.tag)}</span><span class="chart-name">${esc(c.name)}</span><button type="button" class="anom-btn" hidden></button><span class="chart-now">—</span></div>
         <div class="chart-body">
-          <canvas aria-label="${c.name} strip chart"></canvas>
+          <canvas aria-label="${esc(c.name)} strip chart"></canvas>
           <div class="axis-y"><span>—</span><span>—</span></div>
           <div class="redline-label" hidden></div><div class="redline-label" hidden></div>
           <div class="crosshair" hidden></div>
@@ -130,10 +140,36 @@ async function start() {
     });
   }
   const specCanvas = $<HTMLCanvasElement>('spectrum');
+  const specColor = set.spectrum >= 0 ? hexToRgb(set.groupOf(set.spectrum).color) : ([0, 0, 0] as ReturnType<typeof hexToRgb>);
+  // The vibration spectrum needs an accelerometer with the spectrum role.
+  $('spec-panel').hidden = set.spectrum < 0;
+  if (set.spectrum >= 0) {
+    $('spec-what').textContent = `${CHANNELS[set.spectrum].tag} · Hann · N = 4096`;
+    $('spec-what').title = CHANNELS[set.spectrum].name;
+  }
+
+  // ── headline gauges: the spec's headline channels, then the dominant vibration ──
+  const kpiEls: Array<{ ch: number; value: HTMLElement }> = [];
+  {
+    const tiles = set.headline.map((ch) => {
+      const c = CHANNELS[ch];
+      return `<div class="kpi"><span class="kpi-label">${esc(c.name)}</span><span class="kpi-value" data-kpi="${ch}">—</span><span class="kpi-unit">${esc(c.unit)}</span></div>`;
+    });
+    if (set.spectrum >= 0) tiles.push('<div class="kpi"><span class="kpi-label">Dominant vibration</span><span class="kpi-value" id="kpi-vib">—</span><span class="kpi-unit">Hz</span></div>');
+    const kpis = $('kpis');
+    kpis.innerHTML = tiles.join('');
+    kpis.style.setProperty('--kpi-cols', String(Math.max(1, tiles.length)));
+    kpis.querySelectorAll<HTMLElement>('[data-kpi]').forEach((value) => kpiEls.push({ ch: Number(value.dataset.kpi), value }));
+  }
+  // "How it works": what this spec measures and derives
+  $('hiw-sensors').textContent = `${NUM_RAW} measured channel${NUM_RAW === 1 ? '' : 's'}`;
+  $('hiw-derived').textContent = set.derived.length ? `derive ${set.derived.map((c) => c.tag).join(', ')} per sample,` : 'derive any formula channels the spec defines (this one has none),';
+  $('hiw-fft').hidden = set.spectrum < 0;
 
   // Engine schematic tab: live drawing + inspector with GPU strip charts.
   const schem = new Schematic($('schem-host'), $('schem-legend'), $('inspector'), $('schem-alarms'), {
-    colorOf: (ch) => GROUP_COLORS[CHANNELS[ch].group],
+    colorOf: (ch) => (bip.toActive(ch) >= 0 ? set.groupOf(bip.toActive(ch)).color : '#9c9c9c'),
+    channelOf: (ch) => bip.toActive(ch),
     onLayout: () => {
       renderer.prune(); // free the GPU contexts of the inspector charts it just replaced
       resize();
@@ -192,8 +228,19 @@ async function start() {
   resize();
 
   // ── view tabs ─────────────────────────────────────────────────────────────
-  type View = 'telemetry' | 'schematic' | 'log';
-  const tabs: Record<View, HTMLElement> = { telemetry: $('tab-telemetry'), schematic: $('tab-schematic'), log: $('tab-log') };
+  // A spec without the biprop's sensors has no schematic yet (phase 2 of the engine-spec work draws any engine).
+  if (!bip.usable) {
+    $('schem-panel').hidden = true;
+    $('schem-unavailable').hidden = false;
+    $('schem-na-name').textContent = set.spec.name;
+  }
+  const specView = new SpecView($('view-spec'), active, {
+    recordings: { 'solid-98mm': `${import.meta.env.BASE_URL}examples/solid-98mm.csv` },
+    play: (url) => void loadRecording(hub, url, defaults),
+  });
+
+  type View = 'telemetry' | 'schematic' | 'log' | 'spec';
+  const tabs: Record<View, HTMLElement> = { telemetry: $('tab-telemetry'), schematic: $('tab-schematic'), log: $('tab-log'), spec: $('tab-spec') };
   let view: View = 'telemetry';
   const showView = (v: View, focus = false) => {
     view = v;
@@ -205,15 +252,21 @@ async function start() {
     }
     // the headline gauges belong to the Telemetry tab; the schematic shows each value on its part
     $('kpis').hidden = v !== 'telemetry';
+    document.body.dataset.view = v; // the spec tab is about the engine, not the data: no source banner or throughput
     if (focus) tabs[v].focus();
-    schem.visible = v === 'schematic';
+    schem.visible = v === 'schematic' && bip.usable;
     history.replaceState(null, '', v === 'telemetry' ? location.pathname + location.search : `#${v}`);
     if (v === 'log') logView.render();
+    if (v === 'spec') specView.show();
     resize();
   };
   for (const k of Object.keys(tabs) as View[]) {
     tabs[k].addEventListener('click', () => showView(k));
   }
+  $('schem-na-spec').addEventListener('click', (e) => {
+    e.preventDefault();
+    showView('spec');
+  });
   // The stand's firing-control state, in the top bar on every tab; it opens the DAQ and sequencer on the schematic.
   const standBadge = $('stand-badge');
   standBadge.addEventListener('click', () => {
@@ -227,6 +280,7 @@ async function start() {
     showView('schematic');
     if (part && part in COMPONENT_BY_ID) schem.select(part as ComponentId);
   } else if (location.hash === '#log') showView('log');
+  else if (location.hash === '#spec') showView('spec');
 
   // ── controls ──────────────────────────────────────────────────────────────
   /** The timeframe's length. A preset button sets it; dragging a timeframe handle on the timeline makes it custom. */
@@ -466,7 +520,7 @@ async function start() {
   /** Wall-clock times and sizes of recent ingests, for the measured samples/s readout. */
   const ingestedAt: Array<[number, number]> = [];
   // Everything arrives through the hub; HotFire does not know or care what produced it.
-  const hub = new SourceHub();
+  const hub = new SourceHub(undefined, set);
   /** The stand's discretes (arm state, valves) over the run, by sample, for the schematic and its timeline. */
   const standLog = new StandLog();
   const viewerId = Math.random().toString(36).slice(2);
@@ -559,7 +613,6 @@ async function start() {
     if (f) void loadRecording(hub, f, defaults);
   });
 
-  const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
   function renderSourcePanel() {
     const s = hub.active;
     wsBtn.textContent = socket ? 'Disconnect' : 'Connect';
@@ -689,16 +742,17 @@ async function start() {
     for (const s of strips) renderer.drawStrip(enc, s, engine.envelope, engine.windowFinal, engine.buckets);
     // An old window has no full-rate samples left to transform: draw no bins (an empty chart), not a stale spectrum.
     const bins = engine.currentView.spectrum ? FFT_SIZE / 2 + 1 : 0;
-    if (view === 'telemetry') renderer.drawSpectrum(enc, specCanvas, engine.fft.amp, bins, [-80, 20], hexToRgb(GROUP_COLORS.vibration));
-    if (hub.active) schem.tick(dt);
+    if (view === 'telemetry' && set.spectrum >= 0) renderer.drawSpectrum(enc, specCanvas, engine.fft.amp, bins, [-80, 20], specColor);
+    if (hub.active && bip.usable) schem.tick(dt);
     ctx.submit(enc);
     engine.afterSubmit().catch((e) => console.error(e));
 
     // The failure detector reads the GPU's newest 100 ms at the live end, once per new window, on every tab.
     const mon = engine.latest?.monitor;
-    if (hub.active && mon && mon.end > lastMonitorEnd) {
+    if (hub.active && mon && mon.end > lastMonitorEnd && bip.usable) {
       lastMonitorEnd = mon.end;
-      for (const ev of detector.update({ end: mon.end, sampleRate: engine.sampleRate, stats: mon.stats, peak: mon.peak, absent })) {
+      // the detector reads the biprop's channels by their fixed places; the view re-indexes this spec's into them
+      for (const ev of detector.update({ end: mon.end, sampleRate: engine.sampleRate, stats: bip.stats(mon.stats), peak: mon.peak, absent: bip.absent(absent) })) {
         const d = detectorEntry(ev);
         runLog.add(ev.at, d.kind, d.text, d.detail, d.anomaly);
       }
@@ -718,21 +772,16 @@ async function start() {
 
   // ── DOM readouts (≈10 Hz) ─────────────────────────────────────────────────
   const tbody = $('stats-table').querySelector('tbody')!;
-  tbody.innerHTML = CHANNELS.map((c) => `<tr><td>${c.tag}</td><td></td><td></td><td></td><td></td><td></td></tr>`).join('');
+  tbody.innerHTML = CHANNELS.map((c) => `<tr><td>${esc(c.tag)}</td><td></td><td></td><td></td><td></td><td></td></tr>`).join('');
   const rows = Array.from(tbody.querySelectorAll('tr'));
 
-  /** Derived channels need these measurements; without any of them the GPU's value means nothing. */
-  const DERIVED_INPUTS: Record<number, number[]> = {
-    [CH.OF]: [CH.MDOT_OX, CH.MDOT_FU],
-    [CH.ISP]: [CH.THRUST, CH.MDOT_OX, CH.MDOT_FU],
-    [CH.CSTAR]: [CH.PC, CH.MDOT_OX, CH.MDOT_FU],
-  };
   /** Channels the current source does not send (raw), or cannot be computed without (derived). */
   function absentChannels(s: StreamState | null): Set<number> {
     const out = new Set<number>();
     if (!s) return out;
     for (let ch = 0; ch < NUM_RAW; ch++) if (s.plan.columnOf[ch] < 0) out.add(ch);
-    for (const [d, inputs] of Object.entries(DERIVED_INPUTS)) if (inputs.some((ch) => out.has(ch))) out.add(Number(d));
+    // a derived channel needs every sensor its formula reads; without any of them the GPU's value means nothing
+    for (const d of set.derived) if (d.inputs.some((ch) => out.has(ch))) out.add(d.index);
     return out;
   }
 
@@ -786,27 +835,27 @@ async function start() {
 
   let absent = new Set<number>();
   function updateDom(r: Readout) {
-    const windowS = r.window[CH.PC].windowSeconds;
-    const windowN = r.window[CH.PC].n;
+    const windowS = r.window[0].windowSeconds;
+    const windowN = r.window[0].n;
     const v = r.view;
     const endT = v.end / engine.sampleRate;
     // Time labels: "−10.0 s … now" when following, the run time T+ when reviewing.
     const t0 = v.live ? `−${windowS.toFixed(1)} s` : `T+ ${clock(Math.max(0, endT - windowS))}`;
     const t1 = v.live ? 'now' : `T+ ${clock(endT)}`;
-    $('phase').classList.toggle('firing', v.live && !absent.has(CH.VALVE) && r.now[CH.VALVE].mean > 0.5);
+    const fc = set.firingCommand;
+    const firing = fc >= 0 && !absent.has(fc) && r.now[fc].mean > 0.5;
+    $('phase').classList.toggle('firing', v.live && firing);
 
-    const kpi = (id: string, ch: number, d: number) => ($(id).textContent = absent.has(ch) ? '—' : nf(r.now[ch].mean, d));
-    kpi('kpi-pc', CH.PC, 1);
-    kpi('kpi-thrust', CH.THRUST, 1);
-    kpi('kpi-isp', CH.ISP, 1);
-    kpi('kpi-of', CH.OF, 3);
-    kpi('kpi-cstar', CH.CSTAR, 0);
-    $('kpi-vib').textContent = v.spectrum && !absent.has(CH.ACC_X) && (r.now[CH.VALVE].mean > 0.5 || r.peak.amplitude > 0.05) ? nf(r.peak.hz, 0) : '—';
+    for (const k of kpiEls) k.value.textContent = absent.has(k.ch) ? '—' : nf(r.now[k.ch].mean, CHANNELS[k.ch].decimals);
+    const sp = set.spectrum;
+    if (sp >= 0) $('kpi-vib').textContent = v.spectrum && !absent.has(sp) && (firing || r.peak.amplitude > 0.05) ? nf(r.peak.hz, 0) : '—';
     $('tp-reduced').textContent = `${NUM_CH} ch × ${windowN.toLocaleString('en-US')}`;
     specCanvas.parentElement!.classList.toggle('na', !v.spectrum);
     $('schem-when').textContent = `· ${v.live ? 'live' : `at T+ ${clock(endT)} on the timeline`} · select any part or sensor to inspect it`;
-    $('spec-peak').textContent = absent.has(CH.ACC_X)
-      ? 'ACC-X: no data'
+    $('spec-peak').textContent = sp < 0
+      ? ''
+      : absent.has(sp)
+      ? `${CHANNELS[sp].tag}: no data`
       : !v.spectrum
         ? `no spectrum here: it needs full-rate samples, held for the last ${clock(engine.opts.capacity / engine.sampleRate)}`
         : `peak ${nf(r.peak.hz, 0)} Hz · ${nf(r.peak.amplitude, 2)} g`;
@@ -856,7 +905,7 @@ async function start() {
     const since = standLog.standSince(at);
     const stand = { reported: standLog.reported, state: standLog.stateAt(at), forSeconds: since === null ? null : (r.view.end - since) / engine.sampleRate };
     renderStandBadge(standBadge, stand, v.live);
-    schem.update(r, stand);
+    if (bip.usable) schem.update(bip.readout(r), stand);
     showAnomalies(detector.activeAt(at), v.live, endT);
   }
 
@@ -864,9 +913,10 @@ async function start() {
   let detKey: string | null = null;
   let listKey: string | null = null;
   function showAnomalies(active: Anomaly[], live: boolean, endT: number) {
-    schem.setAnomalies(active);
+    if (bip.usable) schem.setAnomalies(active);
     for (const card of cards) {
-      const mine = active.filter((a) => a.channels.includes(card.spec.channel));
+      // anomalies name the biprop's channels; a card shows those on its channel of this spec
+      const mine = active.filter((a) => a.channels.some((b) => bip.toActive(b) === card.spec.channel));
       const key = mine.map((a) => `${a.id}:${shownSeverity(a)}`).join(',');
       if (key === card.anomKey) continue;
       card.anomKey = key;
@@ -885,7 +935,12 @@ async function start() {
     const row = (a: Anomaly) =>
       `<li><button type="button" class="anom-row" data-anoms="${a.id}">${sevIcon(shownSeverity(a))}<span><b>${a.title}</b><span class="muted">${causeSummary(a)}</span></span><span class="go">Inspect →</span></button></li>`;
     const dk = `${live}|${detector.anomalies.length}|` + active.map((a) => `${a.id}:${shownSeverity(a)}:${causeSummary(a)}`).join('|');
-    if (dk !== detKey) {
+    if (!bip.usable) {
+      if (detKey !== 'n/a') {
+        detKey = 'n/a';
+        $('det-list').innerHTML = `<li class="ok"><span class="icon" aria-hidden="true">ℹ</span>The failure detector knows the example biprop thruster's failures; ${esc(set.spec.name)} does not have its sensors. Redlines are still checked.</li>`;
+      }
+    } else if (dk !== detKey) {
       detKey = dk;
       $('det-list').innerHTML = active.length
         ? active.map(row).join('')
@@ -922,7 +977,7 @@ async function start() {
   function clearReadouts() {
     if (cleared) return;
     cleared = true;
-    for (const id of ['kpi-pc', 'kpi-thrust', 'kpi-isp', 'kpi-of', 'kpi-cstar', 'kpi-vib']) $(id).textContent = '—';
+    for (const el of $('kpis').querySelectorAll('.kpi-value')) el.textContent = '—';
     for (const card of cards) {
       card.now.textContent = '—';
       card.foot.textContent = '';

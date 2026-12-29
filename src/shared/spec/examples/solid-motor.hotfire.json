@@ -1,0 +1,149 @@
+{
+  "format": "hotfire-engine-spec",
+  "version": 1,
+  "id": "solid-98mm",
+  "name": "98 mm solid rocket motor (static fire)",
+  "description": "A 98 mm ammonium-perchlorate composite motor fired horizontally on a thrust stand at sea level: one chamber pressure transducer at the forward closure, a load cell, thermocouples on the case and the nozzle housing, two accelerometers on the forward closure, and the igniter command. No propellant flow to meter, so the GPU derives the thrust coefficient instead of Isp.",
+  "groups": [
+    { "id": "performance", "name": "Performance (computed per sample on GPU)", "color": "#e24d8b" },
+    { "id": "pressure", "name": "Pressures", "color": "#338ced" },
+    { "id": "thrust", "name": "Thrust", "color": "#e76624" },
+    { "id": "temperature", "name": "Temperatures", "color": "#d28e05" },
+    { "id": "vibration", "name": "Vibration", "color": "#9887ef" },
+    { "id": "facility", "name": "Facility", "color": "#9c9c9c" }
+  ],
+  "sensors": [
+    {
+      "id": "PC",
+      "name": "Chamber pressure (forward closure)",
+      "unit": "psia",
+      "group": "pressure",
+      "range": { "lo": 0, "hi": 2000 },
+      "redline": { "hi": 1150 },
+      "expected": { "firing": { "value": 780, "tolerance": 120 }, "off": { "value": 14.7, "tolerance": 3 } },
+      "display": { "decimals": 0, "minHalfSpan": 10 }
+    },
+    {
+      "id": "LC_F",
+      "tag": "LC-F",
+      "aliases": ["THRUST"],
+      "name": "Thrust (load cell)",
+      "unit": "N",
+      "group": "thrust",
+      "range": { "lo": -500, "hi": 6000 },
+      "expected": { "firing": { "value": 2600, "tolerance": 450 }, "off": { "value": 0, "tolerance": 20 } },
+      "display": { "decimals": 0, "minHalfSpan": 20 }
+    },
+    {
+      "id": "TC_FWD",
+      "tag": "TC-FWD",
+      "name": "Case temperature, forward",
+      "unit": "°C",
+      "group": "temperature",
+      "range": { "lo": -50, "hi": 600 },
+      "calibration": { "type": "quadratic" },
+      "redline": { "hi": 200 },
+      "expected": { "off": { "value": 22, "tolerance": 10 } },
+      "display": { "decimals": 1, "minHalfSpan": 2 }
+    },
+    {
+      "id": "TC_AFT",
+      "tag": "TC-AFT",
+      "name": "Case temperature, aft",
+      "unit": "°C",
+      "group": "temperature",
+      "range": { "lo": -50, "hi": 600 },
+      "calibration": { "type": "quadratic" },
+      "redline": { "hi": 250 },
+      "expected": { "off": { "value": 22, "tolerance": 10 } },
+      "display": { "decimals": 1, "minHalfSpan": 2 }
+    },
+    {
+      "id": "TC_NOZ",
+      "tag": "TC-NOZ",
+      "name": "Nozzle housing temperature",
+      "unit": "°C",
+      "group": "temperature",
+      "range": { "lo": -50, "hi": 1400 },
+      "calibration": { "type": "quadratic" },
+      "redline": { "hi": 900 },
+      "expected": { "off": { "value": 22, "tolerance": 10 } },
+      "display": { "decimals": 0, "minHalfSpan": 2 }
+    },
+    {
+      "id": "ACC_AX",
+      "tag": "ACC-AX",
+      "name": "Forward closure vibration, axial",
+      "unit": "g",
+      "group": "vibration",
+      "range": { "lo": -200, "hi": 200 },
+      "redline": { "lo": -80, "hi": 80 },
+      "expected": { "off": { "value": 0, "tolerance": 0.5 } },
+      "display": { "decimals": 2, "minHalfSpan": 1 }
+    },
+    {
+      "id": "ACC_RAD",
+      "tag": "ACC-RAD",
+      "name": "Forward closure vibration, radial",
+      "unit": "g",
+      "group": "vibration",
+      "range": { "lo": -200, "hi": 200 },
+      "redline": { "lo": -80, "hi": 80 },
+      "expected": { "off": { "value": 0, "tolerance": 0.5 } },
+      "display": { "decimals": 2, "minHalfSpan": 1 }
+    },
+    {
+      "id": "P_AMB",
+      "tag": "P-AMB",
+      "name": "Ambient pressure",
+      "unit": "kPa",
+      "group": "facility",
+      "range": { "lo": 80, "hi": 110 },
+      "expected": { "off": { "value": 101.3, "tolerance": 3 }, "firing": { "value": 101.3, "tolerance": 3 } },
+      "display": { "decimals": 2, "minHalfSpan": 0.2 }
+    },
+    {
+      "id": "IGN_CMD",
+      "tag": "IGN-CMD",
+      "aliases": ["IGNITER"],
+      "name": "Igniter command",
+      "unit": "",
+      "group": "facility",
+      "range": { "lo": 0, "hi": 1 },
+      "display": { "decimals": 0, "minHalfSpan": 0.5 }
+    }
+  ],
+  "derived": [
+    {
+      "id": "CF",
+      "tag": "Cf",
+      "name": "Thrust coefficient",
+      "unit": "",
+      "group": "performance",
+      "expression": "LC_F / ((PC - P_AMB * kPaToPsi) * psiToPa * throatArea)",
+      "when": "PC >= minPc",
+      "redline": { "hi": 2.0 },
+      "expected": { "firing": { "value": 1.45, "tolerance": 0.12 } },
+      "display": { "decimals": 3, "minHalfSpan": 0.02 },
+      "description": "Cf = F / (Pc,gauge · At). A falling Cf with steady Pc points at the nozzle (erosion, a cracked insert); a jump points at the load cell."
+    },
+    {
+      "id": "F_LBF",
+      "tag": "F (lbf)",
+      "name": "Thrust in pounds-force",
+      "unit": "lbf",
+      "group": "performance",
+      "expression": "LC_F * lbfPerN",
+      "display": { "decimals": 0, "minHalfSpan": 5 }
+    }
+  ],
+  "constants": [
+    { "id": "throatArea", "value": 0.00034, "unit": "m²", "description": "Nozzle throat area (Dt ≈ 20.8 mm)" },
+    { "id": "minPc", "value": 50, "unit": "psia", "description": "Below this chamber pressure the motor counts as not burning and Cf reads 0" },
+    { "id": "psiToPa", "value": 6894.757293168, "unit": "Pa/psi", "description": "One psi in pascals" },
+    { "id": "kPaToPsi", "value": 0.1450377377, "unit": "psi/kPa", "description": "One kilopascal in psi" },
+    { "id": "lbfPerN", "value": 0.2248089431, "unit": "lbf/N", "description": "One newton in pounds-force" }
+  ],
+  "roles": { "firingCommand": "IGN_CMD", "spectrum": "ACC_RAD" },
+  "headline": ["PC", "LC_F", "F_LBF", "CF", "TC_NOZ"]
+}

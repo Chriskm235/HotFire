@@ -1,12 +1,12 @@
 /**
  * TelemetryEngine: owns the GPU ring buffer and runs the compute kernels each frame.
  *
- *   raw values ────calibrate──▶ ring (EU) ──derived──▶ ring (O/F, Isp, c*)
+ *   raw values ────calibrate──▶ ring (EU) ──derived──▶ ring (the spec's formulas, e.g. O/F, Isp, c*)
  *                                   │
  *                                   ├──stats──▶ finalize ──▶ window results (all channels)
  *                                   ├──stats──▶ finalize ──▶ "now" results  (last 50 ms)
  *                                   ├──decimate─▶ min/max envelope ──▶ finalize:probe (hover)
- *                                   ├──fft──────▶ vibration spectrum + peak (Hz)
+ *                                   ├──fft──────▶ vibration spectrum + peak (Hz), if the spec names a spectrum channel
  *                                   └──history──▶ block summaries of the whole run (timeline)
  *
  * analyze() can look at any point of the run (the timeline's playhead). While the window is
@@ -14,10 +14,12 @@
  * block summaries, which give the same statistics at block resolution. The spectrum
  * needs full-rate samples, so it is only available while they are in the ring.
  *
- * About 2.4 KB of finished, display-ready numbers comes back to the CPU per frame.
+ * Every buffer is laid out in the engine spec's channel order (see ChannelSet). For the example
+ * biprop, about 3.6 KB of finished, display-ready numbers comes back to the CPU per frame.
  * The CPU only formats them as text. Charts draw straight from GPU buffers.
  */
-import { CHANNELS, CH, NUM_CH, NUM_RAW, ENGINE } from '../../shared/channels';
+import { BIPROP } from '../../shared/channels';
+import type { ChannelSet } from '../../shared/spec/channel-set';
 import type { Units } from '../../shared/ingest-protocol';
 import { createRing, GpuContext, type RingBuffer } from './context';
 import { CalibrateKernel } from './kernels/calibrate';
@@ -40,6 +42,8 @@ export interface EngineOptions {
   historyBlocks?: number;
   /** Blocks merged per compaction dispatch (tests only). */
   historyChunk?: number;
+  /** The engine spec's channels (default: the example biprop). */
+  channels?: ChannelSet;
 }
 
 /** What a readout shows: where in the run, and from which data. Bookkeeping, not data. */
@@ -80,17 +84,20 @@ export interface Readout {
   view: ReadoutView;
 }
 
-/** Readback layout, bytes. */
-const RB = {
+/** Readback layout for `n` channels, bytes. */
+const readbackLayout = (n: number) => ({
   window: 0,
-  now: NUM_CH * FINAL_BYTES,
-  peak: 2 * NUM_CH * FINAL_BYTES,
-  probe: 2 * NUM_CH * FINAL_BYTES + 16,
-  monitor: 2 * NUM_CH * FINAL_BYTES + 16 + PROBE_BYTES,
-  end: 3 * NUM_CH * FINAL_BYTES + 16 + PROBE_BYTES,
-};
+  now: n * FINAL_BYTES,
+  peak: 2 * n * FINAL_BYTES,
+  probe: 2 * n * FINAL_BYTES + 16,
+  monitor: 2 * n * FINAL_BYTES + 16 + PROBE_BYTES,
+  end: 3 * n * FINAL_BYTES + 16 + PROBE_BYTES,
+});
 
 export class TelemetryEngine {
+  /** The engine spec's channels: every buffer follows their order. */
+  readonly set: ChannelSet;
+  private readonly rb: ReturnType<typeof readbackLayout>;
   readonly ring: RingBuffer;
   readonly limits: GPUBuffer;
   readonly minHalfSpan: GPUBuffer;
@@ -139,6 +146,11 @@ export class TelemetryEngine {
   private viewSent: ReadoutView = this.view;
 
   constructor(readonly ctx: GpuContext, readonly opts: EngineOptions) {
+    const set = (this.set = opts.channels ?? BIPROP);
+    const NUM_CH = set.numCh;
+    const NUM_RAW = set.numRaw;
+    const CHANNELS = set.channels;
+    this.rb = readbackLayout(NUM_CH);
     this.ring = createRing(ctx, NUM_CH, opts.capacity);
     this.sampleRate = opts.sampleRate;
     this.coeffs = {
@@ -161,7 +173,7 @@ export class TelemetryEngine {
     this.envelope = ctx.storage('envelope', NUM_CH * MAX_BUCKETS * 8);
 
     this.calibrate = new CalibrateKernel(ctx);
-    this.derived = new DerivedKernel(ctx, ENGINE);
+    this.derived = new DerivedKernel(ctx, set);
     this.stats = new StatsKernel(ctx);
     this.stats.reserve(NUM_CH, opts.capacity);
     this.decimate = new DecimateKernel(ctx);
@@ -172,7 +184,7 @@ export class TelemetryEngine {
 
     this.readback = ctx.device.createBuffer({
       label: 'readback',
-      size: RB.end,
+      size: this.rb.end,
       usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
     });
   }
@@ -183,6 +195,7 @@ export class TelemetryEngine {
    */
   ingest(enc: GPUCommandEncoder, values: Float32Array, count: number, units: Units = 'counts'): void {
     if (count === 0) return;
+    const NUM_RAW = this.set.numRaw;
     if (values.length < NUM_RAW * count) throw new Error(`chunk holds ${values.length} values, needs ${NUM_RAW} × ${count}`);
     if (this.rawSubmit !== this.ctx.submits) {
       this.rawSubmit = this.ctx.submits;
@@ -245,7 +258,7 @@ export class TelemetryEngine {
    */
   private reduceAt(enc: GPUCommandEncoder, end: number, count: number, out: GPUBuffer): boolean {
     if (end - count >= this.oldestInRing) {
-      this.stats.encode(enc, { ring: this.ring, limits: this.limits, start: this.slotOf(end - count), count, channels: NUM_CH, out });
+      this.stats.encode(enc, { ring: this.ring, limits: this.limits, start: this.slotOf(end - count), count, channels: this.set.numCh, out });
       return true;
     }
     const { first, n } = this.blocksFor(end, count);
@@ -272,6 +285,8 @@ export class TelemetryEngine {
     this.windowCount = count;
     this.buckets = Math.max(1, Math.min(MAX_BUCKETS, Math.round(buckets)));
     const fs = this.sampleRate;
+    const NUM_CH = this.set.numCh;
+    const RB = this.rb;
 
     const fullRate = this.reduceAt(enc, end, count, this.windowStats);
     this.reduceAt(enc, end, nowCount, this.nowStats);
@@ -284,9 +299,9 @@ export class TelemetryEngine {
       this.history.envelope(enc, first, n, this.buckets, this.envelope);
     }
     const fftStart = end - this.opts.fftSize;
-    const spectrum = fftStart >= this.oldestInRing && fftStart >= 0;
-    if (spectrum || end === this.totalSamples) {
-      this.fft.encode(enc, { ring: this.ring, channel: CH.ACC_X, start: this.slotOf(fftStart), window: 'hann' });
+    const spectrum = this.set.spectrum >= 0 && fftStart >= this.oldestInRing && fftStart >= 0;
+    if (this.set.spectrum >= 0 && (spectrum || end === this.totalSamples)) {
+      this.fft.encode(enc, { ring: this.ring, channel: this.set.spectrum, start: this.slotOf(fftStart), window: 'hann' });
     }
     this.view = { end, live: end === this.totalSamples, fullRate, spectrum, blockSize: this.history.blockSize };
     // the failure detector watches the live end, whatever the timeline shows
@@ -322,6 +337,8 @@ export class TelemetryEngine {
       await this.readback.mapAsync(GPUMapMode.READ);
       const data = this.readback.getMappedRange().slice(0);
       this.readback.unmap();
+      const NUM_CH = this.set.numCh;
+      const RB = this.rb;
       const peak = new DataView(data, RB.peak, 16);
       this.latest = {
         window: decodeFinal(data, NUM_CH, RB.window),

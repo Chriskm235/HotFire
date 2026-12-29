@@ -5,7 +5,7 @@ const g0 = ENGINE.g0; // 9.80665 m/s²
 const At = ENGINE.throatArea_m2; // 2.8e-4 m²
 const PSI = ENGINE.psiToPa; // 6894.757 Pa
 
-export const derivedSuite = suite('2 · Derived engine performance (per sample)', 'src/hotfire/gpu/shaders/derived.wgsl', [
+export const derivedSuite = suite('2 · Derived engine performance (per sample)', 'src/hotfire/gpu/kernels/derived.ts (shader generated from the biprop spec)', [
   test(
     'Specific impulse: Isp = F / (ṁ·g0). 444.82 N at 94 + 57 = 151 g/s gives 300.4 s',
     'Isp is the headline efficiency number of a hot-fire test.',

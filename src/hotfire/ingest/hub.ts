@@ -10,7 +10,8 @@
  * HotFire knows nothing about where data comes from beyond this interface, so a
  * simulator, a DAQ gateway and a recorded file all look the same to the viewer.
  */
-import { NUM_RAW } from '../../shared/channels';
+import { BIPROP } from '../../shared/channels';
+import type { ChannelSet } from '../../shared/spec/channel-set';
 import {
   DTYPES,
   SOURCE_TIMEOUT_MS,
@@ -23,7 +24,7 @@ import {
   type Units,
 } from '../../shared/ingest-protocol';
 import { STAND_STATE_NAMES, STAND_VALVE_BY_TAG, sameSnapshot, type StandSnapshot } from '../../shared/stand';
-import { DEFAULT_COLUMNS, planColumns, type ColumnPlan } from './channel-map';
+import { defaultColumns, planColumns, type ColumnPlan } from './channel-map';
 import { binaryTable, columnsTable, DecodeError, rateFromTime, recordsTable, rowsTable, type Table } from './decoders';
 import { SampleQueue } from './sample-queue';
 
@@ -68,7 +69,7 @@ export type HubEvent =
 export class SourceHub {
   readonly streams = new Map<string, StreamState>();
   active: StreamState | null = null;
-  queue = new SampleQueue(LIVE_QUEUE_LIMIT);
+  queue: SampleQueue;
   /** Samples received for streams that are not being shown. */
   ignored = 0;
   lastError: { message: string; transport: string; at: number } | null = null;
@@ -76,7 +77,13 @@ export class SourceHub {
   private listeners: Array<(e: HubEvent) => void> = [];
   private plans = new Map<string, ColumnPlan>();
 
-  constructor(private readonly now: () => number = () => performance.now()) {}
+  /** `set`: the engine spec's channels, which incoming columns are matched to (default: the example biprop). */
+  constructor(
+    private readonly now: () => number = () => performance.now(),
+    readonly set: ChannelSet = BIPROP,
+  ) {
+    this.queue = new SampleQueue(LIVE_QUEUE_LIMIT, set.numRaw);
+  }
 
   on(fn: (e: HubEvent) => void): () => void {
     this.listeners.push(fn);
@@ -133,7 +140,7 @@ export class SourceHub {
       known.transport = transport;
       return; // re-announcement
     }
-    const meta = resolveStream(msg);
+    const meta = resolveStream(msg, this.set);
     const state: StreamState = {
       meta,
       transport,
@@ -145,7 +152,7 @@ export class SourceHub {
       status: null,
       stand: null,
       ended: null,
-      last: new Float64Array(NUM_RAW),
+      last: new Float64Array(this.set.numRaw),
     };
     this.streams.set(meta.id, state);
     // forget streams that ended long ago, so a long session does not grow without bound
@@ -156,7 +163,7 @@ export class SourceHub {
   /** Show `state` (or nothing). Clears the queue; the viewer resets its GPU ring when it sees the event. */
   activate(state: StreamState | null): void {
     this.active = state;
-    this.queue = new SampleQueue(state?.meta.pacing === 'replay' ? Infinity : LIVE_QUEUE_LIMIT);
+    this.queue = new SampleQueue(state?.meta.pacing === 'replay' ? Infinity : LIVE_QUEUE_LIMIT, this.set.numRaw);
     this.carry = 0;
     // the stream's discretes as they are now hold from its first sample shown
     if (state?.stand) this.queue.mark(state.stand);
@@ -188,7 +195,7 @@ export class SourceHub {
     const key = names.join('\u0000');
     let p = this.plans.get(key);
     if (!p) {
-      p = planColumns(names);
+      p = planColumns(names, this.set);
       if (this.plans.size > 64) this.plans.clear();
       this.plans.set(key, p);
     }
@@ -222,6 +229,7 @@ export class SourceHub {
       return;
     }
     const n = table.count;
+    const NUM_RAW = this.set.numRaw;
     const data = new Float32Array(NUM_RAW * n);
     for (let ch = 0; ch < NUM_RAW; ch++) {
       const col = plan.columnOf[ch];
@@ -270,7 +278,7 @@ export class SourceHub {
 }
 
 /** Fill in a stream message's defaults and check every field. */
-export function resolveStream(m: StreamMessage): ResolvedStream {
+export function resolveStream(m: StreamMessage, set: ChannelSet = BIPROP): ResolvedStream {
   const rate = Number(m.sampleRate);
   if (!Number.isFinite(rate) || rate < MIN_RATE || rate > MAX_RATE) {
     throw new DecodeError(`sampleRate must be between ${MIN_RATE} and ${MAX_RATE.toLocaleString('en-US')} Hz, got ${m.sampleRate}`);
@@ -283,13 +291,13 @@ export function resolveStream(m: StreamMessage): ResolvedStream {
   if (layout !== 'interleaved' && layout !== 'planar') throw new DecodeError(`layout must be "interleaved" or "planar", got "${layout}"`);
   const pacing = m.pacing ?? 'live';
   if (pacing !== 'live' && pacing !== 'replay') throw new DecodeError(`pacing must be "live" or "replay", got "${pacing}"`);
-  const channels = m.channels?.length ? m.channels.map(String) : DEFAULT_COLUMNS;
+  const channels = m.channels?.length ? m.channels.map(String) : defaultColumns(set);
   if (typeof m.id !== 'string' || m.id === '') throw new DecodeError('a stream needs a non-empty string id');
   return { id: m.id, source: String(m.source || 'Unnamed source'), sampleRate: rate, units, channels, dtype, layout, pacing };
 }
 
 /** Sample rate for loose data (CSV, records) that did not declare one: from a time column, if there is one. */
-export function inferRate(table: Table): number | null {
+export function inferRate(table: Table, set: ChannelSet = BIPROP): number | null {
   if (!table.names) return null;
-  return rateFromTime(table, planColumns(table.names).timeColumn);
+  return rateFromTime(table, planColumns(table.names, set).timeColumn);
 }
