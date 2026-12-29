@@ -12,7 +12,7 @@ import { LINE_STYLES, SYMBOLS, type EngineSpec, type LineDef, type MediumDef, ty
 import { STAND_TAGS } from '../../shared/spec/schematic';
 import { boundsOf, schematicSvg, SENSOR_R } from './draw';
 import { exportDrawio, importDrawio } from './drawio';
-import { help } from '../help';
+import { help } from '../../shared/help';
 
 export interface EditorHost {
   /** The draft spec the editor works on (it may be replaced between mounts). */

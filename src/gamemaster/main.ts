@@ -18,6 +18,7 @@ import { INGEST_CHANNEL } from '../shared/ingest-protocol';
 import { RECORDING_FORMATS, type RecordingFormat, type RecordingUnits } from './recording';
 import { STATE_MS, type PageToWorker, type ParamValue, type SimState, type WorkerToPage } from './worker-link';
 import { initConsole } from './console-ui';
+import { help, installHelp } from '../shared/help';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -129,11 +130,12 @@ addEventListener('pagehide', () => {
 // a spec chosen by ?engine= is passed on, so the viewer runs the same engine
 const viewerUrl = activeSpec.origin === 'url' ? `./index.html?engine=${encodeURIComponent(spec.id)}` : './index.html';
 const openViewer = () => window.open(viewerUrl, 'hotfire-viewer', 'popup,width=1440,height=900');
-document.querySelector('.brand .sub')!.textContent = `Simulating ${spec.name} from its engine spec · failure injection${hasConsole ? ' · operator console' : ''}`;
+installHelp();
+$('gm-sub').textContent = `Simulating ${spec.name}`;
 if (spec !== activeSpec.set.spec) {
   const note = $('gm-spec-note');
   note.hidden = false;
-  note.textContent = `HotFire's engine spec, ${activeSpec.set.spec.name}, has no simulation section, so the Game Master is simulating the example biprop thruster instead.`;
+  note.textContent = `${activeSpec.set.spec.name} has no simulation: simulating the example biprop instead.`;
 }
 // the spec's one-click presets, beside the test mode
 const presetBar = document.querySelector<HTMLElement>('.seg[aria-label="Quick anomalies"]')!;
@@ -284,9 +286,9 @@ function timingControls(t: FaultTiming, id: string): string {
       <option value="next-ignition"${t.start === 'next-ignition' ? ' selected' : ''}>At the next ignition</option>
     </select>
     <label for="${id}-delay">Delay</label>
-    <div class="inline-row"><input type="number" id="${id}-delay" data-t="delayS" min="0" max="120" step="0.5" value="${t.delayS}"><span class="unit muted">s before the start condition is checked</span></div>
+    <div class="inline-row"><input type="number" id="${id}-delay" data-t="delayS" min="0" max="120" step="0.5" value="${t.delayS}"><span class="unit muted">s</span>${help('Seconds before the start condition is checked.')}</div>
     <label for="${id}-ramp">Onset</label>
-    <div class="inline-row"><input type="number" id="${id}-ramp" data-t="rampS" min="0" max="60" step="0.1" value="${t.rampS}"><span class="unit muted">s to reach full strength (0 = sudden)</span></div>
+    <div class="inline-row"><input type="number" id="${id}-ramp" data-t="rampS" min="0" max="60" step="0.1" value="${t.rampS}"><span class="unit muted">s</span>${help('Seconds to reach full strength (0 = sudden).')}</div>
     <label for="${id}-ends">Ends</label>
     <div class="inline-row">
       <select id="${id}-ends" data-t="ends">
@@ -305,12 +307,10 @@ function buildCard(def: Entry): Card {
   root.dataset.kind = def.kind;
   const id = `f-${def.kind}`;
   root.innerHTML = `
-    <div class="fc-head"><h3>${esc(def.name)}</h3><span class="fc-live" hidden></span><button type="button" class="primary">Inject</button></div>
-    <p class="fc-summary">${esc(def.summary)}</p>
+    <div class="fc-head"><h3>${esc(def.name)}</h3>${help(`${esc(def.summary)}<br><br><b>The operator should see:</b> ${esc(def.clues)}`)}<span class="fc-live" hidden></span><button type="button" class="primary">Inject</button></div>
     <details>
       <summary>Customise</summary>
       <div class="fc-form">${def.params.map((p) => paramControl(p, `${id}-${p.key}`)).join('')}${timingControls(def.timing, id)}</div>
-      <p class="fc-clues"><b>The operator should see:</b> ${esc(def.clues)}</p>
     </details>`;
 
   // keep each slider and its number box in step
@@ -439,7 +439,7 @@ function renderFaults() {
   const live = sim.faults.filter((f) => f.state !== 'ended');
   const ended = sim.faults.filter((f) => f.state === 'ended').slice(0, 12);
   $('gm-active-count').textContent = live.length ? `· ${live.filter((f) => f.state === 'active').length} active, ${live.filter((f) => f.state === 'armed').length} armed` : '';
-  activeEl.innerHTML = live.length ? live.map((f) => faultItem(f, sim!.t)).join('') : '<li class="empty">None. Pick a fault from the library and press Inject.</li>';
+  activeEl.innerHTML = live.length ? live.map((f) => faultItem(f, sim!.t)).join('') : '<li class="empty">None.</li>';
   activeEl.querySelectorAll('li').forEach((li) => {
     const uid = li.querySelector<HTMLElement>('[data-clear]')?.dataset.clear;
     if (uid && openClues.has(uid)) li.querySelector('details')!.open = true;

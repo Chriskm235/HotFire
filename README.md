@@ -8,7 +8,7 @@ HotFire is not tied to one engine. An **engine spec**, one `.hotfire.json` bundl
 
 The **Game Master** is a separate tool that generates the data: a simulated test stand with a failure-injection console and an operator console for firing it. It can also simulate any engine whose spec carries a Lua model, injecting that spec's own failures. It is used to test HotFire and to train operators. It talks to HotFire through the same public API as any other source.
 
-**The screen stays quiet.** The four views are icon tabs, named when you hover them: **Schematic** (the one HotFire opens on, unless the engine has no drawing), **Telemetry**, **Log** and **Edit**. Explanations sit behind small **?** buttons: one click opens the text in a popup, a click anywhere else or Esc closes it.
+**The screen stays quiet.** HotFire's four views are icon tabs, named when you hover them: **Schematic** (the one HotFire opens on, unless the engine has no drawing), **Telemetry**, **Log** and **Edit**. The Game Master's two, **Failure injection** and **Operator console**, work the same way. On both pages explanations sit behind small **?** buttons: one click opens the text in a popup, a click anywhere else or Esc closes it. A failure card's **?** holds what the failure is and what the operator should see.
 
 Built to explore GPU-side reduction of high-rate hot-fire telemetry, and test design that a test engineer can audit line by line.
 
@@ -80,9 +80,9 @@ Everything HotFire knows about an engine comes from its engine spec: one JSON do
 
 **Formulas are compiled to WGSL.** HotFire parses each expression (Lua 5.4 syntax and precedence: `+ − * / % ^`, comparisons, `and or not`, `math.sqrt`, `abs`, `exp`, `log`, `floor`, `ceil`, `min`, `max`, `pi`), checks its type and every name in it, and generates the derived-channel compute shader from the spec. Division (and `%`) by zero gives 0, defined that way on both the GPU and the CPU because WGSL leaves it to the GPU; any other ±∞ or NaN result is written as 0. The tests check the generated shader against a float64 evaluation of the same formulas.
 
-**The Edit tab** shows the spec running now. Its header picks a built-in example (**Run it**, **Edit a copy**), and holds **Import…**, **Export**, **Discard** and **Apply** for the draft and the result of its checks. Under it are three sub-tabs: **Channels** (the sensors, derived channels, constants, groups, roles and headline, as editable tables), **Schematic** (the drawing editor) and **Failures & simulation** (the failure library, the Game Master's simulation and their Lua). Every edit re-runs the same checks a bundle gets on import, and lists any problem by field (*derived[0] (OF): expression "FM_OX / / FM_FU": unexpected "/" (at character 9)*). **Apply** keeps the spec in this browser and restarts HotFire on it; **Export** downloads it; **Import…** loads one into the editor, problems and all, so they can be fixed there. `#spec` opens the tab, and `#spec/channels`, `#spec/schematic` or `#spec/failures` a sub-tab.
+**The Edit tab** shows the spec running now. Its header shows the result of the draft's checks, with **Discard** and **Apply**. Under it are four sub-tabs: **Engine** (the spec running now, the built-in examples with **Run it** and **Edit a copy**, and **Import…** and **Export** for the bundle file), **Channels** (the sensors, derived channels, constants, groups, roles and headline, as editable tables), **Schematic** (the drawing editor) and **Failures & simulation** (the failure library, the Game Master's simulation and their Lua). Every edit re-runs the same checks a bundle gets on import, and lists any problem by field (*derived[0] (OF): expression "FM_OX / / FM_FU": unexpected "/" (at character 9)*). **Apply** keeps the spec in this browser and restarts HotFire on it; **Export** downloads it; **Import…** loads one into the editor, problems and all, so they can be fixed there. `#spec` opens the tab, and `#spec/engine`, `#spec/channels`, `#spec/schematic` or `#spec/failures` a sub-tab.
 
-![The Edit tab's Channels sub-tab: the two built-in examples in the header, the draft's checks, and the running biprop spec as editable tables of sensors, each with ID, tag, unit, range, calibration, redlines and expected reading ± tolerance](docs/spec.png)
+![The Edit tab's Channels sub-tab: the draft's checks with Discard and Apply, and the running biprop spec as editable tables of sensors, each with ID, tag, unit, range, calibration, redlines and expected reading ± tolerance](docs/spec.png)
 
 **Two examples, built in.**
 
@@ -453,11 +453,11 @@ src/shared/                  the contract: the only code both tools import
   lua-engine.ts              real Lua 5.4 (wasmoon) for the detector and the simulator
   ingest-protocol.ts         ingest protocol v1: stream / samples / status / state / end, heartbeat
   theme.css                  shared look
+  help.ts                    the "?" explainer buttons and their popups, on both pages
 
 src/hotfire/                 the viewer: reads data, never makes it
   main.ts                    page, frame loop, data-source panel, health and "no data" display
   spec-view.ts               Edit tab: header, sub-tabs, channel tables, live checks, import and export
-  help.ts                    the "?" explainer buttons and their popups
   ingest/                    transports (WebSocket, postMessage, BroadcastChannel, files),
                              adapter, decoders (CSV/TSV, JSON, NDJSON, binary, WAV),
                              channel-name matching, source hub, sample queue, window.HotFire API

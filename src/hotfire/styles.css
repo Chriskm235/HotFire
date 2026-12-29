@@ -628,38 +628,19 @@ svg.schem.se-icon { width: 30px; height: 24px; pointer-events: none; }
 .lib-label { font-size: 11px; color: var(--text-tertiary); width: 4.5em; padding-bottom: 6px; }
 .lib-preview { margin: 0; padding: 8px 12px 8px 28px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; font-size: 13px; line-height: 1.7; }
 
-/* ── "?" explainers: a small popup per button (help.ts) ── */
-.help { display: inline-flex; vertical-align: middle; }
-.help-btn {
-  width: 16px; height: 16px; min-width: 16px; padding: 0; border-radius: 50%; display: inline-grid; place-items: center;
-  font: 700 10px/1 var(--font); color: var(--text-tertiary); background: transparent; border: 1px solid var(--border); cursor: pointer;
-}
-.help-btn:hover, .help-btn[aria-expanded='true'] { color: var(--text-primary); border-color: var(--accent); }
-.help-pop {
-  position: fixed; z-index: 1000; width: max-content; max-width: min(380px, calc(100vw - 16px));
-  background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
-  font: 400 12.5px/1.55 var(--font); color: var(--text-primary); text-align: left; white-space: normal; text-transform: none; letter-spacing: normal;
-}
-.help-pop ol, .help-pop ul { margin: 6px 0 6px 18px; }
-.help-pop a { color: var(--accent); }
-.help-pop code { font-family: var(--mono); font-size: 11.5px; }
-
 /* ── icon tabs, named on hover ── */
-.tabs [role='tab'] .tab-icon { display: block; }
-.tl-bar .tabs [role='tab'] { padding: 5px 10px; position: relative; display: inline-flex; align-items: center; }
-.tabs [role='tab'][data-tip]:hover::after, .tabs [role='tab'][data-tip]:focus-visible::after {
-  content: attr(data-tip); position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); z-index: 20;
-  background: var(--surface-2); border: 1px solid var(--border); border-radius: 5px; padding: 3px 8px;
-  font: 500 12px var(--font); color: var(--text-primary); white-space: nowrap; pointer-events: none; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
-}
+.tl-bar .tabs [role='tab'] { padding: 5px 10px; display: inline-flex; align-items: center; }
 .tabs [role='tab'] .tab-badge { position: absolute; top: 0; right: -2px; margin: 0; }
 
 /* ── Edit tab: one header, three sub-tabs ── */
-.spec-head .spec-examples { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.spec-head .spec-example { display: flex; align-items: center; gap: 10px; padding: 5px 6px 5px 10px; }
-.spec-head .spec-example h3 { white-space: nowrap; }
-.spec-head .spec-example .inline-row { margin: 0; flex-wrap: nowrap; }
+.spec-engine-pane h3 { font-size: 12px; font-weight: 600; margin: 12px 0 6px; }
+.spec-engine-pane .spec-examples { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.spec-engine-pane .spec-example { display: flex; align-items: center; gap: 10px; padding: 5px 6px 5px 10px; }
+.spec-engine-pane .spec-example h3 { white-space: nowrap; margin: 0; }
+.spec-engine-pane .spec-example .inline-row { margin: 0; flex-wrap: nowrap; }
+.spec-head .spec-title { margin: 0; }
+.spec-head .spec-title .spec-status { flex: 1; min-width: 280px; }
 .spec-status.ok b { color: var(--warning); font-weight: 600; }
-.spec-head .spec-status { margin: 8px 0 0; padding: 6px 10px; }
+.spec-head .spec-status { margin: 0; padding: 6px 10px; }
 .spec-subs { margin: 10px -14px -12px; padding: 0 10px; border-top: 1px solid var(--border); }
 .spec-subs [role='tab'] { padding: 8px 14px; }

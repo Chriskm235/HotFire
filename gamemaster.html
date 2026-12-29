@@ -14,7 +14,7 @@
         <span class="brand-mark gm-mark" aria-hidden="true"></span>
         <div>
           <h1>Game Master</h1>
-          <p class="sub">Simulated hot-fire data for HotFire · failure injection · operator console</p>
+          <p class="sub"><span id="gm-sub">Simulated hot-fire data</span> <span class="help"><button type="button" class="help-btn" aria-label="How it works" aria-expanded="false">?</button><span class="help-pop" role="note" hidden><b>How it works.</b> <span id="gm-about-sim">The Game Master is a data source for HotFire, separate from it. A worker thread runs the engine spec's own simulation in real time and streams it to every HotFire viewer in this browser over a <code>BroadcastChannel</code>, using HotFire's public ingest protocol, the same one a real DAQ gateway would use.</span><br><br><span id="gm-about-faults">Every fault here changes either the simulator's physics or what one sensor reports. HotFire's GPU pipeline does not know faults exist: it sees only the data.</span><br><br>HotFire does not say which faults are active. Use it as a training drill: inject something, then ask the operator what went wrong.</span></span></p>
         </div>
       </div>
       <div class="phase gm-link" id="gm-link" role="status" aria-live="polite">
@@ -37,14 +37,14 @@
     </header>
 
     <div class="gm-banner" id="gm-banner" hidden>
-      The simulator is running, but no HotFire viewer is listening. <button type="button" id="gm-banner-open">Open HotFire</button> in its own window (a hidden tab pauses its display), then inject faults here and watch them there.
+      No HotFire viewer is listening. <button type="button" id="gm-banner-open">Open HotFire</button> <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-expanded="false">?</button><span class="help-pop" role="note" hidden>The simulator is running. Open HotFire in its own window (a hidden tab pauses its display), then inject faults here and watch them there.</span></span>
     </div>
 
     <div class="gm-banner gm-note" id="gm-spec-note" role="status" hidden></div>
 
     <nav class="gm-tabs" role="tablist" aria-label="Game Master views">
-      <button type="button" role="tab" id="tab-faults" aria-controls="gm-tab-faults" aria-selected="true">Failure injection</button>
-      <button type="button" role="tab" id="tab-console" aria-controls="gm-tab-console" aria-selected="false" tabindex="-1">Operator console</button>
+      <button type="button" role="tab" id="tab-faults" aria-controls="gm-tab-faults" aria-selected="true" aria-label="Failure injection" data-tip="Failure injection"><svg class="tab-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg></button>
+      <button type="button" role="tab" id="tab-console" aria-controls="gm-tab-console" aria-selected="false" tabindex="-1" aria-label="Operator console" data-tip="Operator console"><svg class="tab-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="12" r="2.5"/><path d="M14 9h4M14 12h4M14 15h4"/></svg></button>
     </nav>
 
     <main class="gm-layout" id="gm-tab-faults" role="tabpanel" aria-labelledby="tab-faults">
@@ -59,8 +59,7 @@
           <ul class="gm-faults gm-history" id="gm-history"></ul>
         </section>
         <section class="panel gm-rec" aria-labelledby="gm-rec-h">
-          <h2 id="gm-rec-h">Download a recording</h2>
-          <p class="muted">A fresh simulated run in the current test mode, with the faults that are live now. Load it into HotFire with <b>Data source → Recording</b> to test the file formats.</p>
+          <h2 id="gm-rec-h">Download a recording <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-expanded="false">?</button><span class="help-pop" role="note" hidden>A fresh simulated run in the current test mode, with the faults that are live now. Load it into HotFire with <b>Data source → Recording</b> to test the file formats.</span></span></h2>
           <div class="gm-rec-form">
             <label class="mode-pick"><span>Format</span><select id="gm-rec-format"></select></label>
             <label class="mode-pick"><span>Units</span><select id="gm-rec-units"><option value="eu">Engineering units</option><option value="counts">ADC counts</option></select></label>
@@ -69,12 +68,6 @@
           </div>
           <button type="button" class="primary" id="gm-rec-go">Simulate and download</button>
           <p class="muted" id="gm-rec-msg" role="status"></p>
-        </section>
-        <section class="panel about">
-          <h2>How it works</h2>
-          <p id="gm-about-sim">The Game Master is a <b>data source</b> for HotFire, separate from it. A worker thread runs the engine spec's own simulation in real time and streams it to every HotFire viewer in this browser over a <code>BroadcastChannel</code>, using HotFire's public ingest protocol, the same one a real DAQ gateway would use.</p>
-          <p id="gm-about-faults">Every fault here changes either the simulator's physics (flows, pressures, valve, combustion, structure, vacuum cell) or what one sensor reports. HotFire's GPU pipeline does not know faults exist: it sees only the data.</p>
-          <p>HotFire does not say which faults are active. Use it as a training drill: inject something, then ask the operator what went wrong.</p>
         </section>
       </aside>
     </main>
@@ -109,14 +102,14 @@
             <button type="button" id="op-reset" class="op-reset">RESET after abort</button>
           </section>
           <section class="panel" aria-labelledby="op-perm-h">
-            <h2 id="op-perm-h">Arming permissives <span class="muted" id="op-perm-count"></span></h2>
+            <h2 id="op-perm-h">Arming permissives <span class="muted" id="op-perm-count"></span> <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-expanded="false">?</button><span class="help-pop" role="note" hidden>Checked from ARM to T−0; the redlines take over while firing. If one is lost during a countdown, the stand is safed and the countdown recycled.</span></span></h2>
             <ul class="op-perms" id="op-perms"></ul>
           </section>
         </div>
 
         <div class="op-col">
           <section class="panel" aria-labelledby="op-plumb-h">
-            <h2 id="op-plumb-h">Stand plumbing <span class="muted">locked unless SAFE or ABORT</span></h2>
+            <h2 id="op-plumb-h">Stand plumbing <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-expanded="false">?</button><span class="help-pop" role="note" hidden>Locked unless the stand is SAFE or in ABORT.</span></span></h2>
             <table class="op-valves" id="op-valves"><thead><tr><th scope="col">Tag</th><th scope="col">Item</th><th scope="col">State</th><th scope="col"><span class="sr-only">Command</span></th></tr></thead><tbody></tbody></table>
             <div class="op-setpoints" id="op-setpoints"></div>
           </section>
@@ -139,11 +132,11 @@
 
         <div class="op-col">
           <section class="panel" aria-labelledby="op-read-h">
-            <h2 id="op-read-h">Stand readings <span class="muted">100 ms average · vibration RMS</span></h2>
+            <h2 id="op-read-h">Stand readings <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-expanded="false">?</button><span class="help-pop" role="note" hidden>100 ms averages; vibration as RMS.</span></span></h2>
             <div class="op-readouts" id="op-readouts"></div>
           </section>
           <section class="panel" aria-labelledby="op-rl-h">
-            <h2 id="op-rl-h">Redlines <span class="muted">watched while firing; any one aborts</span></h2>
+            <h2 id="op-rl-h">Redlines <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-expanded="false">?</button><span class="help-pop" role="note" hidden>Watched while firing: any armed redline crossed aborts the firing.</span></span></h2>
             <table class="op-redlines" id="op-redlines"><thead><tr><th scope="col">Channel</th><th scope="col">Limit</th><th scope="col">Live</th><th scope="col">Status</th><th scope="col">Armed</th></tr></thead><tbody></tbody></table>
           </section>
         </div>

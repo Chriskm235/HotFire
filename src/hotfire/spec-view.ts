@@ -1,6 +1,7 @@
 /**
- * The Edit tab: see, edit, import and export the engine spec HotFire runs, in three sub-tabs
- * (channels, schematic, failures and simulation) under one header that applies or exports the draft.
+ * The Edit tab: see, edit, import and export the engine spec HotFire runs, in four sub-tabs
+ * (engine: examples and the bundle file; channels; schematic; failures and simulation) under one
+ * header that shows the draft's checks and applies or discards it.
  *
  * Edits go to a draft. Every keystroke re-runs the same checks a bundle file gets on import
  * (shared/spec/validate.ts), and the draft can be applied (kept in this browser, then the page
@@ -13,10 +14,11 @@ import { checkFailures } from './detect/lua-host';
 import { ChannelSet } from '../shared/spec/channel-set';
 import { SchematicEditor } from './schematic/editor';
 import { ScriptsPanel } from './blocks/scripts-panel';
-import { help } from './help';
+import { help } from '../shared/help';
 
 /** The Edit tab's sub-tabs, by the id the page address uses (`#spec/schematic`). */
 const SUBS = [
+  ['engine', 'Engine'],
   ['channels', 'Channels'],
   ['schematic', 'Schematic'],
   ['failures', 'Failures & simulation'],
@@ -66,7 +68,7 @@ function setPath(root: Obj, path: string, value: unknown): void {
 export class SpecView {
   private draft: EngineSpec;
   private rendered = false;
-  private sub: Sub = 'channels';
+  private sub: Sub = 'engine';
   private edited = false;
   private readonly running: EngineSpec;
   private readonly schem = new SchematicEditor({
@@ -117,18 +119,26 @@ export class SpecView {
       <section class="panel spec-head">
         <h2 class="sr-only">Engine spec: running ${esc(run.name)} (${origin})</h2>
         <div class="spec-title">
-          <div class="spec-examples">${EXAMPLES.map((ex) => this.exampleCard(ex.spec, ex.blurb)).join('')}${help(intro)}</div>
+          <div class="spec-status" id="spec-status" role="status" aria-live="polite"></div>
           <div class="inline-row">
-            ${recording ? `<button type="button" data-act="play" title="Replay this engine's example recording">▶ Example run</button>` : ''}
-            <button type="button" data-act="import-open" title="Load a .hotfire.json bundle into the editor">Import…</button><input type="file" accept=".json,application/json" data-act="import" hidden />
-            <button type="button" data-act="export" title="Download the draft as one bundle file">Export</button>
             <button type="button" data-act="discard" title="Forget the draft's edits">Discard</button>
             <button type="button" class="primary" data-act="apply" title="Keep this spec in this browser and reload HotFire on it">Apply</button>
           </div>
         </div>
         ${a.problem ? `<p class="spec-problem">⚠ ${esc(a.problem)}</p>` : ''}
-        <div class="spec-status" id="spec-status" role="status" aria-live="polite"></div>
         <div class="tabs spec-subs" role="tablist" aria-label="Edit">${SUBS.map(([id, label]) => `<button type="button" role="tab" data-sub="${id}" aria-selected="${id === this.sub}"${id === this.sub ? '' : ' tabindex="-1"'}>${label}</button>`).join('')}</div>
+      </section>
+      <section class="panel spec-engine-pane" data-pane="engine"${this.sub === 'engine' ? '' : ' hidden'}>
+        <div class="spec-title">
+          <h2>Engine <span class="muted">· running <b>${esc(run.name)}</b>, ${origin}</span> ${help(intro)}</h2>
+          <div class="inline-row">
+            ${recording ? `<button type="button" data-act="play" title="Replay this engine's example recording">▶ Example run</button>` : ''}
+            <button type="button" data-act="import-open" title="Load a .hotfire.json bundle into the editor">Import…</button><input type="file" accept=".json,application/json" data-act="import" hidden />
+            <button type="button" data-act="export" title="Download the draft as one bundle file">Export</button>
+          </div>
+        </div>
+        <h3>Examples</h3>
+        <div class="spec-examples">${EXAMPLES.map((ex) => this.exampleCard(ex.spec, ex.blurb)).join('')}</div>
       </section>
       <section class="panel spec-edit" data-pane="channels"${this.sub === 'channels' ? '' : ' hidden'}>${this.editor()}</section>
       <section class="panel spec-schem" id="spec-schem" data-pane="schematic" aria-label="Schematic editor"${this.sub === 'schematic' ? '' : ' hidden'}></section>

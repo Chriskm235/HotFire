@@ -6,7 +6,7 @@
  */
 import { rankCandidates, type Anomaly, type Candidate, type Severity } from './detect/detector';
 import { causeName } from './run-log';
-import { help } from './help';
+import { help } from '../shared/help';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 

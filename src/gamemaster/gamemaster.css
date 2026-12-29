@@ -21,7 +21,7 @@
 .fault-card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
 .fault-card.live { border-color: var(--critical); }
 .fc-head { display: flex; align-items: center; gap: 8px; }
-.fc-head h3 { margin: 0; font-size: 14px; font-weight: 600; flex: 1; }
+.fc-head h3 { margin: 0; font-size: 14px; font-weight: 600; flex: 0 1 auto; }
 .fc-summary { color: var(--text-secondary); }
 .fc-live { font-size: 11px; color: var(--critical); font-weight: 600; }
 
@@ -94,6 +94,8 @@ button.sent { border-color: var(--good); color: var(--good); }
 }
 .gm-tabs [role='tab']:hover { color: var(--text-primary); }
 .gm-tabs [role='tab'][aria-selected='true'] { color: var(--text-primary); border-bottom-color: var(--accent); }
+.gm-tabs [role='tab'] { padding: 8px 12px 6px; }
+.fc-head .help { margin-right: auto; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* ── operator console ────────────────────────────────── */
@@ -117,7 +119,7 @@ button.sent { border-color: var(--good); color: var(--good); }
 .op-state[data-state='countdown'] .op-state-icon { animation: op-blink 1s steps(2, start) infinite; }
 @keyframes op-blink { to { visibility: hidden; } }
 @media (prefers-reduced-motion: reduce) { .op-state[data-state='countdown'] .op-state-icon { animation: none; } }
-.op-clock { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.op-clock { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .op-loaded { display: flex; flex-direction: column; font-size: 12px; min-width: 0; }
 .op-loaded b { font-size: 14px; }
 .op-control { display: flex; align-items: center; gap: 10px; color: var(--text-secondary); font-size: 12px; max-width: 520px; }

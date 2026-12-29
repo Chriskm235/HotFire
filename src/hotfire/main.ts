@@ -23,7 +23,7 @@ import { RunLog, detectorEntry, standChanges } from './run-log';
 import { LogView } from './log-view';
 import { AnomalyInspector, causeSummary, sevIcon, shownSeverity, worstOf } from './anomaly-view';
 import type { StandSnapshot } from '../shared/stand';
-import { installHelp } from './help';
+import { installHelp } from '../shared/help';
 
 const DEFAULT_RATE = 20_000; // per channel, until a source says otherwise
 const CAPACITY = 1 << 19; // ring: 524,288 samples per channel ≈ 26 s at 20 kHz

@@ -187,7 +187,7 @@ export function initConsole(send: (c: ConsoleCommand) => void, setMode: (mode: '
     $('op-control').classList.toggle('in-control', ctl);
     $('op-control-text').textContent = ctl
       ? 'You have the stand.'
-      : 'The automatic test sequence is driving the stand. Take control to operate it from here.';
+      : 'The automatic sequence has the stand.';
     $('op-take').textContent = ctl ? 'Return to automatic sequence' : 'Take control';
     $('op-take').classList.toggle('primary', !ctl);
     $('op-take').toggleAttribute('disabled', ctl && st !== 'safe' && st !== 'abort');
@@ -226,7 +226,7 @@ export function initConsole(send: (c: ConsoleCommand) => void, setMode: (mode: '
       if (p.ok) met++;
     }
     const checked = st === 'safe' || st === 'armed' || st === 'countdown';
-    $('op-perm-count').textContent = checked ? `· ${met} of ${s.permissives.length} met` : '· checked from ARM to T−0; redlines take over while firing';
+    $('op-perm-count').textContent = checked ? `· ${met} of ${s.permissives.length} met` : '';
     permList.classList.toggle('idle', !checked);
 
     // plumbing

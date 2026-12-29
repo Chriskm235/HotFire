@@ -14,7 +14,7 @@ import { episodeWords } from '../../shared/spec/failures';
 import { LuaSyntaxError, parseLua } from './lua-parse';
 import type { BlockEditor, ScriptKind } from './block-editor';
 import * as lib from './library-edit';
-import { help } from '../help';
+import { help } from '../../shared/help';
 
 export interface ScriptsHost {
   draft(): EngineSpec;
