@@ -3,33 +3,38 @@
  *
  * The simulator runs in a worker that streams to every open HotFire viewer through the
  * public ingest protocol, like any other data source. It simulates the engine spec HotFire
- * runs (the same one, from this browser's storage or ?engine=): a spec with a `simulation`
- * section runs its own Lua model and failure symptoms (spec-worker.ts); any other spec gets
- * the example biprop's hand-written simulator (worker.ts), with its quick anomalies and the
- * "Operator console" tab (console-ui.ts). This page controls it: test mode, the failure
- * library, recordings to download. It renders the state the worker reports back.
+ * runs (the same one, from this browser's storage or ?engine=) from the spec's `simulation`
+ * section: its Lua model and its failures' symptom scripts. A spec without one gets the
+ * example biprop instead. A spec the stand's controller can drive (`simulation.console`)
+ * also gets the "Operator console" tab (console-ui.ts). This page controls it: test mode,
+ * the failure library, the spec's one-click presets, recordings to download. It renders
+ * the state the worker reports back.
  */
-import { CATEGORIES, FAULTS, describeTiming, type FaultTiming, type ParamDef, type ParamValue } from './sim/faults';
-import { PHASES, type Anomaly } from './sim/hotfire';
+import { BIPROP } from '../shared/channels';
 import { loadActiveSpec } from '../shared/spec/active-spec';
-import { channelOptions, sequenceSeconds, timingOf } from '../shared/spec/simulation';
-import { FAILURE_CATEGORIES } from '../shared/spec/types';
+import { channelOptions, describeTiming, sequenceSeconds, timingOf } from '../shared/spec/simulation';
+import { FAILURE_CATEGORIES, type FaultTiming } from '../shared/spec/types';
 import { INGEST_CHANNEL } from '../shared/ingest-protocol';
 import { RECORDING_FORMATS, type RecordingFormat, type RecordingUnits } from './recording';
-import { STATE_MS, type PageToWorker, type SimState, type WorkerToPage } from './worker-link';
+import { STATE_MS, type PageToWorker, type ParamValue, type SimState, type WorkerToPage } from './worker-link';
 import { initConsole } from './console-ui';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
-// ── which engine: the spec HotFire runs ─────────────────────────────────────
+// ── which engine: the spec HotFire runs, if it can be simulated ─────────────
 const activeSpec = loadActiveSpec();
-const spec = activeSpec.set.spec;
-/** The spec simulates itself; otherwise the example biprop's simulator runs. */
-const specSim = !!spec.simulation;
-const BIPROP_ID = 'biprop-100lbf';
+const spec = activeSpec.set.spec.simulation ? activeSpec.set.spec : BIPROP.spec;
+const sim0 = spec.simulation!;
+/** The stand's operator console can drive this engine. */
+const hasConsole = !!sim0.console;
 
-/** A failure this page offers: the biprop's fault library, or a spec's failure modes that have symptoms. */
+/** A knob on a failure card. */
+type ParamDef =
+  | { key: string; label: string; type: 'number'; min: number; max: number; step: number; unit: string; default: number }
+  | { key: string; label: string; type: 'choice'; options: Array<{ value: string; label: string }>; default: string };
+
+/** A failure this page offers: one of the spec's failure modes that has symptoms. */
 interface Entry {
   kind: string;
   category: string;
@@ -44,28 +49,26 @@ const sensorLabel = (id: string) => {
   const c = spec.sensors.find((x) => x.id === id);
   return c ? `${c.tag} · ${c.name}` : id;
 };
-const CATALOGUE: Entry[] = specSim
-  ? (spec.failures?.modes ?? [])
-      .filter((m) => m.symptoms)
-      .map((m) => ({
-        kind: m.id,
-        category: m.category ?? 'Other',
-        name: m.name,
-        summary: m.summary,
-        clues: m.symptoms!.clues,
-        // a sensor knob is a choice of the sensors it offers
-        params: (m.symptoms!.params ?? []).map((p): ParamDef =>
-          p.type === 'channel'
-            ? { key: p.key, label: p.label, type: 'choice', default: p.default, options: channelOptions(p, spec.sensors.map((x) => x.id), spec.roles.firingCommand).map((id) => ({ value: id, label: sensorLabel(id) })) }
-            : p,
-        ),
-        timing: timingOf(m),
-      }))
-  : FAULTS;
-const CATS: readonly string[] = specSim ? FAILURE_CATEGORIES.filter((c) => CATALOGUE.some((e) => e.category === c)) : CATEGORIES;
+const CATALOGUE: Entry[] = (spec.failures?.modes ?? [])
+  .filter((m) => m.symptoms)
+  .map((m) => ({
+    kind: m.id,
+    category: m.category ?? 'Other',
+    name: m.name,
+    summary: m.summary,
+    clues: m.symptoms!.clues,
+    // a sensor knob is a choice of the sensors it offers
+    params: (m.symptoms!.params ?? []).map((p): ParamDef =>
+      p.type === 'channel'
+        ? { key: p.key, label: p.label, type: 'choice', default: p.default, options: channelOptions(p, spec.sensors.map((x) => x.id), spec.roles.firingCommand).map((id) => ({ value: id, label: sensorLabel(id) })) }
+        : p,
+    ),
+    timing: timingOf(m),
+  }));
+const CATS: readonly string[] = FAILURE_CATEGORIES.filter((c) => CATALOGUE.some((e) => e.category === c));
 const BY_KIND = new Map(CATALOGUE.map((e) => [e.kind, e]));
 /** Test modes: hold any phase the sequence allows. */
-const HOLDS = specSim ? spec.simulation!.phases.filter((p) => p.hold !== false).map((p) => ({ id: p.id, label: p.name })) : PHASES.map((p) => ({ id: p.id, label: p.label }));
+const HOLDS = sim0.phases.filter((p) => p.hold !== false).map((p) => ({ id: p.id, label: p.label ?? p.name }));
 
 /** One-line summary of a fault's settings, e.g. "TC-WALL · Full scale (thermocouple burn-out)". */
 function describeParams(f: Snapshot): string {
@@ -84,10 +87,8 @@ function describeParams(f: Snapshot): string {
     .join(' · ');
 }
 
-const worker = specSim
-  ? new Worker(new URL('./spec-worker.ts', import.meta.url), { type: 'module', name: 'game-master-spec-simulator' })
-  : new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'game-master-simulator' });
-if (specSim) worker.postMessage({ type: 'init', spec });
+const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'game-master-simulator' });
+worker.postMessage({ type: 'init', spec });
 const send = (m: PageToWorker) => worker.postMessage(m);
 const newUid = () => `gm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 
@@ -128,21 +129,19 @@ addEventListener('pagehide', () => {
 // a spec chosen by ?engine= is passed on, so the viewer runs the same engine
 const viewerUrl = activeSpec.origin === 'url' ? `./index.html?engine=${encodeURIComponent(spec.id)}` : './index.html';
 const openViewer = () => window.open(viewerUrl, 'hotfire-viewer', 'popup,width=1440,height=900');
-document.querySelector('.brand .sub')!.textContent = specSim
-  ? `Simulating ${spec.name} from its engine spec · failure injection`
-  : 'Simulated hot-fire data for HotFire · failure injection · operator console';
-if (!specSim && spec.id !== BIPROP_ID) {
+document.querySelector('.brand .sub')!.textContent = `Simulating ${spec.name} from its engine spec · failure injection${hasConsole ? ' · operator console' : ''}`;
+if (spec !== activeSpec.set.spec) {
   const note = $('gm-spec-note');
   note.hidden = false;
-  note.textContent = `HotFire's engine spec, ${spec.name}, has no simulation section, so the Game Master is simulating the example biprop thruster instead.`;
+  note.textContent = `HotFire's engine spec, ${activeSpec.set.spec.name}, has no simulation section, so the Game Master is simulating the example biprop thruster instead.`;
 }
-if (specSim) {
-  // the quick anomalies and the operator console are the biprop stand's
-  document.querySelector<HTMLElement>('.seg[aria-label="Quick anomalies"]')!.hidden = true;
-  $('tab-console').hidden = true;
-  $('gm-about-sim').textContent = `The Game Master is a data source for HotFire, separate from it. A worker thread runs the engine spec's own Lua model of ${spec.name} in real time: ${spec.sensors.length} channels in engineering units at ${(spec.simulation!.sampleRate / 1000).toLocaleString('en')} kHz, the model stepped ${(spec.simulation!.modelRate ?? 1000).toLocaleString('en')} times a second and the samples between filled in with its noise, tones and resonances. It streams them to every HotFire viewer in this browser over a BroadcastChannel, using HotFire's public ingest protocol.`;
-  $('gm-about-faults').textContent = "Each failure here is one of the spec's failure modes, with Lua symptom scripts that change the engine's physics or what a sensor reports. HotFire's detector runs the same spec's rules, which never see the simulation: it sees only the data.";
-}
+// the spec's one-click presets, beside the test mode
+const presetBar = document.querySelector<HTMLElement>('.seg[aria-label="Quick anomalies"]')!;
+presetBar.innerHTML = (sim0.presets ?? []).map((p) => `<button type="button" data-preset="${esc(p.id)}"${p.title ? ` title="${esc(p.title)}"` : ''}>${esc(p.label)}</button>`).join('');
+presetBar.hidden = !sim0.presets?.length;
+$('tab-console').hidden = !hasConsole;
+$('gm-about-sim').textContent = `The Game Master is a data source for HotFire, separate from it. A worker thread runs the engine spec's own Lua model of ${spec.name} in real time: ${spec.sensors.length} channels in engineering units at ${(sim0.sampleRate / 1000).toLocaleString('en')} kHz, the model stepped ${(sim0.modelRate ?? 1000).toLocaleString('en')} times a second and the samples between filled in with its noise, tones and resonances. It streams them to every HotFire viewer in this browser over a BroadcastChannel, using HotFire's public ingest protocol, the same one a real DAQ gateway would use.`;
+$('gm-about-faults').textContent = "Each failure here is one of the spec's failure modes, with Lua symptom scripts that change the engine's physics or what a sensor reports. HotFire's detector runs the same spec's rules, which never see the simulation: it sees only the data.";
 $('gm-open-viewer').addEventListener('click', openViewer);
 $('gm-banner-open').addEventListener('click', openViewer);
 
@@ -150,7 +149,7 @@ const modeSelect = $<HTMLSelectElement>('gm-mode');
 modeSelect.innerHTML =
   '<option value="auto">Full sequence (loop)</option>' +
   HOLDS.map((p) => `<option value="${p.id}">Hold: ${esc(p.label)}</option>`).join('') +
-  (specSim ? '' : '<option value="console">Operator console</option>');
+  (hasConsole ? '<option value="console">Operator console</option>' : '');
 const setMode = (mode: string) => {
   send({ type: 'mode', mode });
   if (mode === 'console') showTab('console');
@@ -161,7 +160,7 @@ modeSelect.addEventListener('change', () => setMode(modeSelect.value));
 type Tab = 'faults' | 'console';
 const tabs: Tab[] = ['faults', 'console'];
 function showTab(tab: Tab, focus = false) {
-  if (specSim && tab === 'console') return;
+  if (!hasConsole && tab === 'console') return;
   for (const t of tabs) {
     const on = t === tab;
     const b = $(`tab-${t}`);
@@ -185,19 +184,18 @@ addEventListener('hashchange', () => location.hash === '#console' && showTab('co
 const operatorConsole = initConsole((command) => send({ type: 'console', command }), setMode);
 // ?mode=burn (or prefire, coast, pulse, purge) starts with the stand held in that phase; ?mode=console hands it to the operator console.
 const startMode = new URLSearchParams(location.search).get('mode');
-if (startMode && ((!specSim && startMode === 'console') || HOLDS.some((p) => p.id === startMode))) {
+if (startMode && ((hasConsole && startMode === 'console') || HOLDS.some((p) => p.id === startMode))) {
   setMode(startMode);
   modeSelect.value = startMode;
 }
 
 const runBtn = $<HTMLButtonElement>('gm-run');
 runBtn.addEventListener('click', () => send({ type: 'run', running: !(sim?.running ?? true) }));
-const quick = (id: string, anomaly: Anomaly) => {
-  const b = $<HTMLButtonElement>(id);
-  b.addEventListener('click', () => send({ type: 'inject', anomaly }));
-  return () => b.classList.toggle('armed', sim?.armed.includes(anomaly) ?? false);
-};
-const quickUpdaters = [quick('gm-hardstart', 'hard-start'), quick('gm-starve', 'fuel-starvation')];
+const quickUpdaters = [...presetBar.querySelectorAll<HTMLButtonElement>('button[data-preset]')].map((b) => {
+  const preset = b.dataset.preset!;
+  b.addEventListener('click', () => send({ type: 'inject', preset }));
+  return () => b.classList.toggle('armed', sim?.armed.includes(preset) ?? false);
+});
 
 function renderStatus() {
   if (!sim) return;
@@ -229,15 +227,16 @@ const recordBtn = $<HTMLButtonElement>('gm-rec-go');
 recFormat.addEventListener('change', () => {
   // WAV cannot say its values are counts
   const wav = recFormat.value === 'wav';
-  recUnits.disabled = wav || specSim;
+  recUnits.disabled = wav;
   if (wav) recUnits.value = 'eu';
 });
-if (specSim) {
-  recUnits.value = 'eu';
-  recUnits.disabled = true;
-  const rate = spec.simulation!.sampleRate;
-  $<HTMLSelectElement>('gm-rec-rate').innerHTML = `<option value="${rate}" selected>${(rate / 1000).toLocaleString('en')} kHz</option>`;
-  const seq = sequenceSeconds(spec.simulation!);
+{
+  // the simulation's rate and the round rates that divide it (every k-th sample), the default near 5 kHz
+  const full = sim0.sampleRate;
+  const rates = [full, ...[100_000, 50_000, 20_000, 10_000, 5000, 2000, 1000].filter((r) => r < full && full % r === 0)];
+  const pick = rates.reduce((a, r) => (Math.abs(Math.log(r / 5000)) < Math.abs(Math.log(a / 5000)) ? r : a), full);
+  $<HTMLSelectElement>('gm-rec-rate').innerHTML = rates.map((r) => `<option value="${r}"${r === pick ? ' selected' : ''}>${(r / 1000).toLocaleString('en')} kHz</option>`).join('');
+  const seq = sequenceSeconds(sim0);
   $<HTMLSelectElement>('gm-rec-seconds').innerHTML = [5, seq, 30].filter((v, i, a) => a.indexOf(v) === i).sort((a, b) => a - b).map((v) => `<option value="${v}"${v === seq ? ' selected' : ''}>${v} s${v === seq ? ' (one sequence)' : ''}</option>`).join('');
 }
 recordBtn.addEventListener('click', () => {
@@ -412,7 +411,7 @@ function faultItem(f: Snapshot, now: number): string {
       f.state !== 'ended' ? `<button type="button" data-clear="${esc(f.uid)}">Clear</button>` : ''
     }</div>
     ${def.params.length ? `<div class="gf-params">${esc(describeParams(f))}</div>` : ''}
-    <div class="gf-timing">${esc(describeTiming(f.timing))}${f.source === 'quick' ? ' · quick anomaly' : ''}</div>
+    <div class="gf-timing">${esc(describeTiming(f.timing))}${f.source.startsWith('preset:') ? ' · quick anomaly' : ''}</div>
     ${f.state === 'active' && f.timing.rampS > 0 ? `<div class="gf-level" title="Strength ${(f.level * 100).toFixed(0)} %"><span style="width:${(f.level * 100).toFixed(0)}%"></span></div>` : ''}
     ${f.state !== 'ended' ? `<details><summary>Clues</summary>${esc(def.clues)}</details>` : ''}
   </li>`;

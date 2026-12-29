@@ -1,24 +1,24 @@
 import { suite, test } from '../harness';
 import { CH } from '../../shared/channels';
 import { TelemetryEngine } from '../../hotfire/gpu/engine';
-import { HotFireSimulator } from '../../gamemaster/sim/hotfire';
 import { nominalPerformance } from '../../shared/operating-point';
+import { bipropSim } from '../biprop-sim';
 
 export const pipelineSuite = suite('7 · End to end: simulator → GPU pipeline', 'src/hotfire/gpu/engine.ts', [
   test(
     'In the steady-state burn, the GPU’s 1-second averages of thrust, O/F, Isp and c* match the simulator’s ground truth within 1 %',
-    'The full pipeline on realistic data: raw ADC counts in, then calibration, derived values and the windowed reduction.',
+    'The full pipeline on realistic data: the Game Master’s simulation of the example biprop in, then derived values and the windowed reduction.',
     async (t) => {
       const fs = 20_000;
       const engine = new TelemetryEngine(t.gpu.ctx, { sampleRate: fs, capacity: 1 << 17, maxChunk: 2000, fftSize: 4096 });
-      const sim = new HotFireSimulator(fs, 1);
+      const sim = await bipropSim(1);
       // run 4.0 s of the test sequence (burn is 1.5 s – 4.5 s) in 50 ms chunks
       for (let k = 0; k < 80; k++) {
         const enc = t.gpu.device.createCommandEncoder();
-        engine.ingest(enc, Float32Array.from(sim.generate(1000)), 1000, 'counts');
+        engine.ingest(enc, sim.generate(1000), 1000, 'eu');
         t.gpu.ctx.submit(enc);
       }
-      t.note(`Simulated time ${sim.t.toFixed(3)} s; phase "${sim.phase()}". Window = last 1.0 s (3.0 – 4.0 s).`);
+      t.note(`Simulated time ${sim.t.toFixed(3)} s; phase "${sim.status().name}". Window = last 1.0 s (3.0 – 4.0 s).`);
       const enc = t.gpu.device.createCommandEncoder();
       engine.analyze(enc, fs, 1000, 512);
       t.gpu.ctx.submit(enc);
@@ -40,11 +40,11 @@ export const pipelineSuite = suite('7 · End to end: simulator → GPU pipeline'
     async (t) => {
       const fs = 20_000;
       const engine = new TelemetryEngine(t.gpu.ctx, { sampleRate: fs, capacity: 1 << 17, maxChunk: 2000, fftSize: 4096 });
-      const sim = new HotFireSimulator(fs, 2);
-      sim.inject('hard-start');
+      const sim = await bipropSim(2);
+      sim.inject('hard-start'); // the Game Master's preset: a spike at the next firing
       for (let k = 0; k < 40; k++) {
         const enc = t.gpu.device.createCommandEncoder();
-        engine.ingest(enc, Float32Array.from(sim.generate(1000)), 1000, 'counts'); // 2.0 s total; ignition at 1.5 s
+        engine.ingest(enc, sim.generate(1000), 1000, 'eu'); // 2.0 s total; ignition at 1.5 s
         t.gpu.ctx.submit(enc);
       }
       const enc = t.gpu.device.createCommandEncoder();
@@ -65,18 +65,19 @@ export const pipelineSuite = suite('7 · End to end: simulator → GPU pipeline'
     async (t) => {
       const fs = 20_000;
       const engine = new TelemetryEngine(t.gpu.ctx, { sampleRate: fs, capacity: 1 << 17, maxChunk: 2000, fftSize: 4096 });
-      const sim = new HotFireSimulator(fs, 3);
+      const sim = await bipropSim(3);
       sim.setMode('pulse');
       for (let k = 0; k < 70; k++) {
         const enc = t.gpu.device.createCommandEncoder();
-        engine.ingest(enc, Float32Array.from(sim.generate(1000)), 1000, 'counts'); // 3.5 s
+        engine.ingest(enc, sim.generate(1000), 1000, 'eu'); // 3.5 s
         t.gpu.ctx.submit(enc);
       }
       const enc = t.gpu.device.createCommandEncoder();
       engine.analyze(enc, 3 * fs, 1000, 512); // last 3.0 s
       t.gpu.ctx.submit(enc);
       await engine.afterSubmit();
-      t.equal('phase', sim.phase(), 'PULSE MODE · 50 ms on / 100 ms off · held');
+      const st = sim.status();
+      t.equal('phase', `${st.name}${st.held ? ' · held' : ''}`, 'PULSE MODE · 50 ms on / 100 ms off · held');
       t.near('valve duty cycle (mean of FV-CMD)', engine.latest!.window[CH.VALVE].mean, 1 / 3, 0.002);
     },
   ),
@@ -87,12 +88,12 @@ export const pipelineSuite = suite('7 · End to end: simulator → GPU pipeline'
     async (t) => {
       const fs = 20_000;
       const engine = new TelemetryEngine(t.gpu.ctx, { sampleRate: fs, capacity: 1 << 18, maxChunk: 2000, fftSize: 4096 });
-      const sim = new HotFireSimulator(fs, 4);
+      const sim = await bipropSim(4);
       sim.setMode('burn');
       const run = (seconds: number) => {
         for (let k = 0; k < seconds * 20; k++) {
           const enc = t.gpu.device.createCommandEncoder();
-          engine.ingest(enc, Float32Array.from(sim.generate(1000)), 1000, 'counts');
+          engine.ingest(enc, sim.generate(1000), 1000, 'eu');
           t.gpu.ctx.submit(enc);
         }
       };
@@ -105,7 +106,7 @@ export const pipelineSuite = suite('7 · End to end: simulator → GPU pipeline'
       };
       run(2);
       const before = await lastSecondOfOF();
-      sim.inject('fuel-starvation');
+      sim.inject('fuel-starvation'); // the preset: a 28 % fuel filter clog for 3 s, starting at once in a firing
       run(1);
       const during = await lastSecondOfOF();
       run(3.5);

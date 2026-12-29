@@ -4,9 +4,12 @@
 -- model steps at a time and gets every sensor's state for each step back as one string.
 
 t, dt = 0, 0.001
+sampleRate = 1000
 command, phase, tPhase = 0, '', 0
 onFor, offFor = 0, 0
 fx = {}
+-- Under the operator console: the stand's valves (by tag, 1 open / 0 shut) and regulator setpoints. nil otherwise.
+stand = nil
 
 local OUT, ORDER, RANGE = {}, {}, {}
 local FIRING = nil
@@ -17,6 +20,9 @@ local FAULTS = {}
 local ERRS, ERR_SEEN = {}, {}
 local lastCmd = 0
 local STEP = 0
+-- the operator console: allowed by the spec, and the command it gives (now, and 0.12 s ahead)
+local CONSOLE_OK, CONSOLE_PHASE = false, { id = 'console', name = 'OPERATOR CONSOLE', seconds = math.huge, command = 0 }
+local EXT_CMD, EXT_AHEAD = 0, 0
 
 local function slot(id)
   local o = OUT[id]
@@ -50,6 +56,13 @@ function band(id, hz, q, rms)
   local o = slot(id)
   local k = o.nb
   o.b[k + 1], o.b[k + 2], o.b[k + 3], o.nb = hz, q, rms, k + 3
+end
+-- Multiply everything a sensor reports this step by k: its value, noise, tones and resonances (a gain error).
+function scale(id, k)
+  local o = slot(id)
+  o.v, o.n = o.v * k, (o.n or 0) * math.abs(k)
+  for j = 2, o.nt, 2 do o.t[j] = o.t[j] * k end
+  for j = 3, o.nb, 3 do o.b[j] = o.b[j] * math.abs(k) end
 end
 -- No noise, tones or resonances on the sensor this step: it reads exactly its value.
 function quiet(id)
@@ -87,11 +100,37 @@ function gauss()
   return r * math.cos(a)
 end
 function clamp(x, a, b) if x < a then return a elseif x > b then return b else return x end end
+-- A source of slow random wander: unit-σ noise through a band-pass filter at hz with quality q, at the
+-- model rate. Call bandnoise(hz, q) once (in the model's top level or init) and the result once per step.
+function bandnoise(hz, q)
+  local w = 2 * math.pi * hz * dt
+  local alpha = math.sin(w) / (2 * q)
+  local a0 = 1 + alpha
+  local b0, b2, a1, a2 = alpha / a0, -alpha / a0, -2 * math.cos(w) / a0, (1 - alpha) / a0
+  -- exact unit σ: the filter's white-noise gain is the energy of its impulse response
+  local e, x1, x2, y1, y2 = 0, 0, 0, 0, 0
+  for i = 0, 1000000 do
+    local x = (i == 0) and 1 or 0
+    local y = b0 * x + b2 * x2 - a1 * y1 - a2 * y2
+    x2, x1, y2, y1 = x1, x, y1, y
+    e = e + y * y
+    if i > 4 and math.abs(y) + math.abs(y2) < 1e-12 then break end
+  end
+  local norm = 1 / math.sqrt(e)
+  x1, x2, y1, y2 = 0, 0, 0, 0
+  return function()
+    local x = gauss()
+    local y = b0 * x + b2 * x2 - a1 * y1 - a2 * y2
+    x2, x1, y2, y1 = x1, x, y1, y
+    return y * norm
+  end
+end
 
 -- ── setup (called by the host) ──────────────────────────────────────────────
 
 function hf_sensor(id, lo, hi)
-  OUT[id] = { v = 0, n = 0, t = {}, nt = 0, b = {}, nb = 0 }
+  -- sent: the noise, tones and resonances last sent to the host (-1: never)
+  OUT[id] = { v = 0, n = 0, t = {}, nt = 0, b = {}, nb = 0, sn = -1, st = {}, snt = -1, sb = {}, snb = -1 }
   ORDER[#ORDER + 1] = id
   RANGE[id] = { lo, hi }
 end
@@ -102,8 +141,9 @@ function hf_phase(id, name, seconds, cmd, on, off, hold)
   PHASE_BY_ID[id] = p
   SEQ = SEQ + seconds
 end
-function hf_setup(stepS, seed)
+function hf_setup(stepS, seed, rate)
   dt = stepS
+  sampleRate = rate
   math.randomseed(seed)
   SENSORS = ORDER
 end
@@ -149,6 +189,7 @@ end
 -- ── the test sequence ───────────────────────────────────────────────────────
 
 local function phaseAt(tt)
+  if MODE == 'console' then return CONSOLE_PHASE, tt - MODE_T0, nil end
   if MODE == 'auto' then
     local tm = tt % SEQ
     local acc = 0
@@ -163,6 +204,7 @@ local function phaseAt(tt)
 end
 
 local function commandAt(p, tp)
+  if p == CONSOLE_PHASE then return EXT_CMD end
   if p.on then
     if (tp % (p.on + p.off)) < p.on - 1e-9 then return p.command end
     return 0
@@ -171,8 +213,20 @@ local function commandAt(p, tp)
 end
 
 function hf_mode(m)
-  if m ~= 'auto' and not PHASE_BY_ID[m] then return end
+  if m == 'console' then
+    if not CONSOLE_OK then return end
+  elseif m ~= 'auto' and not PHASE_BY_ID[m] then return end
   MODE, MODE_T0, LAST_IDX = m, t, nil
+  if m ~= 'console' then stand, EXT_CMD, EXT_AHEAD = nil, 0, 0 end
+end
+function hf_console() CONSOLE_OK = true end
+-- The stand under the console, packed "key\31value\31…" (values are numbers); '' for none.
+function hf_stand(packed)
+  if packed == '' then stand = nil; return end
+  local s, parts = {}, {}
+  for x in (packed .. '\31'):gmatch('(.-)\31') do parts[#parts + 1] = x end
+  for i = 1, #parts - 1, 2 do s[parts[i]] = tonumber(parts[i + 1]) end
+  stand = s
 end
 
 -- "name|seconds into the phase|held (1/0)|command"
@@ -238,8 +292,11 @@ local function lifecycle(cmd)
   local rising = on and not was
   local shutdown = false
   if was and not on then
-    local p, tp = phaseAt(t + 0.12)
-    shutdown = commandAt(p, tp) <= 0.5
+    if MODE == 'console' then shutdown = EXT_AHEAD <= 0.5
+    else
+      local p, tp = phaseAt(t + 0.12)
+      shutdown = commandAt(p, tp) <= 0.5
+    end
   end
   for _, f in ipairs(FAULTS) do
     if f.state == 'armed' then
@@ -266,9 +323,33 @@ end
 
 local initDone = false
 
--- Run n model steps. Per step and sensor, in sensor order: value, noise, the tone count and each
--- tone's hz and amplitude, the resonance count and each one's hz, q and rms; all comma-separated.
-function hf_run(n)
+-- Did a sensor's noise, tones or resonances change since they were last sent? Sizes count as the same
+-- within 0.01 %, frequencies and q within 1e-7 (relative).
+local function same(a, b, tol)
+  local d = a - b
+  if d < 0 then d = -d end
+  local m = a < 0 and -a or a
+  return d <= tol * m + 1e-12
+end
+local function changed(o)
+  if o.nt ~= o.snt or o.nb ~= o.snb or not same(o.n or 0, o.sn, 1e-4) then return true end
+  local t, st = o.t, o.st
+  for j = 1, o.nt, 2 do
+    if not same(t[j], st[j], 1e-7) or not same(t[j + 1], st[j + 1], 1e-4) then return true end
+  end
+  local b, sb = o.b, o.sb
+  for j = 1, o.nb, 3 do
+    if not same(b[j], sb[j], 1e-7) or not same(b[j + 1], sb[j + 1], 1e-7) or not same(b[j + 2], sb[j + 2], 1e-4) then return true end
+  end
+  return false
+end
+
+-- Run n model steps. Per step and sensor, in sensor order, comma-separated: the value; then, only when
+-- they changed, '*', the noise, the tone count and each tone's hz and amplitude, the resonance count and
+-- each one's hz, q and rms. A sensor keeps its last noise, tones and resonances until new ones are sent.
+-- Under the operator console the host passes the firing command for these steps, and what it will be 0.12 s on.
+function hf_run(n, cmd, ahead)
+  if cmd ~= nil then EXT_CMD, EXT_AHEAD = cmd, ahead end
   local buf, bi = {}, 0
   if not initDone then
     initDone = true
@@ -312,14 +393,22 @@ function hf_run(n)
       local o = OUT[id]
       local v = o.v
       if type(v) ~= 'number' or v ~= v then v = 0 end
-      buf[bi + 1], buf[bi + 2], buf[bi + 3] = v, o.n or 0, o.nt // 2
-      bi = bi + 3
-      for j = 1, o.nt do buf[bi + j] = o.t[j] end
-      bi = bi + o.nt
-      buf[bi + 1] = o.nb // 3
       bi = bi + 1
-      for j = 1, o.nb do buf[bi + j] = o.b[j] end
-      bi = bi + o.nb
+      buf[bi] = v
+      if changed(o) then
+        local n = o.n or 0
+        buf[bi + 1], buf[bi + 2], buf[bi + 3] = '*', n, o.nt // 2
+        bi = bi + 3
+        o.sn, o.snt, o.snb = n, o.nt, o.nb
+        local t, st = o.t, o.st
+        for j = 1, o.nt do buf[bi + j] = t[j]; st[j] = t[j] end
+        bi = bi + o.nt
+        buf[bi + 1] = o.nb // 3
+        bi = bi + 1
+        local b, sb = o.b, o.sb
+        for j = 1, o.nb do buf[bi + j] = b[j]; sb[j] = b[j] end
+        bi = bi + o.nb
+      end
     end
     lastCmd = cmd
     STEP = STEP + 1

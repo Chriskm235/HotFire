@@ -7,21 +7,25 @@
  * can show the fault list. Running in a worker keeps the data flowing when the
  * Game Master's window is in the background, where browsers slow page timers down.
  */
-import type { FaultSnapshot, FaultTiming, ParamValue } from './sim/faults';
-import type { Anomaly } from './sim/hotfire';
+import type { FaultTiming } from '../shared/spec/types';
+import type { SpecFaultSnapshot } from './sim/spec-sim';
 import type { ConsoleCommand, ConsoleSnapshot } from './sim/console';
 import type { RecordingFormat, RecordingUnits } from './recording';
 
+export type ParamValue = number | string;
+
 export type PageToWorker =
-  /** kind: a fault of the biprop's library, or a failure mode id of the spec's. */
+  /** kind: a failure mode id of the spec's (one with symptoms). */
   | { type: 'add'; uid: string; spec: { kind: string; params: Record<string, ParamValue>; timing: FaultTiming } }
   | { type: 'clear'; uid: string }
   | { type: 'clear-all' }
-  /** 'auto', a phase id to hold, or (the biprop) 'console'. */
+  /** 'auto', a phase id to hold, or (a spec the stand's console drives) 'console'. */
   | { type: 'mode'; mode: string }
-  | { type: 'inject'; anomaly: Anomaly }
+  /** One of the spec's presets, by id. */
+  | { type: 'inject'; preset: string }
   | { type: 'run'; running: boolean }
   | { type: 'console'; command: ConsoleCommand }
+  /** sampleRate: the simulation's, or a whole division of it (every k-th sample is kept). */
   | { type: 'record'; format: RecordingFormat; units: RecordingUnits; seconds: number; sampleRate: number };
 
 export interface SimState {
@@ -35,12 +39,13 @@ export interface SimState {
   firing: boolean;
   running: boolean;
   mode: string;
-  armed: Anomaly[];
-  faults: Array<Omit<FaultSnapshot, 'kind'> & { kind: string }>;
+  /** Presets (by id) whose failure is armed or active. */
+  armed: string[];
+  faults: SpecFaultSnapshot[];
   /** HotFire viewers heard from recently, and how many of them are showing this stream. */
   viewers: number;
   showing: number;
-  /** The stand controller, for the operator console tab (the biprop only). */
+  /** The stand controller, for the operator console tab (a spec with simulation.console). */
   console?: ConsoleSnapshot;
 }
 

@@ -330,12 +330,37 @@ export interface SimulationDef {
    * at the start, and `restart()`, called each time the sequence starts again (a fresh solid motor, say).
    */
   model: string;
+  /** One-click injections the Game Master offers beside the test mode, e.g. a hard start at the next firing. */
+  presets?: PresetDef[];
+  /**
+   * The stand's operator console can drive this engine (the Game Master's "Operator console" test mode).
+   * The console is the example stand's controller: it needs the stand's sensors (STAND_CONSOLE_SENSORS in
+   * src/shared/stand.ts), sets the firing command itself, and hands the model its valves and regulator
+   * setpoints in the global `stand` (nil in every other mode).
+   */
+  console?: boolean;
+}
+
+/** A one-click failure: a mode with symptoms, its knobs and its timing set. */
+export interface PresetDef {
+  id: string;
+  /** Button text. */
+  label: string;
+  /** Tooltip: what it does. */
+  title?: string;
+  /** The failure mode it injects. */
+  mode: string;
+  params?: Record<string, number | string>;
+  /** Overrides the mode's own timing, field by field. */
+  timing?: Partial<FaultTiming>;
 }
 
 export interface PhaseDef {
   id: string;
   /** Status text, e.g. BURN. */
   name: string;
+  /** Short name for menus, e.g. "Steady-state burn" (default: the name). */
+  label?: string;
   seconds: number;
   /** The firing command's value through the phase (0 or 1). */
   command: number;

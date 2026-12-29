@@ -14,16 +14,21 @@
  *     └──────────────RESET──────────────────────────── ABORT (valve shut, purge 3 s)
  *
  * The controller sees only what the DAQ sees: calibrated readings of the 16
- * channels, sample by sample, with any sensor fault applied. A failed sensor can
+ * channels, scan by scan, with any sensor fault applied. A failed sensor can
  * therefore trip a redline, as it would on a real stand.
  *
- * The simulator (hotfire.ts) owns one of these. In 'console' test mode it takes
- * the main-valve command from `valveCmd()` and the stand's plumbing (tank
- * pressurisation, vents, helium, purge, vacuum pumps) from the fields here.
+ * It drives the engine spec's simulation (spec-sim.ts) of a spec with
+ * `simulation.console`, scanning once per model step (4 kHz for the example
+ * biprop): in the 'console' test mode the simulation takes the main-valve command
+ * from `valveCmd()` and hands the stand's plumbing (tank pressurisation, vents,
+ * helium, purge, vacuum pumps, regulator setpoints) to the model as `stand`.
+ * Its sequences and countdowns are counted in scans.
  */
 import { CH, CHANNELS, ENGINE, NUM_RAW } from '../../shared/channels';
 import { FEED_MODEL, NOMINAL } from '../../shared/operating-point';
-import { STAND_STATES, STAND_VALVE_BY_TAG, type StandSnapshot, type StandStateName } from '../../shared/stand';
+import { STAND_CONSOLE_SENSORS, STAND_STATES, STAND_VALVE_BY_TAG, type StandSnapshot, type StandStateName } from '../../shared/stand';
+import type { EngineSpec } from '../../shared/spec/types';
+import type { StandDriver } from './spec-sim';
 
 /** The controller's states: the stand's firing-control states (src/shared/stand.ts) except 'auto'. */
 export type StandState = Exclude<StandStateName, 'auto'>;
@@ -235,8 +240,8 @@ export interface ConsoleSnapshot {
 const clamp = (v: number, [lo, hi]: readonly [number, number]) => Math.min(hi, Math.max(lo, Number.isFinite(v) ? v : lo));
 
 /**
- * The sequencer counts whole samples, so a 2 s burn at 20 kHz is exactly 40,000 open
- * samples and every pulse of a train is the same length.
+ * The sequencer counts whole scans, so a 2 s burn at 4 kHz is exactly 8,000 open
+ * scans and every pulse of a train is the same length.
  */
 function sequenceSamples(s: FireSequence, rate: number) {
   const r = (sec: number) => Math.round(sec * rate);
@@ -264,7 +269,7 @@ export function describeSequence(s: FireSequence): string {
     : `${s.pulses} pulses, ${s.pulseOnMs} ms on / ${s.pulseOffMs} ms off`;
 }
 
-export class StandConsole {
+export class StandConsole implements StandDriver {
   private readonly dt: number;
   private readonly rate: number;
   inControl = false;
@@ -306,9 +311,16 @@ export class StandConsole {
   private readonly log: ConsoleEvent[] = [];
   private t = 0;
 
-  constructor(sampleRate: number) {
-    this.dt = 1 / sampleRate;
-    this.rate = sampleRate;
+  /**
+   * `scanRate`: scans per second (the simulation's model rate). `index[c]`: where raw channel c of the
+   * stand (PC, PINJ-OX, … in src/shared/channels.ts order) is in the readings `observe` is given.
+   */
+  constructor(
+    scanRate: number,
+    private readonly index: readonly number[] = Array.from({ length: NUM_RAW }, (_, c) => c),
+  ) {
+    this.dt = 1 / scanRate;
+    this.rate = scanRate;
     this.kSmooth = 1 - Math.exp(-this.dt / 0.1);
     this.kPeak = Math.exp(-this.dt / 0.02);
   }
@@ -379,6 +391,17 @@ export class StandConsole {
     return this.valves[side === 0 ? 'vent-ox' : 'vent-fu'];
   }
 
+  /**
+   * The plumbing for the model, packed for the simulation: each valve by tag (1 open), the purge counting
+   * the controller's own, and the regulator setpoints.
+   */
+  inputs(): string {
+    const parts: Array<string | number> = [];
+    for (const id of Object.keys(TAG_OF) as ValveId[]) parts.push(TAG_OF[id], (id === 'purge' ? this.purgeOpen : this.valves[id]) ? 1 : 0);
+    parts.push('setOx', this.setpoint[0], 'setFu', this.setpoint[1]);
+    return parts.join('\x1f');
+  }
+
   /** Main-valve command at time t. Only the sequencer opens the valve. */
   valveCmd(t: number): 0 | 1 {
     return this.state === 'firing' ? sequenceCmd(this.running, Math.round((t - this.fireT0) * this.rate), this.rate) : 0;
@@ -386,12 +409,12 @@ export class StandConsole {
 
   // ── once per sample ───────────────────────────────────────────────────────
 
-  /** Take one sample of calibrated readings (EU). Runs in every mode, so the readouts always work. */
+  /** Take one scan of calibrated readings (EU). Runs in every mode, so the readouts always work. */
   observe(eu: ArrayLike<number>, cmd: 0 | 1, t: number): void {
     const n = this.now;
-    for (let c = 0; c < NUM_RAW; c++) n[c] = eu[c];
-    const ox = eu[CH.MDOT_OX];
-    const fu = eu[CH.MDOT_FU];
+    for (let c = 0; c < NUM_RAW; c++) n[c] = eu[this.index[c]];
+    const ox = n[CH.MDOT_OX];
+    const fu = n[CH.MDOT_FU];
     n[OF] = ox > ENGINE.minFlow_gps && fu > ENGINE.minFlow_gps ? ox / fu : 0;
     if (!this.primed) {
       this.smooth.set(n);
@@ -710,4 +733,14 @@ export class StandConsole {
   get events(): readonly ConsoleEvent[] {
     return this.log;
   }
+}
+
+/** A console for a spec's simulation: it reads the stand's sensors wherever the spec lists them. */
+export function consoleFor(spec: EngineSpec): StandConsole | null {
+  const sim = spec.simulation;
+  if (!sim?.console) return null;
+  const index = STAND_CONSOLE_SENSORS.map((id) => spec.sensors.findIndex((x) => x.id === id));
+  if (index.some((i) => i < 0)) return null;
+  if (CHANNELS.slice(0, NUM_RAW).some((c, i) => c.id !== STAND_CONSOLE_SENSORS[i])) throw new Error('the stand console sensor list is out of step with src/shared/channels.ts');
+  return new StandConsole(sim.modelRate ?? 1000, index);
 }

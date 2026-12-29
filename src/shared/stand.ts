@@ -61,3 +61,9 @@ export const sameSnapshot = (a: StandSnapshot | null, b: StandSnapshot | null): 
   const ka = Object.keys(a.valves);
   return ka.length === Object.keys(b.valves).length && ka.every((k) => a.valves[k] === b.valves[k]);
 };
+
+/**
+ * The sensors the stand's operator console reads, in the order of its readouts: an engine spec with
+ * `simulation.console` must have every one. They are the example biprop stand's analog channels.
+ */
+export const STAND_CONSOLE_SENSORS = ['PC', 'PINJ_OX', 'PINJ_FU', 'PT_OX', 'PT_FU', 'FM_OX', 'FM_FU', 'LC_F', 'TC_WALL', 'TC_THR', 'TC_OXF', 'TC_FUF', 'ACC_X', 'ACC_Y', 'P_CELL', 'FV_CMD'] as const;

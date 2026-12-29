@@ -7,7 +7,7 @@
 import { ExprError, parse, references, typeOf } from './expr';
 import { validateSchematic } from './schematic';
 import { validateFailures } from './failures';
-import { validateSimulation, validateSymptoms } from './simulation';
+import { validatePresets, validateSimulation, validateSymptoms } from './simulation';
 import { ID_PATTERN, SPEC_FORMAT, SPEC_VERSION, type EngineSpec } from './types';
 
 /** Most channels (sensors + derived) a spec may have: the GPU ring and history buffers grow with every channel. */
@@ -181,7 +181,10 @@ export function validateSpec(input: unknown): SpecCheck {
     });
     if (isObj(s.failures) && Array.isArray(s.failures.modes)) validateSymptoms(s.failures.modes, sensors, err);
   }
-  if (s.simulation !== undefined) validateSimulation(s.simulation, sensors, err);
+  if (s.simulation !== undefined) {
+    validateSimulation(s.simulation, sensors, err);
+    if (isObj(s.simulation)) validatePresets(s.simulation.presets, isObj(s.failures) && Array.isArray(s.failures.modes) ? s.failures.modes : [], err);
+  }
 
   return errors.length ? { spec: null, errors } : { spec: { constants: [], derived: [], ...(s as object) } as unknown as EngineSpec, errors };
 }

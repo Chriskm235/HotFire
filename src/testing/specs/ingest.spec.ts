@@ -7,8 +7,10 @@ import { resolveColumn } from '../../hotfire/ingest/channel-map';
 import { binaryTable, parseWav } from '../../hotfire/ingest/decoders';
 import { loadRecording } from '../../hotfire/ingest/transports';
 import { TelemetryEngine } from '../../hotfire/gpu/engine';
-import { HotFireSimulator } from '../../gamemaster/sim/hotfire';
 import { writeRecording, RECORDING_FORMATS } from '../../gamemaster/recording';
+import { euToCounts, sensorCal } from '../../shared/spec/channel-set';
+import { BIPROP } from '../../shared/channels';
+import { BIPROP_RATE, bipropSim } from '../biprop-sim';
 
 /** A hub on a clock the test controls. */
 function rig() {
@@ -196,16 +198,18 @@ export const ingestSuite = suite('10 · Data ingest API: formats, streams and th
     'Every recording format the Game Master writes reads back in HotFire as the same data',
     'The Game Master’s downloads are the worked examples of each format in docs/API.md. Writing with one side and reading with the other checks that the two agree on the format, and not only with themselves.',
     async (t) => {
-      const rate = 1000;
+      const rate = BIPROP_RATE;
       const n = 50;
-      const sim = new HotFireSimulator(rate, 7);
+      const sim = await bipropSim(7);
       sim.setMode('burn');
       sim.generate(rate); // 1 s into the held burn
-      const counts = sim.generate(n);
-      const eu = (ch: number, i: number) => evalCal(CHANNELS[ch].cal, counts[ch * n + i]);
+      const values = sim.generate(n);
+      sim.close();
+      const sensors = BIPROP.spec.sensors;
+      const eu = (ch: number, i: number) => values[ch * n + i];
       for (const f of RECORDING_FORMATS) {
         const { hub, errors } = rig();
-        await loadRecording(hub, new File([writeRecording(counts, n, rate, f.id, 'eu')], `run.${f.ext}`));
+        await loadRecording(hub, new File([writeRecording(values, n, rate, f.id, 'eu', sensors)], `run.${f.ext}`));
         const s = hub.active;
         const d = drain(hub);
         let worst = 0;
@@ -216,13 +220,14 @@ export const ingestSuite = suite('10 · Data ingest API: formats, streams and th
         t.equal(`${f.label}: errors`, errorsOf(errors), 'none');
         t.equal(`${f.label}: sample rate`, s?.meta.sampleRate ?? null, rate);
         t.equal(`${f.label}: samples`, d.count, n);
-        t.isTrue(`${f.label}: all 16 channels within 1e-6 relative (float32 storage)`, worst < 1e-6, `worst ${worst.toExponential(2)}`);
+        t.isTrue(`${f.label}: all 16 channels within 1e-5 relative (the text formats keep the sensor's decimals + 3)`, worst < 1e-5, `worst ${worst.toExponential(2)}`);
       }
       const { hub } = rig();
-      await loadRecording(hub, new File([writeRecording(counts, n, rate, 'csv', 'counts')], 'run.csv'));
+      await loadRecording(hub, new File([writeRecording(values, n, rate, 'csv', 'counts', sensors)], 'run.csv'));
       const d = drain(hub);
+      const pcCal = sensorCal(sensors[CH.PC]);
       t.equal('CSV in ADC counts: units', d.units, 'counts');
-      t.equal('CSV in ADC counts: PC counts, exactly', show(d.ch(CH.PC).slice(0, 3)), show(Array.from(counts.subarray(0, 3))));
+      t.equal('CSV in ADC counts: PC counts, exactly its calibration inverted', show(d.ch(CH.PC).slice(0, 3)), show([0, 1, 2].map((i) => euToCounts(pcCal, values[CH.PC * n + i]))));
     },
   ),
   test(
@@ -299,21 +304,22 @@ export const ingestSuite = suite('10 · Data ingest API: formats, streams and th
     },
   ),
   test(
-    'The Game Master’s live format (uint16 ADC counts, planar) gives HotFire exactly the samples the simulator made',
-    'This is the path the drill uses: simulator in the Game Master’s worker → BroadcastChannel → HotFire’s hub → GPU. Counts are integers below 65,536, so nothing may change on the way.',
+    'The Game Master’s live format (float32 engineering units, planar, columns by sensor id) gives HotFire exactly the samples the simulation made',
+    'This is the path the drill uses: the simulation in the Game Master’s worker → BroadcastChannel → HotFire’s hub → GPU. The values are float32 both ends, so nothing may change on the way.',
     async (t) => {
       const { hub, errors } = rig();
-      const sim = new HotFireSimulator(20_000, 3);
+      const sim = await bipropSim(3);
       sim.generate(30_000); // into the burn
-      const counts = sim.generate(1000);
+      const values = sim.generate(1000);
+      sim.close();
       // the same stream message the Game Master's worker sends (src/gamemaster/worker.ts)
-      hub.handle({ hotfire: 1, type: 'stream', id: 'gm', source: 'Game Master', sampleRate: 20_000, units: 'counts', dtype: 'uint16', layout: 'planar', channels: CHANNELS.slice(0, NUM_RAW).map((c) => c.tag) }, INGEST_CHANNEL);
-      hub.handle({ hotfire: 1, type: 'samples', stream: 'gm', data: Uint16Array.from(counts) }, INGEST_CHANNEL);
+      hub.handle({ hotfire: 1, type: 'stream', id: 'gm', source: 'Game Master', sampleRate: BIPROP_RATE, units: 'eu', dtype: 'float32', layout: 'planar', channels: BIPROP.spec.sensors.map((c) => c.id) }, INGEST_CHANNEL);
+      hub.handle({ hotfire: 1, type: 'samples', stream: 'gm', data: values }, INGEST_CHANNEL);
       const d = drain(hub);
       let diffs = 0;
-      for (let ch = 0; ch < NUM_RAW; ch++) d.ch(ch).forEach((v, i) => (diffs += v === counts[ch * 1000 + i] ? 0 : 1));
+      for (let ch = 0; ch < NUM_RAW; ch++) d.ch(ch).forEach((v, i) => (diffs += v === values[ch * 1000 + i] ? 0 : 1));
       t.equal('errors', errorsOf(errors), 'none');
-      t.equal('units', d.units, 'counts');
+      t.equal('units', d.units, 'eu');
       t.equal('samples per channel', d.count, 1000);
       t.equal('values that differ from the simulator’s (of 16,000)', diffs, 0);
     },

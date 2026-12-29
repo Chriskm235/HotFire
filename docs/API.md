@@ -216,7 +216,7 @@ Consecutive records are batched, so a large file loads quickly.
 
 Raw little-endian numbers, described by the `stream` message: `dtype`, `layout` and `channels`. A payload must hold a whole number of samples across all channels, or it is refused. To replay a binary file, give it an extension (`.bin`, `.raw`, `.dat`, `.f32`, `.f64`, `.i16`, `.u16`, `.i32`, `.u32`) and describe it in the URL, e.g. `?rate=20000&dtype=uint16&layout=planar&units=counts`.
 
-The Game Master streams this way: 20 kHz, `uint16`, `planar`, `counts`, all 16 channels, one message every 20 ms.
+The Game Master streams this way: the spec's sample rate (20 kHz for the biprop), `float32`, `planar`, `eu`, one channel per sensor id, one message every 20 ms.
 
 ### WAV
 

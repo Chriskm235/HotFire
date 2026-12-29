@@ -3,7 +3,8 @@
  * failure mode's symptoms. Structural checks here; the Lua is compiled by the Game Master's
  * simulator (src/gamemaster/sim/spec-sim.ts), which names the same places in its errors.
  */
-import type { FaultTiming, FailureModeDef, PhaseDef, SimulationDef, SymptomParam } from './types';
+import type { FaultTiming, FailureModeDef, PhaseDef, PresetDef, SimulationDef, SymptomParam } from './types';
+import { STAND_CONSOLE_SENSORS } from '../stand';
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 const isStr = (x: unknown): x is string => typeof x === 'string';
@@ -28,6 +29,17 @@ export function defaultParams(m: FailureModeDef): Record<string, number | string
   return Object.fromEntries((m.symptoms?.params ?? []).map((p) => [p.key, p.default]));
 }
 
+/** One-line summary of when a failure starts and stops. */
+export function describeTiming(t: FaultTiming): string {
+  const start = t.start === 'next-ignition' ? 'next ignition' : t.start === 'firing' ? 'when firing' : 'now';
+  const parts = [t.delayS > 0 ? `starts ${start} after ${t.delayS} s` : `starts ${start}`];
+  if (t.rampS > 0) parts.push(`ramps in over ${t.rampS} s`);
+  if (t.durationS > 0) parts.push(`lasts ${t.durationS} s`);
+  if (t.endAtShutdown) parts.push('ends at shutdown');
+  if (!t.durationS && !t.endAtShutdown) parts.push('until cleared');
+  return parts.join(' · ');
+}
+
 /** Length of one pass through the sequence, seconds. */
 export const sequenceSeconds = (sim: SimulationDef) => sim.phases.reduce((a, p) => a + p.seconds, 0);
 
@@ -48,12 +60,43 @@ export function validateSimulation(input: unknown, sensors: Set<string>, err: (w
     else if (ids.has(ph.id) || ph.id === 'auto') err(at, `duplicate phase id "${ph.id}"`);
     else ids.add(ph.id);
     if (!isStr(ph.name) || !ph.name) err(at, 'needs a name');
+    if (ph.label !== undefined && !(isStr(ph.label) && ph.label)) err(at, 'label must be text');
     if (!(isNum(ph.seconds) && ph.seconds > 0)) err(at, 'seconds must be a number above 0');
     if (!isNum(ph.command)) err(at, 'command must be a number (0 or 1)');
     if (ph.pulse !== undefined && !(isObj(ph.pulse) && isNum(ph.pulse.on) && isNum(ph.pulse.off) && ph.pulse.on > 0 && ph.pulse.off > 0)) err(at, 'pulse must give on and off times in seconds, both above 0');
     if (ph.hold !== undefined && typeof ph.hold !== 'boolean') err(at, 'hold must be true or false');
   });
-  void sensors;
+  if (s.console !== undefined) {
+    if (typeof s.console !== 'boolean') err('simulation.console', 'must be true or false');
+    else if (s.console) {
+      const missing = STAND_CONSOLE_SENSORS.filter((id) => !sensors.has(id));
+      if (missing.length) err('simulation.console', `the stand's operator console reads sensors this spec does not have: ${missing.join(', ')}`);
+    }
+  }
+}
+
+/** One-click presets: each names a failure mode with symptoms, and only that mode's knobs. */
+export function validatePresets(input: unknown, modes: unknown[], err: (where: string, msg: string) => void): void {
+  if (input === undefined) return;
+  if (!Array.isArray(input)) return err('simulation.presets', 'must be a list');
+  const ids = new Set<string>();
+  input.forEach((q: Partial<PresetDef>, i) => {
+    const at = `simulation.presets[${i}]${isObj(q) && isStr(q.id) ? ` (${q.id})` : ''}`;
+    if (!isObj(q)) return err(at, 'must be an object');
+    if (!isStr(q.id) || !q.id) err(at, 'needs an id');
+    else if (ids.has(q.id)) err(at, `duplicate preset id "${q.id}"`);
+    else ids.add(q.id);
+    if (!isStr(q.label) || !q.label) err(at, 'needs a label');
+    if (q.title !== undefined && !isStr(q.title)) err(at, 'title must be text');
+    const m = modes.find((x) => isObj(x) && x.id === q.mode) as Record<string, unknown> | undefined;
+    if (!m || !isObj(m.symptoms)) return err(at, `mode ${JSON.stringify(q.mode)} is not a failure mode with symptoms`);
+    const keys = new Set(((m.symptoms as { params?: unknown[] }).params ?? []).map((p) => (isObj(p) ? p.key : '')));
+    if (q.params !== undefined) {
+      if (!isObj(q.params)) err(at, 'params must be an object of knob values');
+      else for (const k of Object.keys(q.params)) if (!keys.has(k)) err(at, `mode ${q.mode} has no knob "${k}"`);
+    }
+    if (q.timing !== undefined && !isObj(q.timing)) err(at, 'timing must be an object');
+  });
 }
 
 /** The symptoms of each failure mode (called with the library's modes). */

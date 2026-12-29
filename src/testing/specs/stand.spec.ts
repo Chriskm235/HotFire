@@ -1,14 +1,13 @@
 import { suite, test } from '../harness';
-import { ADC_MAX, BIPROP, CH, NUM_RAW } from '../../shared/channels';
+import { BIPROP, CH, NUM_RAW } from '../../shared/channels';
 import { STAND_VALVES, type StandSnapshot } from '../../shared/stand';
 import { SampleQueue } from '../../hotfire/ingest/sample-queue';
 import { SourceHub } from '../../hotfire/ingest/hub';
 import { StandLog } from '../../hotfire/stand-log';
 import { schematicSvg } from '../../hotfire/schematic/draw';
-import { HotFireSimulator } from '../../gamemaster/sim/hotfire';
-import { DEFAULT_SEQUENCE, VALVES } from '../../gamemaster/sim/console';
-import { defaultSpec } from '../../gamemaster/sim/faults';
+import { DEFAULT_SEQUENCE, VALVES, consoleFor } from '../../gamemaster/sim/console';
 import { blockMessages } from '../../gamemaster/stream-chunks';
+import { bipropSim } from '../biprop-sim';
 
 /**
  * A source may report the stand's discretes: its firing-control state (SAFE, ARMED,
@@ -124,21 +123,23 @@ export const standSuite = suite('13 · Stand discretes: arm state and valves, sa
 
   test(
     'Game Master → hub: ARMED lands on the command’s sample, FIRING on the first open sample, ABORT on the first shut one',
-    'The simulator runs a console firing with a hard start, its worker’s splitting turns every 20 ms block into messages, and they go through HotFire’s hub and queue into the state log. The state must change on exactly the samples where FV-CMD changes.',
+    'The biprop’s simulation runs a console firing with a hard start, its worker’s splitting turns every 20 ms block into messages, and they go through HotFire’s hub and queue into the state log. The state must change on exactly the samples where FV-CMD changes.',
     async (t) => {
-      const sim = new HotFireSimulator(FS, 51);
+      const sim = await bipropSim(51);
+      const stand = consoleFor(BIPROP.spec)!;
+      sim.setDriver(stand);
       const hub = new SourceHub(() => 0);
       const log = new StandLog();
-      hub.handle({ hotfire: 1, type: 'stream', id: 'gm', source: 'Game Master', sampleRate: FS, units: 'counts', dtype: 'uint16', layout: 'planar' }, 'test');
-      const st = sim.stand.discretes();
+      hub.handle({ hotfire: 1, type: 'stream', id: 'gm', source: 'Game Master', sampleRate: FS, units: 'eu', dtype: 'float32', layout: 'planar' }, 'test');
+      const st = stand.discretes();
       hub.handle({ hotfire: 1, type: 'state', stream: 'gm', stand: st.stand, valves: st.valves }, 'test');
       const valve: number[] = [];
       let taken = 0;
       const run = (seconds: number) => {
         for (let k = 0; k < seconds * 50; k++) {
           const t0 = sim.t;
-          const counts = sim.generate(FS / 50);
-          for (const m of blockMessages('gm', counts, FS / 50, t0, FS, sim.stand.takeChanges())) hub.handle(m, 'test');
+          const values = sim.generate(FS / 50);
+          for (const m of blockMessages('gm', values, NUM_RAW, FS / 50, t0, FS, stand.takeChanges())) hub.handle(m, 'test');
           const d = drain(hub.queue, log, 777, taken);
           valve.push(...d.valve);
           taken = d.taken;
@@ -146,21 +147,22 @@ export const standSuite = suite('13 · Stand discretes: arm state and valves, sa
       };
       run(1);
       t.equal('automatic sequence before the console takes control', log.stateAt(taken - 1)?.stand ?? null, 'auto');
+      stand.takeControl(sim.t);
       sim.setMode('console');
-      sim.console({ cmd: 'key', on: true });
-      sim.console({ cmd: 'area-clear', on: true });
-      sim.console({ cmd: 'sequence', seq: { ...DEFAULT_SEQUENCE, burnS: 2, countdownS: 3 } });
+      stand.command({ cmd: 'key', on: true }, sim.t);
+      stand.command({ cmd: 'area-clear', on: true }, sim.t);
+      stand.command({ cmd: 'sequence', seq: { ...DEFAULT_SEQUENCE, burnS: 2, countdownS: 3 } }, sim.t);
       run(0.5); // a 1 s auto run fires; let the cell pump down
       run(8);
       const armAt = taken;
-      sim.console({ cmd: 'arm' });
-      sim.addFault({ ...defaultSpec('hard-start'), timing: { start: 'next-ignition', delayS: 0, rampS: 0, durationS: 0, endAtShutdown: true } });
-      sim.console({ cmd: 'fire' });
+      stand.command({ cmd: 'arm' }, sim.t);
+      sim.addFault('hard-start', {}, { start: 'next-ignition', delayS: 0, rampS: 0, durationS: 0, endAtShutdown: true });
+      stand.command({ cmd: 'fire' }, sim.t);
       run(4);
-      t.equal('state is ABORT after the hard start', sim.stand.state, 'abort');
+      t.equal('state is ABORT after the hard start', stand.state, 'abort');
       t.equal('ARMED applies from the first sample after the command', log.standSince(armAt), armAt);
       t.equal('… and sample armAt−1 is still SAFE', log.stateAt(armAt - 1)?.stand ?? null, 'safe');
-      const open = valve.indexOf(ADC_MAX, armAt);
+      const open = valve.indexOf(1, armAt);
       const shut = valve.indexOf(0, open);
       t.equal('FIRING begins on the first open FV-CMD sample', log.standSince(open), open);
       t.equal('state on that sample', log.stateAt(open)?.stand ?? null, 'firing');

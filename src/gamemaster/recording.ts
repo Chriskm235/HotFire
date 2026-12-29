@@ -3,11 +3,12 @@
  * (docs/API.md). Useful as test data for HotFire, and as worked examples of
  * each format for anyone writing their own data source.
  *
- * The simulator produces 16-bit ADC counts. With units 'eu' the counts are
- * converted with the stand's calibrations, as a DAQ that reports engineering
- * units would; with 'counts' they are written as they are.
+ * The simulator produces engineering units. With units 'counts' each sensor's
+ * reading is turned back into the 16-bit ADC counts its calibration in the
+ * engine spec maps from, as a DAQ that reports raw counts would.
  */
-import { CHANNELS, NUM_RAW, evalCal } from '../shared/channels';
+import { euToCounts, sensorCal } from '../shared/spec/channel-set';
+import type { SensorDef } from '../shared/spec/types';
 
 export type RecordingFormat = 'csv' | 'tsv' | 'ndjson' | 'json' | 'wav';
 export type RecordingUnits = 'eu' | 'counts';
@@ -28,31 +29,29 @@ interface Column {
   digits: number | null;
 }
 
-/** The biprop simulator's channel-major counts, as columns in the chosen units. */
-function bipropColumns(counts: ArrayLike<number>, n: number, units: RecordingUnits): Column[] {
-  return CHANNELS.slice(0, NUM_RAW).map((c, ch) => ({
-    name: c.tag,
-    value: (i: number) => (units === 'counts' ? counts[ch * n + i] : evalCal(c.cal, counts[ch * n + i])),
-    // enough digits to keep the ADC's resolution
-    digits: units === 'counts' ? null : Math.max(3, c.decimals + 3),
-  }));
-}
-
+/**
+ * A simulation's readings (channel-major float32 in engineering units, one row of n per sensor of the
+ * spec) as a recording file. Columns are named by each sensor's tag (its id if it has none).
+ */
 export function writeRecording(
-  counts: ArrayLike<number>,
+  values: Float32Array,
   n: number,
   sampleRate: number,
   format: RecordingFormat,
   units: RecordingUnits,
+  sensors: readonly SensorDef[],
 ): ArrayBuffer {
   if (format === 'wav' && units !== 'eu') throw new Error('WAV has no place to say the values are ADC counts; write WAV in engineering units');
-  return write(bipropColumns(counts, n, units), n, sampleRate, format, units);
-}
-
-/** A spec simulation's engineering units (channel-major float32), one column per sensor id. */
-export function writeSpecRecording(values: Float32Array, n: number, sampleRate: number, format: RecordingFormat, ids: string[]): ArrayBuffer {
-  const cols = ids.map((name, ch) => ({ name, value: (i: number) => values[ch * n + i], digits: 4 }));
-  return write(cols, n, sampleRate, format, 'eu');
+  const cols: Column[] = sensors.map((c, ch) => {
+    const cal = sensorCal(c);
+    return {
+      name: c.tag ?? c.id,
+      value: units === 'counts' ? (i: number) => euToCounts(cal, values[ch * n + i]) : (i: number) => values[ch * n + i],
+      // enough digits to keep a 16-bit ADC's resolution
+      digits: units === 'counts' ? null : Math.max(3, (c.display?.decimals ?? 1) + 3),
+    };
+  });
+  return write(cols, n, sampleRate, format, units);
 }
 
 function write(cols: Column[], n: number, sampleRate: number, format: RecordingFormat, units: RecordingUnits): ArrayBuffer {

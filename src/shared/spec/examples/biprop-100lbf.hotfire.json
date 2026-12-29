@@ -1384,138 +1384,673 @@
       "on": "Main valve opened",
       "off": "Main valve closed",
       "pulsing": "Main valve pulsing",
-      "steady": [
-        "PC",
-        "LC_F",
-        "OF"
-      ]
+      "steady": ["PC", "LC_F", "OF"]
     },
     "modes": [
       {
         "id": "sensor-open",
         "name": "Sensor open circuit",
         "category": "Sensors & DAQ",
-        "summary": "A broken wire or failed transducer. The channel pins to one end of the ADC range."
+        "summary": "A broken wire or failed transducer. The channel pins to one end of the ADC range.",
+        "symptoms": {
+          "clues": "The channel jumps to a flat line at full scale (or zero) with no noise, while related channels look normal. It may trip a redline that the physics does not support.",
+          "params": [
+            {
+              "key": "channel",
+              "label": "Sensor",
+              "type": "channel",
+              "default": "TC_WALL"
+            },
+            {
+              "key": "rail",
+              "label": "Fails to",
+              "type": "choice",
+              "default": "high",
+              "options": [
+                { "value": "high", "label": "Full scale (thermocouple burn-out)" },
+                { "value": "low", "label": "Zero" }
+              ]
+            }
+          ],
+          "sensors": "-- the channel pins to one end of its range, with no noise\npin(p.channel, p.rail)\n"
+        }
       },
       {
         "id": "sensor-stuck",
         "name": "Frozen sensor",
         "category": "Sensors & DAQ",
-        "summary": "The channel holds the value it had when the fault started, e.g. a hung signal conditioner."
+        "summary": "The channel holds the value it had when the fault started, e.g. a hung signal conditioner.",
+        "symptoms": {
+          "clues": "A perfectly flat trace with σ = 0, which no real sensor produces. It no longer follows the valve or the other channels.",
+          "params": [
+            { "key": "channel", "label": "Sensor", "type": "channel", "default": "PC" }
+          ],
+          "sensors": "-- the reading it had when the fault started, exactly\nif mem.v == nil then mem.v = get(p.channel) end\nout(p.channel, mem.v)\nquiet(p.channel)\n"
+        }
       },
       {
         "id": "sensor-drift",
         "name": "Sensor drift",
         "category": "Sensors & DAQ",
-        "summary": "The reading creeps away from the truth at a steady rate, e.g. a thermal zero shift in a pressure transducer."
+        "summary": "The reading creeps away from the truth at a steady rate, e.g. a thermal zero shift in a pressure transducer.",
+        "symptoms": {
+          "clues": "A slow ramp on one channel that the physics does not explain: the redundant or related channels stay put.",
+          "params": [
+            { "key": "channel", "label": "Sensor", "type": "channel", "default": "PT_OX" },
+            {
+              "key": "rate",
+              "label": "Drift rate",
+              "type": "number",
+              "min": -20,
+              "max": 20,
+              "step": 0.5,
+              "unit": "EU/s",
+              "default": 5
+            }
+          ],
+          "sensors": "-- creeps away from the truth at a steady rate\nout(p.channel, get(p.channel) + p.rate * age)\n"
+        }
       },
       {
         "id": "sensor-bias",
         "name": "Calibration error",
         "category": "Sensors & DAQ",
-        "summary": "Wrong calibration coefficients were loaded: a gain error and an offset."
+        "summary": "Wrong calibration coefficients were loaded: a gain error and an offset.",
+        "symptoms": {
+          "clues": "The channel is steady but wrong. Derived values that use it (O/F, Isp, c*) move, and it disagrees with channels that should match it.",
+          "params": [
+            { "key": "channel", "label": "Sensor", "type": "channel", "default": "FM_OX" },
+            {
+              "key": "gain",
+              "label": "Gain error",
+              "type": "number",
+              "min": -30,
+              "max": 30,
+              "step": 1,
+              "unit": "%",
+              "default": 10
+            },
+            {
+              "key": "offset",
+              "label": "Offset",
+              "type": "number",
+              "min": -50,
+              "max": 50,
+              "step": 0.5,
+              "unit": "EU",
+              "default": 0
+            }
+          ],
+          "sensors": "-- wrong gain and offset: everything the channel reports is scaled, then shifted\nscale(p.channel, 1 + level * p.gain / 100)\nout(p.channel, get(p.channel) + level * p.offset)\n"
+        }
       },
       {
         "id": "sensor-noise",
         "name": "Ground loop / EMI pickup",
         "category": "Sensors & DAQ",
-        "summary": "A ground loop or a nearby power cable puts mains hum and broadband noise on the channel."
+        "summary": "A ground loop or a nearby power cable puts mains hum and broadband noise on the channel.",
+        "symptoms": {
+          "clues": "σ on one channel jumps while its mean stays the same. The trace thickens with a regular ripple at the mains frequency and its 3rd harmonic.",
+          "params": [
+            { "key": "channel", "label": "Sensor", "type": "channel", "default": "LC_F" },
+            {
+              "key": "amplitude",
+              "label": "Amplitude",
+              "type": "number",
+              "min": 0.2,
+              "max": 10,
+              "step": 0.1,
+              "unit": "% of span",
+              "default": 2
+            },
+            {
+              "key": "hz",
+              "label": "Mains frequency",
+              "type": "choice",
+              "default": "60",
+              "options": [
+                { "value": "60", "label": "60 Hz" },
+                { "value": "50", "label": "50 Hz" }
+              ]
+            }
+          ],
+          "sensors": "-- mains hum and its 3rd harmonic, plus broadband pickup, sized to the channel's span\nlocal lo, hi = range(p.channel)\nlocal a = level * p.amplitude / 100 * (hi - lo)\nlocal hz = tonumber(p.hz)\ntone(p.channel, hz, a)\ntone(p.channel, 3 * hz, 0.35 * a)\nlocal _, n = get(p.channel)\nnoise(p.channel, math.sqrt(n * n + (0.4 * a) ^ 2))\n"
+        }
       },
       {
         "id": "sensor-intermittent",
         "name": "Intermittent connector",
         "category": "Sensors & DAQ",
-        "summary": "A loose connector makes and breaks contact, so the channel glitches to a rail for a few milliseconds at a time."
+        "summary": "A loose connector makes and breaks contact, so the channel glitches to a rail for a few milliseconds at a time.",
+        "symptoms": {
+          "clues": "Narrow spikes to full scale or zero on one channel. The min/max envelope shows them even when they are a single sample wide.",
+          "params": [
+            {
+              "key": "channel",
+              "label": "Sensor",
+              "type": "channel",
+              "default": "TC_THR"
+            },
+            {
+              "key": "rate",
+              "label": "Glitches",
+              "type": "number",
+              "min": 0.5,
+              "max": 30,
+              "step": 0.5,
+              "unit": "per s",
+              "default": 4
+            }
+          ],
+          "sensors": "-- the connector breaks contact at random, for 1-20 ms at a time, to either rail\nif t >= (mem.till or -1) and rand() < p.rate * level * dt then\n  mem.till = t + uniform(0.001, 0.02)\n  mem.high = rand() < 0.5\nend\nif mem.till and t < mem.till then pin(p.channel, mem.high and 'high' or 'low') end\n"
+        }
       },
       {
         "id": "leak",
         "name": "Propellant leak",
         "category": "Feed system",
-        "summary": "Propellant escapes into the vacuum cell, either from the feed line (always) or from the injector manifold (only while the valve is open)."
+        "summary": "Propellant escapes into the vacuum cell, either from the feed line (always) or from the injector manifold (only while the valve is open).",
+        "symptoms": {
+          "clues": "Feed-line leak: the flowmeter reads flow with the valve shut, the run tank sags and P-CELL rises between firings. Manifold leak: the flowmeter looks normal but Pc, thrust, Isp and c* are low for the metered flow, and P-CELL runs high.",
+          "params": [
+            {
+              "key": "side",
+              "label": "Propellant",
+              "type": "choice",
+              "default": "ox",
+              "options": [
+                { "value": "ox", "label": "Oxidiser (MON-3)" },
+                { "value": "fu", "label": "Fuel (MMH)" }
+              ]
+            },
+            {
+              "key": "location",
+              "label": "Location",
+              "type": "choice",
+              "default": "feed",
+              "options": [
+                { "value": "feed", "label": "Feed line (upstream of main valve)" },
+                { "value": "manifold", "label": "Injector manifold (downstream)" }
+              ]
+            },
+            {
+              "key": "rate",
+              "label": "Leak rate",
+              "type": "number",
+              "min": 1,
+              "max": 40,
+              "step": 1,
+              "unit": "g/s",
+              "default": 12
+            }
+          ],
+          "physics": "-- downstream of the meter: in the feed line always, in the injector manifold only with the valve open\nlocal e = perSide(p.location == 'manifold' and 'leakManifold' or 'leakFeed', 0)\nfor _, i in ipairs(sidesOf(p.side)) do e[i] = e[i] + p.rate * level end\n"
+        }
       },
       {
         "id": "clog",
         "name": "Clog / partial blockage",
         "category": "Feed system",
-        "summary": "Debris or frozen propellant restricts one side. The location decides which pressures move."
+        "summary": "Debris or frozen propellant restricts one side. The location decides which pressures move.",
+        "symptoms": {
+          "clues": "Flow on one side drops, so O/F moves (fuel clog → O/F redline) and Pc falls. A filter clog lowers the injector pressure; clogged injector orifices raise it toward tank pressure.",
+          "params": [
+            {
+              "key": "side",
+              "label": "Propellant",
+              "type": "choice",
+              "default": "fu",
+              "options": [
+                { "value": "ox", "label": "Oxidiser (MON-3)" },
+                { "value": "fu", "label": "Fuel (MMH)" }
+              ]
+            },
+            {
+              "key": "location",
+              "label": "Location",
+              "type": "choice",
+              "default": "filter",
+              "options": [
+                { "value": "filter", "label": "Feed filter" },
+                { "value": "injector", "label": "Injector orifices" }
+              ]
+            },
+            {
+              "key": "severity",
+              "label": "Flow reduction",
+              "type": "number",
+              "min": 5,
+              "max": 80,
+              "step": 1,
+              "unit": "%",
+              "default": 28
+            }
+          ],
+          "timing": { "rampS": 1.5 },
+          "physics": "local f = perSide('flowMul', 1)\nfor _, i in ipairs(sidesOf(p.side)) do\n  f[i] = f[i] * (1 - p.severity / 100 * level)\n  if p.location == 'injector' then perSide('injClog', false)[i] = true end\nend\n"
+        }
       },
       {
         "id": "cavitation",
         "name": "Cavitation",
         "category": "Feed system",
-        "summary": "Pressure at a venturi or valve falls to the propellant’s vapour pressure. Vapour bubbles form and collapse."
+        "summary": "Pressure at a venturi or valve falls to the propellant’s vapour pressure. Vapour bubbles form and collapse.",
+        "symptoms": {
+          "clues": "Flow on one side drops and becomes ragged (σ up several times), injector pressure flickers, and high-frequency crackle around 5.5 kHz appears in the vibration spectrum. Only while propellant is flowing.",
+          "params": [
+            {
+              "key": "side",
+              "label": "Propellant",
+              "type": "choice",
+              "default": "ox",
+              "options": [
+                { "value": "ox", "label": "Oxidiser (MON-3)" },
+                { "value": "fu", "label": "Fuel (MMH)" }
+              ]
+            },
+            {
+              "key": "intensity",
+              "label": "Intensity",
+              "type": "number",
+              "min": 10,
+              "max": 100,
+              "step": 5,
+              "unit": "%",
+              "default": 60
+            }
+          ],
+          "physics": "-- vapour chokes the flow a little and makes it ragged; the model adds the crackle\nlocal k = p.intensity / 100 * level\nlocal c, f = perSide('cav', 0), perSide('flowMul', 1)\nfor _, i in ipairs(sidesOf(p.side)) do\n  c[i] = math.max(c[i], k)\n  f[i] = f[i] * (1 - 0.15 * k)\nend\n"
+        }
       },
       {
         "id": "gas-ingestion",
         "name": "Helium ingestion",
         "category": "Feed system",
-        "summary": "Helium pressurant gets into one propellant line. Bubbly: helium dissolved in the propellant comes out of solution as fine bubbles. Slugs: pockets of ullage gas are drawn into the outlet (a failed diaphragm or a sloshing tank) and pass through in bursts."
+        "summary": "Helium pressurant gets into one propellant line. Bubbly: helium dissolved in the propellant comes out of solution as fine bubbles. Slugs: pockets of ullage gas are drawn into the outlet (a failed diaphragm or a sloshing tank) and pass through in bursts.",
+        "symptoms": {
+          "clues": "The turbine flowmeter counts gas as liquid, so it reads about normal while less propellant actually reaches the chamber. Pc and thrust fall and turn rough at low frequency; Isp and c* (computed from the metered flow) come out low, but O/F looks normal. Unlike a manifold leak, P-CELL stays normal. Slugs show as sharp, brief Pc dropouts with flowmeter spikes.",
+          "params": [
+            {
+              "key": "side",
+              "label": "Propellant",
+              "type": "choice",
+              "default": "ox",
+              "options": [
+                { "value": "ox", "label": "Oxidiser (MON-3)" },
+                { "value": "fu", "label": "Fuel (MMH)" }
+              ]
+            },
+            {
+              "key": "mode",
+              "label": "Form",
+              "type": "choice",
+              "default": "bubbly",
+              "options": [
+                { "value": "bubbly", "label": "Bubbly (dissolved helium coming out)" },
+                { "value": "slug", "label": "Gas slugs (ullage drawn into the outlet)" }
+              ]
+            },
+            {
+              "key": "void",
+              "label": "Gas fraction (bubbly)",
+              "type": "number",
+              "min": 2,
+              "max": 50,
+              "step": 1,
+              "unit": "% by volume",
+              "default": 15
+            },
+            {
+              "key": "rate",
+              "label": "Slugs (slug mode)",
+              "type": "number",
+              "min": 0.5,
+              "max": 10,
+              "step": 0.5,
+              "unit": "per s",
+              "default": 3
+            }
+          ],
+          "timing": { "rampS": 1 },
+          "physics": "local g = perSide('gas', 0)\nfor _, i in ipairs(sidesOf(p.side)) do\n  if p.mode == 'slug' then\n    -- a slug of ullage gas, 20-60 ms long and 85 % gas, arriving at random\n    if t >= (mem.till or -1) and rand() < p.rate * level * dt then mem.till = t + uniform(0.02, 0.06) end\n    if mem.till and t < mem.till then g[i] = math.max(g[i], 0.85) end\n  else\n    g[i] = math.max(g[i], p.void / 100 * level)\n  end\nend\n"
+        }
       },
       {
         "id": "regulator",
         "name": "Pressurant regulator failure",
         "category": "Feed system",
-        "summary": "The helium regulator fails open (tank pressure creeps up) or droops (tank pressure sags)."
+        "summary": "The helium regulator fails open (tank pressure creeps up) or droops (tank pressure sags).",
+        "symptoms": {
+          "clues": "A run-tank pressure walks toward and through its redline. Flow on that side follows √ΔP, so O/F and Pc move with it.",
+          "params": [
+            {
+              "key": "side",
+              "label": "Propellant",
+              "type": "choice",
+              "default": "ox",
+              "options": [
+                { "value": "ox", "label": "Oxidiser (MON-3)" },
+                { "value": "fu", "label": "Fuel (MMH)" },
+                { "value": "both", "label": "Both (common regulator)" }
+              ]
+            },
+            {
+              "key": "mode",
+              "label": "Failure",
+              "type": "choice",
+              "default": "creep",
+              "options": [
+                { "value": "creep", "label": "Fails open (overpressure)" },
+                { "value": "droop", "label": "Droops (underpressure)" }
+              ]
+            },
+            {
+              "key": "magnitude",
+              "label": "Pressure change",
+              "type": "number",
+              "min": 5,
+              "max": 120,
+              "step": 5,
+              "unit": "psi",
+              "default": 60
+            }
+          ],
+          "timing": { "rampS": 4 },
+          "physics": "local r = perSide('regOffset', 0)\nlocal sign = p.mode == 'droop' and -1 or 1\nfor _, i in ipairs(sidesOf(p.side)) do r[i] = r[i] + sign * p.magnitude * level end\n"
+        }
       },
       {
         "id": "valve",
         "name": "Main valve malfunction",
         "category": "Feed system",
-        "summary": "The main propellant valve sticks part-open, actuates slowly, or fails to close on cutoff."
+        "summary": "The main propellant valve sticks part-open, actuates slowly, or fails to close on cutoff.",
+        "symptoms": {
+          "clues": "FV-CMD shows the command, not the valve position. Stuck part-open: Pc and flows plateau low. Slow: start-up and shutdown edges smear out, pulses never reach full Pc. Fails to close: flow and Pc continue after FV-CMD drops to 0.",
+          "params": [
+            {
+              "key": "mode",
+              "label": "Failure",
+              "type": "choice",
+              "default": "fail-close",
+              "options": [
+                { "value": "fail-close", "label": "Fails to close" },
+                { "value": "stuck", "label": "Sticks part-open" },
+                { "value": "slow", "label": "Slow actuation" }
+              ]
+            },
+            {
+              "key": "position",
+              "label": "Stuck position",
+              "type": "number",
+              "min": 5,
+              "max": 95,
+              "step": 5,
+              "unit": "% open",
+              "default": 30
+            },
+            {
+              "key": "stroke",
+              "label": "Stroke time (slow mode)",
+              "type": "number",
+              "min": 10,
+              "max": 500,
+              "step": 10,
+              "unit": "ms",
+              "default": 120
+            }
+          ],
+          "physics": "local pos = p.position / 100\nif p.mode == 'fail-close' then fx.valveMin = math.max(fx.valveMin or 0, pos * level)\nelseif p.mode == 'stuck' then fx.valveMax = math.min(fx.valveMax or 1, 1 + (pos - 1) * level)\nelse fx.valveTau = math.max(fx.valveTau or 0.0025, p.stroke / 1000 / 3 * level) end\n"
+        }
       },
       {
         "id": "hard-start",
         "name": "Hard start",
         "category": "Combustion",
-        "summary": "Ignition is late, propellant pools in the chamber, then lights all at once."
+        "summary": "Ignition is late, propellant pools in the chamber, then lights all at once.",
+        "symptoms": {
+          "clues": "A sharp Pc spike over the 160 psia redline in the first few milliseconds of a firing, a thrust kick, the load cell ringing, and a vibration burst.",
+          "params": [
+            {
+              "key": "spike",
+              "label": "Pressure spike",
+              "type": "number",
+              "min": 20,
+              "max": 250,
+              "step": 5,
+              "unit": "psia",
+              "default": 140
+            },
+            {
+              "key": "delay",
+              "label": "Ignition delay",
+              "type": "number",
+              "min": 1,
+              "max": 30,
+              "step": 1,
+              "unit": "ms",
+              "default": 6
+            }
+          ],
+          "timing": { "start": "next-ignition", "endAtShutdown": true },
+          "physics": "-- at every ignition (and at once if it starts mid-firing) the pooled propellant lights late, all at once\nif command > 0.5 and (onFor == 0 or age == 0) then mem.t0 = t + p.delay / 1000 end\nif mem.t0 and t <= mem.t0 + 0.05 then fx.hardStart = { mem.t0, p.spike } end\n"
+        }
       },
       {
         "id": "chug",
         "name": "Chugging (low-frequency instability)",
         "category": "Combustion",
-        "summary": "The feed system and chamber couple and oscillate together, typically at 100–300 Hz."
+        "summary": "The feed system and chamber couple and oscillate together, typically at 100–300 Hz.",
+        "symptoms": {
+          "clues": "A large sinusoid on Pc and thrust, with the injector pressures swinging against it. A tone appears low in the vibration spectrum.",
+          "params": [
+            {
+              "key": "hz",
+              "label": "Frequency",
+              "type": "number",
+              "min": 40,
+              "max": 400,
+              "step": 5,
+              "unit": "Hz",
+              "default": 180
+            },
+            {
+              "key": "amplitude",
+              "label": "Amplitude",
+              "type": "number",
+              "min": 2,
+              "max": 40,
+              "step": 1,
+              "unit": "% of Pc",
+              "default": 15
+            }
+          ],
+          "timing": { "rampS": 0.5 },
+          "physics": "-- feed system and chamber oscillate together: Pc and thrust swing, the injector pressures swing against them\nmem.ph = ((mem.ph or 0) + 2 * math.pi * p.hz * dt) % (2 * math.pi)\nlocal osc = p.amplitude / 100 * level * math.sin(mem.ph)\nfx.pcOsc = (fx.pcOsc or 0) + osc\nfx.injOsc = (fx.injOsc or 0) - 0.6 * osc\nfx.accX = (fx.accX or 0) + 10 * osc * chamberFrac\nfx.accY = (fx.accY or 0) + 6 * osc * chamberFrac\n"
+        }
       },
       {
         "id": "acoustic",
         "name": "Acoustic combustion instability",
         "category": "Combustion",
-        "summary": "A high-frequency chamber acoustic mode (e.g. first tangential) locks in with the combustion. It scrubs the wall and can burn through in seconds."
+        "summary": "A high-frequency chamber acoustic mode (e.g. first tangential) locks in with the combustion. It scrubs the wall and can burn through in seconds.",
+        "symptoms": {
+          "clues": "A strong narrow peak in the vibration spectrum at the mode frequency, accelerometers over their ±25 g redlines, Pc σ up sharply, and wall and throat temperatures climbing toward their redlines.",
+          "params": [
+            {
+              "key": "hz",
+              "label": "Mode frequency",
+              "type": "number",
+              "min": 2500,
+              "max": 9500,
+              "step": 50,
+              "unit": "Hz",
+              "default": 6200
+            },
+            {
+              "key": "amplitude",
+              "label": "Amplitude",
+              "type": "number",
+              "min": 2,
+              "max": 40,
+              "step": 1,
+              "unit": "% of Pc",
+              "default": 20
+            }
+          ],
+          "timing": { "rampS": 0.3 },
+          "physics": "-- a chamber acoustic mode: a tone on Pc (and the injector manifolds, which sit on it) and both\n-- accelerometers, and the scrubbing heats the wall\nlocal a = p.amplitude / 100 * level\nfor _, id in ipairs({ 'PC', 'PINJ_OX', 'PINJ_FU' }) do tone(id, p.hz, a * pcNominal * chamberFrac) end\ntone('ACC_X', p.hz, 160 * a * chamberFrac)\ntone('ACC_Y', p.hz, 120 * a * chamberFrac)\nfx.coolingExtra = (fx.coolingExtra or 0) + 15 * p.amplitude * level\n"
+        }
       },
       {
         "id": "no-light",
         "name": "Ignition failure (no light)",
         "category": "Combustion",
-        "summary": "Propellants flow but do not burn, e.g. frozen oxidiser or contaminated fuel."
+        "summary": "Propellants flow but do not burn, e.g. frozen oxidiser or contaminated fuel.",
+        "symptoms": {
+          "clues": "Normal flows and valve command, but Pc stays at a few psia, thrust near zero, temperatures do not rise, and P-CELL climbs. Isp and c* collapse.",
+          "timing": { "start": "next-ignition", "endAtShutdown": true },
+          "physics": "fx.noLight = math.max(fx.noLight or 0, level)\n"
+        }
       },
       {
         "id": "throat-erosion",
         "name": "Throat erosion",
         "category": "Engine & stand hardware",
-        "summary": "The nozzle throat ablates and gets wider while the engine fires."
+        "summary": "The nozzle throat ablates and gets wider while the engine fires.",
+        "symptoms": {
+          "clues": "Pc falls steadily at constant flow while thrust barely moves. c* (computed with the design throat area) falls with Pc.",
+          "params": [
+            {
+              "key": "rate",
+              "label": "Area growth",
+              "type": "number",
+              "min": 0.5,
+              "max": 20,
+              "step": 0.5,
+              "unit": "% per s firing",
+              "default": 4
+            }
+          ],
+          "physics": "-- the throat grows only while propellant burns through it, up to 60 %\nmem.growth = math.min(0.6, (mem.growth or 0) + p.rate / 100 * level * chamberFrac * dt)\nfx.throatMul = (fx.throatMul or 1) * (1 + mem.growth)\n"
+        }
       },
       {
         "id": "cooling-loss",
         "name": "Loss of film cooling",
         "category": "Engine & stand hardware",
-        "summary": "A blocked film-cooling orifice lets a hot streak reach the chamber wall."
+        "summary": "A blocked film-cooling orifice lets a hot streak reach the chamber wall.",
+        "symptoms": {
+          "clues": "TC-WALL and TC-THR climb well past their normal firing temperatures and through their redlines, with Pc, flows and thrust all normal.",
+          "params": [
+            {
+              "key": "extra",
+              "label": "Extra wall heating",
+              "type": "number",
+              "min": 50,
+              "max": 600,
+              "step": 10,
+              "unit": "°C",
+              "default": 350
+            }
+          ],
+          "timing": { "rampS": 2 },
+          "physics": "fx.coolingExtra = (fx.coolingExtra or 0) + p.extra * level\n"
+        }
       },
       {
         "id": "loose-mount",
         "name": "Loose thrust-stand mount",
         "category": "Engine & stand hardware",
-        "summary": "A loose bolt in the thrust-stand flexure lowers its stiffness and damping."
+        "summary": "A loose bolt in the thrust-stand flexure lowers its stiffness and damping.",
+        "symptoms": {
+          "clues": "Thrust rings longer and at a lower frequency after every start, stop and pulse. The mean thrust is still right.",
+          "params": [
+            {
+              "key": "hz",
+              "label": "New natural frequency",
+              "type": "number",
+              "min": 20,
+              "max": 100,
+              "step": 5,
+              "unit": "Hz",
+              "default": 45
+            }
+          ],
+          "physics": "fx.mountHz = 110 + (p.hz - 110) * level\nfx.mountZeta = 0.12 - 0.09 * level\n"
+        }
       },
       {
         "id": "vibration",
         "name": "Mysterious vibration",
         "category": "Engine & stand hardware",
-        "summary": "An unexplained tone on the injector accelerometers: a loose fitting, a facility pump, or a cracked bracket."
+        "summary": "An unexplained tone on the injector accelerometers: a loose fitting, a facility pump, or a cracked bracket.",
+        "symptoms": {
+          "clues": "A new narrow peak in the vibration spectrum that does not match the known 2.1 kHz and 3.65 kHz resonances. \"Always\" means it is there with the engine off, so it is not from combustion.",
+          "params": [
+            {
+              "key": "hz",
+              "label": "Frequency",
+              "type": "number",
+              "min": 20,
+              "max": 9500,
+              "step": 5,
+              "unit": "Hz",
+              "default": 780
+            },
+            {
+              "key": "amplitude",
+              "label": "Amplitude",
+              "type": "number",
+              "min": 0.2,
+              "max": 30,
+              "step": 0.2,
+              "unit": "g",
+              "default": 6
+            },
+            {
+              "key": "axis",
+              "label": "Axis",
+              "type": "choice",
+              "default": "x",
+              "options": [
+                { "value": "x", "label": "X" },
+                { "value": "y", "label": "Y" },
+                { "value": "both", "label": "X and Y" }
+              ]
+            },
+            {
+              "key": "source",
+              "label": "Present",
+              "type": "choice",
+              "default": "always",
+              "options": [
+                { "value": "always", "label": "Always (facility / structure)" },
+                { "value": "firing", "label": "Only while firing" }
+              ]
+            },
+            {
+              "key": "wander",
+              "label": "Frequency wander",
+              "type": "number",
+              "min": 0,
+              "max": 20,
+              "step": 1,
+              "unit": "%",
+              "default": 0
+            }
+          ],
+          "physics": "local hz = p.hz * (1 + p.wander / 100 * math.sin(2 * math.pi * 0.25 * t))\nlocal a = p.amplitude * level * (p.source == 'firing' and chamberFrac or 1)\nif p.axis ~= 'y' then tone('ACC_X', hz, a) end\nif p.axis ~= 'x' then tone('ACC_Y', hz, a) end\n"
+        }
       },
       {
         "id": "vacuum-pump",
         "name": "Vacuum pump trip",
         "category": "Facility",
-        "summary": "The cell’s vacuum pumps stop. Exhaust and outgassing accumulate in the cell."
+        "summary": "The cell’s vacuum pumps stop. Exhaust and outgassing accumulate in the cell.",
+        "symptoms": {
+          "clues": "P-CELL stops recovering and climbs through its 20 torr redline while firing. Thrust falls by back-pressure × nozzle exit area even though Pc is normal.",
+          "physics": "fx.vacTrip = true\n"
+        }
       }
     ],
     "rules": [
@@ -1539,9 +2074,7 @@
           "ACC_Y",
           "P_CELL"
         ],
-        "channels": [
-          "{ch}"
-        ],
+        "channels": ["{ch}"],
         "sensor": true,
         "persist": 0.1,
         "check": "local p = pinned(ch)\nif p then return 2, tag(ch) .. ' pinned at ' .. railName(ch, p), 'flat at the rail, σ ' .. prec(sd(ch), 2) end\nreturn 0",
@@ -1583,9 +2116,7 @@
           "ACC_Y",
           "P_CELL"
         ],
-        "channels": [
-          "{ch}"
-        ],
+        "channels": ["{ch}"],
         "sensor": true,
         "persist": 0,
         "clear": 3,
@@ -1621,9 +2152,7 @@
           "ACC_X",
           "ACC_Y"
         ],
-        "channels": [
-          "{ch}"
-        ],
+        "channels": ["{ch}"],
         "sensor": true,
         "persist": 0.3,
         "check": "local typ = typical(ch)\nif typ == nil or typ == 0 or pinned(ch) then return nil end\nif sd(ch) <= 1e-6 * span(ch) then return 2, tag(ch) .. ' frozen at ' .. f1(m(ch)) .. ' ' .. unit(ch), 'σ = 0 over 100 ms (typically ' .. num(typ) .. ' ' .. unit(ch) .. ')' end\nreturn 0",
@@ -1638,14 +2167,8 @@
       {
         "id": "noisy:{ch}",
         "title": "{tag} unusually noisy",
-        "each": [
-          "PC",
-          "PINJ_OX",
-          "PINJ_FU"
-        ],
-        "channels": [
-          "{ch}"
-        ],
+        "each": ["PC", "PINJ_OX", "PINJ_FU"],
+        "channels": ["{ch}"],
         "sensor": true,
         "persist": 0.5,
         "clear": 1.5,
@@ -1681,13 +2204,8 @@
       {
         "id": "noisy:{ch}",
         "title": "{tag} unusually noisy",
-        "each": [
-          "FM_OX",
-          "FM_FU"
-        ],
-        "channels": [
-          "{ch}"
-        ],
+        "each": ["FM_OX", "FM_FU"],
+        "channels": ["{ch}"],
         "sensor": true,
         "persist": 0.5,
         "clear": 1.5,
@@ -1713,12 +2231,8 @@
       {
         "id": "noisy:{ch}",
         "title": "{tag} unusually noisy",
-        "each": [
-          "LC_F"
-        ],
-        "channels": [
-          "{ch}"
-        ],
+        "each": ["LC_F"],
+        "channels": ["{ch}"],
         "sensor": true,
         "persist": 0.5,
         "clear": 1.5,
@@ -1744,13 +2258,8 @@
       {
         "id": "noisy:{ch}",
         "title": "{tag} unusually noisy",
-        "each": [
-          "ACC_X",
-          "ACC_Y"
-        ],
-        "channels": [
-          "{ch}"
-        ],
+        "each": ["ACC_X", "ACC_Y"],
+        "channels": ["{ch}"],
         "sensor": true,
         "persist": 0.5,
         "clear": 1.5,
@@ -1786,17 +2295,8 @@
       {
         "id": "noisy:{ch}",
         "title": "{tag} unusually noisy",
-        "each": [
-          "PT_OX",
-          "PT_FU",
-          "TC_WALL",
-          "TC_THR",
-          "TC_OXF",
-          "TC_FUF"
-        ],
-        "channels": [
-          "{ch}"
-        ],
+        "each": ["PT_OX", "PT_FU", "TC_WALL", "TC_THR", "TC_OXF", "TC_FUF"],
+        "channels": ["{ch}"],
         "sensor": true,
         "persist": 0.5,
         "clear": 1.5,
@@ -1817,22 +2317,8 @@
         "id": "pc-low",
         "title": "Chamber pressure low for the metered flow",
         "part": "chamber",
-        "channels": [
-          "PC",
-          "FM_OX",
-          "FM_FU"
-        ],
-        "needs": [
-          "PC",
-          "FM_OX",
-          "FM_FU",
-          "FV_CMD",
-          "LC_F",
-          "P_CELL",
-          "PT_OX",
-          "PT_FU",
-          "TC_WALL"
-        ],
+        "channels": ["PC", "FM_OX", "FM_FU"],
+        "needs": ["PC", "FM_OX", "FM_FU", "FV_CMD", "LC_F", "P_CELL", "PT_OX", "PT_FU", "TC_WALL"],
         "persist": 0.3,
         "check": "local r = pcRatio()\nif not firing or r == nil then return nil end\nlocal detail = 'Pc ' .. f1(m('PC')) .. ' psia; ' .. f1(m('FM_OX') + m('FM_FU')) .. ' g/s metered → ' .. f1(pcExpected()) .. ' psia expected (' .. pct(r) .. ')'\nif r < BANDS.noCombustion then return 2, 'No combustion: chamber pressure near zero with propellant flowing', detail end\nif r < 1 - BANDS.pcForFlow[2] then return 2, nil, detail end\nif r < 1 - BANDS.pcForFlow[1] then return 1, nil, detail end\nreturn 0",
         "candidates": [
@@ -1884,21 +2370,8 @@
         "id": "thrust-low",
         "title": "Thrust low for the chamber pressure",
         "part": "stand",
-        "channels": [
-          "LC_F",
-          "PC"
-        ],
-        "needs": [
-          "PC",
-          "FM_OX",
-          "FM_FU",
-          "FV_CMD",
-          "LC_F",
-          "P_CELL",
-          "PT_OX",
-          "PT_FU",
-          "TC_WALL"
-        ],
+        "channels": ["LC_F", "PC"],
+        "needs": ["PC", "FM_OX", "FM_FU", "FV_CMD", "LC_F", "P_CELL", "PT_OX", "PT_FU", "TC_WALL"],
         "persist": 0.3,
         "check": "local tr = thrustRatio()\nif not firing or tr == nil then return nil end\nlocal detail = f1(m('LC_F')) .. ' N at Pc ' .. f1(m('PC')) .. ' psia → ' .. f1(THRUST_PER_PSIA * m('PC')) .. ' N expected (' .. pct(tr) .. ')'\nif tr < 1 - BANDS.thrustForPc[2] then return 2, nil, detail end\nif tr < 1 - BANDS.thrustForPc[1] then return 1, nil, detail end\nreturn 0",
         "candidates": [
@@ -1937,21 +2410,8 @@
         "id": "thrust-high",
         "title": "Thrust high for the chamber pressure",
         "part": "stand",
-        "channels": [
-          "LC_F",
-          "PC"
-        ],
-        "needs": [
-          "PC",
-          "FM_OX",
-          "FM_FU",
-          "FV_CMD",
-          "LC_F",
-          "P_CELL",
-          "PT_OX",
-          "PT_FU",
-          "TC_WALL"
-        ],
+        "channels": ["LC_F", "PC"],
+        "needs": ["PC", "FM_OX", "FM_FU", "FV_CMD", "LC_F", "P_CELL", "PT_OX", "PT_FU", "TC_WALL"],
         "persist": 0.3,
         "check": "local tr = thrustRatio()\nif not firing or tr == nil then return nil end\nlocal detail = f1(m('LC_F')) .. ' N at Pc ' .. f1(m('PC')) .. ' psia → ' .. f1(THRUST_PER_PSIA * m('PC')) .. ' N expected (' .. pct(tr) .. ')'\nif tr > 1 + BANDS.thrustForPc[2] then return 2, nil, detail end\nif tr > 1 + BANDS.thrustForPc[1] then return 1, nil, detail end\nreturn 0",
         "candidates": [
@@ -1995,38 +2455,13 @@
         "id": "flow-low:{ch}",
         "title": "{Side} flow low",
         "part": "{feed}",
-        "each": [
-          "FM_OX",
-          "FM_FU"
-        ],
+        "each": ["FM_OX", "FM_FU"],
         "vars": {
-          "FM_OX": {
-            "side": "ox",
-            "Side": "Ox",
-            "feed": "feed-ox",
-            "tank": "tank-ox"
-          },
-          "FM_FU": {
-            "side": "fuel",
-            "Side": "Fuel",
-            "feed": "feed-fu",
-            "tank": "tank-fu"
-          }
+          "FM_OX": { "side": "ox", "Side": "Ox", "feed": "feed-ox", "tank": "tank-ox" },
+          "FM_FU": { "side": "fuel", "Side": "Fuel", "feed": "feed-fu", "tank": "tank-fu" }
         },
-        "channels": [
-          "{ch}"
-        ],
-        "needs": [
-          "PC",
-          "FM_OX",
-          "FM_FU",
-          "FV_CMD",
-          "LC_F",
-          "P_CELL",
-          "PT_OX",
-          "PT_FU",
-          "TC_WALL"
-        ],
+        "channels": ["{ch}"],
+        "needs": ["PC", "FM_OX", "FM_FU", "FV_CMD", "LC_F", "P_CELL", "PT_OX", "PT_FU", "TC_WALL"],
         "persist": 0.3,
         "check": "if not firing then return nil end\nlocal s = SIDE[ch]\nlocal dev = 1 * (1 - frac(s))\nlocal detail = f1(m(ch)) .. ' g/s vs ' .. num(s.nominal) .. ' g/s nominal (' .. pct(frac(s)) .. '); O/F ' .. fmt(m('OF'), 3)\nif dev > BANDS.flow[2] then return 2, nil, detail end\nif dev > BANDS.flow[1] then return 1, nil, detail end\nreturn 0",
         "candidates": [
@@ -2068,38 +2503,13 @@
         "id": "flow-high:{ch}",
         "title": "{Side} flow high",
         "part": "{feed}",
-        "each": [
-          "FM_OX",
-          "FM_FU"
-        ],
+        "each": ["FM_OX", "FM_FU"],
         "vars": {
-          "FM_OX": {
-            "side": "ox",
-            "Side": "Ox",
-            "feed": "feed-ox",
-            "tank": "tank-ox"
-          },
-          "FM_FU": {
-            "side": "fuel",
-            "Side": "Fuel",
-            "feed": "feed-fu",
-            "tank": "tank-fu"
-          }
+          "FM_OX": { "side": "ox", "Side": "Ox", "feed": "feed-ox", "tank": "tank-ox" },
+          "FM_FU": { "side": "fuel", "Side": "Fuel", "feed": "feed-fu", "tank": "tank-fu" }
         },
-        "channels": [
-          "{ch}"
-        ],
-        "needs": [
-          "PC",
-          "FM_OX",
-          "FM_FU",
-          "FV_CMD",
-          "LC_F",
-          "P_CELL",
-          "PT_OX",
-          "PT_FU",
-          "TC_WALL"
-        ],
+        "channels": ["{ch}"],
+        "needs": ["PC", "FM_OX", "FM_FU", "FV_CMD", "LC_F", "P_CELL", "PT_OX", "PT_FU", "TC_WALL"],
         "persist": 0.3,
         "check": "if not firing then return nil end\nlocal s = SIDE[ch]\nlocal dev = -1 * (1 - frac(s))\nlocal detail = f1(m(ch)) .. ' g/s vs ' .. num(s.nominal) .. ' g/s nominal (' .. pct(frac(s)) .. '); O/F ' .. fmt(m('OF'), 3)\nif dev > BANDS.flow[2] then return 2, nil, detail end\nif dev > BANDS.flow[1] then return 1, nil, detail end\nreturn 0",
         "candidates": [
@@ -2131,38 +2541,13 @@
         "id": "tank-high:{ch}",
         "title": "{Side} run-tank pressure high",
         "part": "{tank}",
-        "each": [
-          "PT_OX",
-          "PT_FU"
-        ],
+        "each": ["PT_OX", "PT_FU"],
         "vars": {
-          "PT_OX": {
-            "side": "ox",
-            "Side": "Ox",
-            "feed": "feed-ox",
-            "tank": "tank-ox"
-          },
-          "PT_FU": {
-            "side": "fuel",
-            "Side": "Fuel",
-            "feed": "feed-fu",
-            "tank": "tank-fu"
-          }
+          "PT_OX": { "side": "ox", "Side": "Ox", "feed": "feed-ox", "tank": "tank-ox" },
+          "PT_FU": { "side": "fuel", "Side": "Fuel", "feed": "feed-fu", "tank": "tank-fu" }
         },
-        "channels": [
-          "{ch}"
-        ],
-        "needs": [
-          "PC",
-          "FM_OX",
-          "FM_FU",
-          "FV_CMD",
-          "LC_F",
-          "P_CELL",
-          "PT_OX",
-          "PT_FU",
-          "TC_WALL"
-        ],
+        "channels": ["{ch}"],
+        "needs": ["PC", "FM_OX", "FM_FU", "FV_CMD", "LC_F", "P_CELL", "PT_OX", "PT_FU", "TC_WALL"],
         "persist": 0.5,
         "check": "if not (firing or off) then return nil end\nlocal s = SIDE[ch]\nlocal expect = firing and s.firing or s.set\nlocal dev = 1 * (m(ch) - expect)\nlocal rlo, rhi = redline(ch)\nlocal overR = rhi ~= nil and m(ch) > rhi\nlocal detail = f1(m(ch)) .. ' psia vs ' .. num(expect) .. ' psia ' .. (firing and 'while firing' or 'regulated')\nif overR or dev > BANDS.tankPsi[2] then return 2, nil, detail end\nif dev > BANDS.tankPsi[1] then return 1, nil, detail end\nreturn 0",
         "candidates": [
@@ -2189,38 +2574,13 @@
         "id": "tank-low:{ch}",
         "title": "{Side} run-tank pressure low",
         "part": "{tank}",
-        "each": [
-          "PT_OX",
-          "PT_FU"
-        ],
+        "each": ["PT_OX", "PT_FU"],
         "vars": {
-          "PT_OX": {
-            "side": "ox",
-            "Side": "Ox",
-            "feed": "feed-ox",
-            "tank": "tank-ox"
-          },
-          "PT_FU": {
-            "side": "fuel",
-            "Side": "Fuel",
-            "feed": "feed-fu",
-            "tank": "tank-fu"
-          }
+          "PT_OX": { "side": "ox", "Side": "Ox", "feed": "feed-ox", "tank": "tank-ox" },
+          "PT_FU": { "side": "fuel", "Side": "Fuel", "feed": "feed-fu", "tank": "tank-fu" }
         },
-        "channels": [
-          "{ch}"
-        ],
-        "needs": [
-          "PC",
-          "FM_OX",
-          "FM_FU",
-          "FV_CMD",
-          "LC_F",
-          "P_CELL",
-          "PT_OX",
-          "PT_FU",
-          "TC_WALL"
-        ],
+        "channels": ["{ch}"],
+        "needs": ["PC", "FM_OX", "FM_FU", "FV_CMD", "LC_F", "P_CELL", "PT_OX", "PT_FU", "TC_WALL"],
         "persist": 0.5,
         "check": "if not (firing or off) then return nil end\nlocal s = SIDE[ch]\nlocal expect = firing and s.firing or s.set\nlocal dev = -1 * (m(ch) - expect)\nlocal rlo, rhi = redline(ch)\nlocal overR = rlo ~= nil and m(ch) < rlo\nlocal detail = f1(m(ch)) .. ' psia vs ' .. num(expect) .. ' psia ' .. (firing and 'while firing' or 'regulated')\nif overR or dev > BANDS.tankPsi[2] then return 2, nil, detail end\nif dev > BANDS.tankPsi[1] then return 1, nil, detail end\nreturn 0",
         "candidates": [
@@ -2252,38 +2612,13 @@
         "id": "flow-shut:{ch}",
         "title": "{Side} flow with the main valve shut",
         "part": "{feed}",
-        "each": [
-          "FM_OX",
-          "FM_FU"
-        ],
+        "each": ["FM_OX", "FM_FU"],
         "vars": {
-          "FM_OX": {
-            "side": "ox",
-            "Side": "Ox",
-            "feed": "feed-ox",
-            "tank": "tank-ox"
-          },
-          "FM_FU": {
-            "side": "fuel",
-            "Side": "Fuel",
-            "feed": "feed-fu",
-            "tank": "tank-fu"
-          }
+          "FM_OX": { "side": "ox", "Side": "Ox", "feed": "feed-ox", "tank": "tank-ox" },
+          "FM_FU": { "side": "fuel", "Side": "Fuel", "feed": "feed-fu", "tank": "tank-fu" }
         },
-        "channels": [
-          "{ch}"
-        ],
-        "needs": [
-          "PC",
-          "FM_OX",
-          "FM_FU",
-          "FV_CMD",
-          "LC_F",
-          "P_CELL",
-          "PT_OX",
-          "PT_FU",
-          "TC_WALL"
-        ],
+        "channels": ["{ch}"],
+        "needs": ["PC", "FM_OX", "FM_FU", "FV_CMD", "LC_F", "P_CELL", "PT_OX", "PT_FU", "TC_WALL"],
         "persist": 0.3,
         "check": "if not (command == 'off' and offFor >= 0.5) then return nil end\nlocal f = math.abs(m(ch))\nlocal title, detail = tag(ch) .. ' reads ' .. f1(m(ch)) .. ' g/s with the main valve shut', 'valve command 0 for ' .. f1(offFor) .. ' s'\nif f > BANDS.flowShutGps[2] then return 2, title, detail end\nif f > BANDS.flowShutGps[1] then return 1, title, detail end\nreturn 0",
         "candidates": [
@@ -2315,21 +2650,8 @@
         "id": "burning-shut",
         "title": "Combustion continues after cutoff",
         "part": "valve",
-        "channels": [
-          "PC",
-          "FV_CMD"
-        ],
-        "needs": [
-          "PC",
-          "FM_OX",
-          "FM_FU",
-          "FV_CMD",
-          "LC_F",
-          "P_CELL",
-          "PT_OX",
-          "PT_FU",
-          "TC_WALL"
-        ],
+        "channels": ["PC", "FV_CMD"],
+        "needs": ["PC", "FM_OX", "FM_FU", "FV_CMD", "LC_F", "P_CELL", "PT_OX", "PT_FU", "TC_WALL"],
         "persist": 0.2,
         "check": "if not (command == 'off' and offFor >= 0.3) then return nil end\nif m('PC') > BANDS.pcShutPsia then return 2, nil, 'Pc ' .. f1(m('PC')) .. ' psia ' .. f1(offFor) .. ' s after the valve command went to 0' end\nreturn 0",
         "candidates": [
@@ -2361,32 +2683,13 @@
         "id": "temp-high:{ch}",
         "title": "{tag} high",
         "part": "{part}",
-        "each": [
-          "TC_WALL",
-          "TC_THR"
-        ],
+        "each": ["TC_WALL", "TC_THR"],
         "vars": {
-          "TC_WALL": {
-            "part": "chamber"
-          },
-          "TC_THR": {
-            "part": "nozzle"
-          }
+          "TC_WALL": { "part": "chamber" },
+          "TC_THR": { "part": "nozzle" }
         },
-        "channels": [
-          "{ch}"
-        ],
-        "needs": [
-          "PC",
-          "FM_OX",
-          "FM_FU",
-          "FV_CMD",
-          "LC_F",
-          "P_CELL",
-          "PT_OX",
-          "PT_FU",
-          "TC_WALL"
-        ],
+        "channels": ["{ch}"],
+        "needs": ["PC", "FM_OX", "FM_FU", "FV_CMD", "LC_F", "P_CELL", "PT_OX", "PT_FU", "TC_WALL"],
         "persist": 0.3,
         "check": "local v = m(ch)\nlocal warn = ch == 'TC_WALL' and BANDS.wallWarnC or BANDS.throatWarnC\nlocal _, rhi = redline(ch)\nlocal detail = round(v) .. ' °C (normal firing tops out near ' .. (ch == 'TC_WALL' and 960 or 1150) .. ' °C; redline ' .. num(rhi) .. ' °C)'\nif v > rhi then return 2, nil, detail end\nif v > warn then return 1, nil, detail end\nreturn 0",
         "candidates": [
@@ -2423,21 +2726,8 @@
         "id": "no-heating",
         "title": "Chamber not heating while firing",
         "part": "chamber",
-        "channels": [
-          "TC_WALL",
-          "PC"
-        ],
-        "needs": [
-          "PC",
-          "FM_OX",
-          "FM_FU",
-          "FV_CMD",
-          "LC_F",
-          "P_CELL",
-          "PT_OX",
-          "PT_FU",
-          "TC_WALL"
-        ],
+        "channels": ["TC_WALL", "PC"],
+        "needs": ["PC", "FM_OX", "FM_FU", "FV_CMD", "LC_F", "P_CELL", "PT_OX", "PT_FU", "TC_WALL"],
         "persist": 0.2,
         "check": "if not (command == 'on' and onFor >= 1) then return nil end\nif m('TC_WALL') < BANDS.litWallC then return 2, nil, 'TC-WALL ' .. f1(m('TC_WALL')) .. ' °C after ' .. f1(onFor) .. ' s of firing (a lit engine passes ' .. num(BANDS.litWallC) .. ' °C within a second)' end\nreturn 0",
         "candidates": [
@@ -2474,20 +2764,8 @@
         "id": "cell-high",
         "title": "Vacuum cell pressure high",
         "part": "cell",
-        "channels": [
-          "P_CELL"
-        ],
-        "needs": [
-          "PC",
-          "FM_OX",
-          "FM_FU",
-          "FV_CMD",
-          "LC_F",
-          "P_CELL",
-          "PT_OX",
-          "PT_FU",
-          "TC_WALL"
-        ],
+        "channels": ["P_CELL"],
+        "needs": ["PC", "FM_OX", "FM_FU", "FV_CMD", "LC_F", "P_CELL", "PT_OX", "PT_FU", "TC_WALL"],
         "persist": 0.3,
         "check": "local v = m('P_CELL')\nlocal _, rhi = redline('P_CELL')\nlocal detail = f1(v) .. ' torr (normal firing tops out near 7.3 torr; redline ' .. num(rhi) .. ' torr)'\nif v > rhi then return 2, nil, detail end\nif v > BANDS.cellWarnTorr then return 1, nil, detail end\nreturn 0",
         "candidates": [
@@ -2524,20 +2802,8 @@
         "id": "cell-rising",
         "title": "Vacuum cell pressure rising with the engine off",
         "part": "cell",
-        "channels": [
-          "P_CELL"
-        ],
-        "needs": [
-          "PC",
-          "FM_OX",
-          "FM_FU",
-          "FV_CMD",
-          "LC_F",
-          "P_CELL",
-          "PT_OX",
-          "PT_FU",
-          "TC_WALL"
-        ],
+        "channels": ["P_CELL"],
+        "needs": ["PC", "FM_OX", "FM_FU", "FV_CMD", "LC_F", "P_CELL", "PT_OX", "PT_FU", "TC_WALL"],
         "persist": 0.5,
         "clear": 2,
         "check": "local s = slope('P_CELL', 1)\nif not (off and offFor > 1.5) or s == nil then return nil end\nif s > BANDS.cellRiseTorrPerS then return 1, nil, 'P-CELL ' .. f1(m('P_CELL')) .. ' torr, rising ' .. fmt(s, 2) .. ' torr/s' end\nreturn 0",
@@ -2562,20 +2828,8 @@
         "id": "thrust-ringing",
         "title": "Thrust rings after a start or stop",
         "part": "stand",
-        "channels": [
-          "LC_F"
-        ],
-        "needs": [
-          "PC",
-          "FM_OX",
-          "FM_FU",
-          "FV_CMD",
-          "LC_F",
-          "P_CELL",
-          "PT_OX",
-          "PT_FU",
-          "TC_WALL"
-        ],
+        "channels": ["LC_F"],
+        "needs": ["PC", "FM_OX", "FM_FU", "FV_CMD", "LC_F", "P_CELL", "PT_OX", "PT_FU", "TC_WALL"],
         "persist": 0,
         "clear": 1,
         "hold": 0.1,
@@ -2607,21 +2861,8 @@
         "id": "vib-tone",
         "title": "A strong tone on the accelerometers",
         "part": "stand",
-        "channels": [
-          "ACC_X",
-          "ACC_Y"
-        ],
-        "needs": [
-          "PC",
-          "FM_OX",
-          "FM_FU",
-          "FV_CMD",
-          "LC_F",
-          "P_CELL",
-          "PT_OX",
-          "PT_FU",
-          "TC_WALL"
-        ],
+        "channels": ["ACC_X", "ACC_Y"],
+        "needs": ["PC", "FM_OX", "FM_FU", "FV_CMD", "LC_F", "P_CELL", "PT_OX", "PT_FU", "TC_WALL"],
         "persist": 0.5,
         "clear": 1.5,
         "check": "-- the spectrum is only computed while the view is live; a rough chamber is the noisy rules' business\nif not peak or not (firing or off) or noisy('PC', 3) then return nil end\nif isOpen('noisy:ACC_X') or isOpen('noisy:ACC_Y') then return 0 end\nif peak.amplitude > BANDS.toneG and not isResonance(peak.hz) then\n  return 1, nil, fmt(peak.amplitude, 2) .. ' g at ' .. round(peak.hz) .. ' Hz ' .. (firing and 'while firing' or 'with the engine off') .. \" (the stand's own resonances peak below \" .. num(BANDS.toneG) .. ' g)'\nend\nreturn 0",
@@ -2642,22 +2883,8 @@
         "id": "hard-start",
         "title": "Pressure spike at ignition",
         "part": "chamber",
-        "channels": [
-          "PC",
-          "LC_F",
-          "ACC_X"
-        ],
-        "needs": [
-          "PC",
-          "FM_OX",
-          "FM_FU",
-          "FV_CMD",
-          "LC_F",
-          "P_CELL",
-          "PT_OX",
-          "PT_FU",
-          "TC_WALL"
-        ],
+        "channels": ["PC", "LC_F", "ACC_X"],
+        "needs": ["PC", "FM_OX", "FM_FU", "FV_CMD", "LC_F", "P_CELL", "PT_OX", "PT_FU", "TC_WALL"],
         "persist": 0,
         "clear": 1,
         "hold": 0,
@@ -2679,21 +2906,8 @@
         "id": "slow-cutoff",
         "title": "Chamber pressure decays slowly after cutoff",
         "part": "valve",
-        "channels": [
-          "PC",
-          "FV_CMD"
-        ],
-        "needs": [
-          "PC",
-          "FM_OX",
-          "FM_FU",
-          "FV_CMD",
-          "LC_F",
-          "P_CELL",
-          "PT_OX",
-          "PT_FU",
-          "TC_WALL"
-        ],
+        "channels": ["PC", "FV_CMD"],
+        "needs": ["PC", "FM_OX", "FM_FU", "FV_CMD", "LC_F", "P_CELL", "PT_OX", "PT_FU", "TC_WALL"],
         "persist": 0,
         "clear": 0.05,
         "hold": 0,
@@ -2716,21 +2930,8 @@
         "id": "pulse-short",
         "title": "Pulses fall short of full chamber pressure",
         "part": "valve",
-        "channels": [
-          "PC",
-          "FV_CMD"
-        ],
-        "needs": [
-          "PC",
-          "FM_OX",
-          "FM_FU",
-          "FV_CMD",
-          "LC_F",
-          "P_CELL",
-          "PT_OX",
-          "PT_FU",
-          "TC_WALL"
-        ],
+        "channels": ["PC", "FV_CMD"],
+        "needs": ["PC", "FM_OX", "FM_FU", "FV_CMD", "LC_F", "P_CELL", "PT_OX", "PT_FU", "TC_WALL"],
         "persist": 0.5,
         "clear": 1,
         "check": "local p = pulsing\nif not p or p.seconds < 1 or pcSuspect() then return nil end\nlocal full = pcFull()\nlocal pk = recentMax('PC', 0.6)\nif full < 30 then return nil end\nlocal r = pk / full\nif r < BANDS.pulsePeak then return 1, nil, 'pulses peak at ' .. f1(pk) .. ' psia; the tank pressures give ' .. f1(full) .. ' psia fully open (' .. pct(r) .. ')' end\nreturn 0",
@@ -2763,22 +2964,8 @@
         "id": "pc-dropout",
         "title": "Chamber pressure drops out as a flowmeter spikes",
         "part": "chamber",
-        "channels": [
-          "PC",
-          "FM_OX",
-          "FM_FU"
-        ],
-        "needs": [
-          "PC",
-          "FM_OX",
-          "FM_FU",
-          "FV_CMD",
-          "LC_F",
-          "P_CELL",
-          "PT_OX",
-          "PT_FU",
-          "TC_WALL"
-        ],
+        "channels": ["PC", "FM_OX", "FM_FU"],
+        "needs": ["PC", "FM_OX", "FM_FU", "FV_CMD", "LC_F", "P_CELL", "PT_OX", "PT_FU", "TC_WALL"],
         "persist": 0,
         "clear": 2.5,
         "hold": 0,
@@ -2813,6 +3000,73 @@
             "test": "local s = now and fmSpikes()[1] or nil\nif s then return ruled_out(tag(s.fm) .. ' over-reads (' .. f1(hi(s.fm)) .. ' g/s): cavitation lowers the metered flow, it does not raise it') end"
           }
         ]
+      }
+    ]
+  },
+  "simulation": {
+    "sampleRate": 20000,
+    "modelRate": 4000,
+    "phases": [
+      {
+        "id": "prefire",
+        "name": "PRE-FIRE · tanks pressurised",
+        "label": "Pre-fire",
+        "seconds": 1.5,
+        "command": 0
+      },
+      {
+        "id": "burn",
+        "name": "STEADY-STATE BURN",
+        "label": "Steady-state burn",
+        "seconds": 3,
+        "command": 1
+      },
+      { "id": "coast", "name": "COAST", "label": "Coast", "seconds": 2, "command": 0 },
+      {
+        "id": "pulse",
+        "name": "PULSE MODE · 50 ms on / 100 ms off",
+        "label": "Pulse mode",
+        "seconds": 3,
+        "command": 1,
+        "pulse": { "on": 0.05, "off": 0.1 }
+      },
+      {
+        "id": "purge",
+        "name": "PURGE · cool-down",
+        "label": "Purge",
+        "seconds": 4.5,
+        "command": 0
+      }
+    ],
+    "model": "-- The ~100 lbf (445 N) MMH / MON-3 thruster on its vacuum test stand, stepped at 4 kHz. Pressures in psia,\n-- flows in g/s, thrust in N, temperatures in °C, acceleration in g, cell pressure in torr. Shaped like real\n-- hot-fire data: valve lag, chamber-pressure rise, combustion roughness, load-cell ringing at the stand's\n-- natural frequency, water hammer on valve close, slow thermocouples, structural resonances on the\n-- accelerometers, and the vacuum cell's back-pressure.\n--\n-- A failure's physics script changes the engine through fx (each defaults to \"healthy\"). Per-side\n-- effects are {oxidiser, fuel} tables made with perSide(name, default):\n--   fx.flowMul       flow multiplier                fx.injClog      injector orifices clogged (true)\n--   fx.leakFeed      feed-line leak, g/s            fx.leakManifold injector-manifold leak, g/s\n--   fx.cav           cavitation intensity 0–1       fx.gas          gas volume fraction in the line 0–0.9\n--   fx.regOffset     regulator setpoint shift, psi\n--   fx.valveMax / fx.valveMin / fx.valveTau   main valve: travel limit, leak-through, time constant (s)\n--   fx.pcOsc / fx.injOsc   oscillation on Pc and the injector pressures, × nominal Pc\n--   fx.accX / fx.accY      extra acceleration, g      fx.noLight     0–1: the propellants do not burn\n--   fx.throatMul     throat area ÷ design area      fx.coolingExtra extra wall heating at full flow, °C\n--   fx.mountHz / fx.mountZeta   thrust-stand natural frequency and damping\n--   fx.vacTrip       the cell's vacuum pumps have stopped\n--   fx.hardStart     {time, psi}: a pressure spike starting at that time\n-- The model sets the global chamberFrac (chamber flow ÷ nominal) for them to read: last step's value.\n--\n-- Under the operator console the global stand holds the stand's valves (1 open) and setpoints:\n-- HV-101 helium isolation, PV-201 / PV-301 tank pressurisation, VV-202 / VV-302 tank vents,\n-- PG-401 the injector purge (the controller's own purge included), VP-501 the vacuum pumps, setOx, setFu.\n\nlocal PC0, CF = pcNominal, 1.84\nlocal NOM = { oxNominal, fuNominal }\nlocal NOM_TOTAL = oxNominal + fuNominal\nlocal TANK_SET = { 250, 248 }     -- regulated tank pressure with no flow, psia\nlocal DROOP = { 7, 5 }            -- regulator droop at full flow, psi\nlocal TANK_FIRING = { TANK_SET[1] - DROOP[1], TANK_SET[2] - DROOP[2] }\nlocal INJ_DROP = { 38, 31 }       -- across the injector orifices at nominal flow, psi\nlocal FEED_DROP = { TANK_FIRING[1] - PC0 - INJ_DROP[1], TANK_FIRING[2] - PC0 - INJ_DROP[2] }\nlocal LEAK_SAG = 0.8              -- tank pressure lost per g/s of a feed-line leak, psi\nlocal EXIT_AREA = 40 * throatArea -- nozzle exit, m² (area ratio 40)\nlocal TORR_TO_PA = 133.322\nlocal ATM = 14.7                  -- a vented tank ends up here, psia\nlocal REG_FILL, REG_RELIEF = 60, 100 -- regulator fill and self-relief rates, psi/s\nlocal BLOWDOWN = 0.04             -- locked-up tank: fraction lost per s at nominal flow\nlocal PURGE_PSIA, PURGE_GAS = 35, 0.03\nlocal PINJ, PTANK, FM = { 'PINJ_OX', 'PINJ_FU' }, { 'PT_OX', 'PT_FU' }, { 'FM_OX', 'FM_FU' }\nlocal PRESS, VENT, SETP = { 'PV-201', 'PV-301' }, { 'VV-202', 'VV-302' }, { 'setOx', 'setFu' }\nlocal TWO_PI = 2 * math.pi\n-- Pc's roughness is white at the sample rate; driving the load cell at the model rate, this σ has the same density\nlocal ROUGH = math.sqrt(1 / (dt * sampleRate))\n-- the accelerometers' structural resonances: hz, q, and the σ white noise of unit gain gives through each\nlocal MODES = { { 2100, 12, 1.0 }, { 3650, 18, 0.6 }, { 420, 6, 0.5 } }\nfor _, m in ipairs(MODES) do m[3] = m[3] * math.sqrt(math.pi * m[1] / (m[2] * sampleRate)) end\n\nlocal ONE, ZERO, NO = { 1, 1 }, { 0, 0 }, { false, false }\nlocal OX, FU, BOTH = { 1 }, { 2 }, { 1, 2 }\n\n-- For the symptom scripts: the sides a \"side\" knob picks (1 oxidiser, 2 fuel).\nfunction sidesOf(s)\n  if s == 'both' then return BOTH elseif s == 'fu' then return FU end\n  return OX\nend\n-- For the symptom scripts: this step's per-side effect fx[name], made {init, init} on first use.\nfunction perSide(name, init)\n  local e = fx[name]\n  if e == nil then e = { init, init }; fx[name] = e end\n  return e\nend\n\nchamberFrac = 0\nlocal valvePos, lastCmd = 0, 0\nlocal pTank = { TANK_SET[1], TANK_SET[2] }\nlocal flow, gasMeter = { 0, 0 }, { 0, 0 }\nlocal meterFrac, pcState = 0, 0\nlocal lcPos, lcVel = 0, 0\nlocal tWall, tThroat, tOxFeed, tFuFeed = 20, 20, 21, 22\nlocal pCell = 0.3\nlocal hammerAmp, hammerT0 = 0, 0\nlocal cavLf = { bandnoise(40, 1.5), bandnoise(40, 1.5) }\nlocal gasLf = { bandnoise(25, 0.7), bandnoise(25, 0.7) }\nlocal cavBurst = bandnoise(25, 0.7)\n\n-- One run tank under the operator console. A vent wins: the tank blows down to atmosphere. With helium\n-- reaching it the regulator drives it to the setpoint (at its fill and relief rates). With no helium the\n-- tank is locked up and loses pressure as propellant leaves it.\nlocal function operatedTank(s, set, leak)\n  local p = pTank[s]\n  if stand[VENT[s]] == 1 then return lag(p, ATM, 1.5) end\n  if stand['HV-101'] == 1 and stand[PRESS[s]] == 1 then\n    return math.min(p + REG_FILL * dt, math.max(p - REG_RELIEF * dt, lag(p, set, 0.08)))\n  end\n  return math.max(ATM, p - (BLOWDOWN * p * (flow[s] / NOM[s]) + LEAK_SAG * leak) * dt)\nend\n\nfunction step()\n  local op = stand\n  local cmd = command\n  if cmd < 0.5 and lastCmd > 0.5 then hammerAmp, hammerT0 = 18, t end -- valve close: water hammer\n  lastCmd = cmd\n  local flowMul, leakFeed, leakMan = fx.flowMul or ONE, fx.leakFeed or ZERO, fx.leakManifold or ZERO\n  local cav, gas, regOff, injClog = fx.cav or ZERO, fx.gas or ZERO, fx.regOffset or ZERO, fx.injClog or NO\n  local noLight, throatMul, coolingExtra = fx.noLight or 0, fx.throatMul or 1, fx.coolingExtra or 0\n\n  -- main valve: first order, 2.5 ms (a failure can cap it, hold it open or slow it)\n  valvePos = lag(valvePos, cmd > 0.5 and (fx.valveMax or 1) or (fx.valveMin or 0), fx.valveTau or 0.0025)\n  local v = valvePos\n\n  -- run tanks and flows. The regulator holds the tank, which sags with flow and with a feed-line leak;\n  -- flow follows √ΔP between tank and chamber. The meters lag 4 ms.\n  for s = 1, 2 do\n    local set = (op and op[SETP[s]] or TANK_SET[s]) - DROOP[s] * meterFrac + regOff[s] - LEAK_SAG * leakFeed[s]\n    if op then pTank[s] = operatedTank(s, set, leakFeed[s]) else pTank[s] = lag(pTank[s], set, 0.08) end\n    local drive = math.sqrt(math.max(0, pTank[s] - PC0) / (TANK_FIRING[s] - PC0))\n    local flicker = 1\n    if cav[s] > 0 then flicker = 1 + 0.08 * cav[s] * cavLf[s]() end\n    -- helium takes up volume the orifices would pass as liquid; bubbly gas wanders ±30 % slowly, slugs arrive whole\n    local g = gas[s]\n    if g > 0 and g < 0.85 then g = clamp(g * (1 + 0.3 * gasLf[s]()), 0, 0.9) end\n    gasMeter[s] = lag(gasMeter[s], g, 0.004)\n    flow[s] = lag(flow[s], NOM[s] * v * flowMul[s] * drive * flicker * (1 - g), 0.004)\n  end\n  -- a turbine meter measures volume as if it were all liquid, and over-speeds in gas by (1 + 0.6·gas²)\n  local m1 = flow[1] / (1 - gasMeter[1]) * (1 + 0.6 * gasMeter[1] ^ 2)\n  local m2 = flow[2] / (1 - gasMeter[2]) * (1 + 0.6 * gasMeter[2] ^ 2)\n  local c1 = math.max(0, flow[1] - leakMan[1] * v)\n  local c2 = math.max(0, flow[2] - leakMan[2] * v)\n  meterFrac = (flow[1] + flow[2]) / NOM_TOTAL\n  local flowFrac = (c1 + c2) / NOM_TOTAL\n  chamberFrac = flowFrac\n\n  -- chamber pressure follows chamber flow (6 ms) and falls if the throat has grown; plus any instability\n  pcState = lag(pcState, PC0 * flowFrac * (1 - 0.93 * noLight) / throatMul, 0.006)\n  local pc = pcState + (fx.pcOsc or 0) * PC0 * flowFrac\n  local kick = 0\n  local hs = fx.hardStart\n  if hs and t >= hs[1] then\n    local age = t - hs[1]\n    pc = pc + hs[2] * math.exp(-age / 0.0035) * (1 + 0.3 * math.sin(TWO_PI * 900 * age))\n    kick = math.exp(-age / 0.004)\n  end\n\n  -- vacuum cell: exhaust, leaks and purge gas fill it; the pumps hold it near 0.3 torr unless they stop\n  local purging = op ~= nil and op['PG-401'] == 1\n  local load = flowFrac + (leakFeed[1] + leakFeed[2] + (leakMan[1] + leakMan[2]) * v) / NOM_TOTAL + (purging and PURGE_GAS or 0)\n  local normal = 0.3 + 7 * load\n  if fx.vacTrip or (op ~= nil and op['VP-501'] ~= 1) then pCell = math.min(49, pCell + (15.6 * load + 0.05) * dt)\n  else pCell = lag(pCell, normal, load > 0.05 and 0.45 or 3) end\n\n  -- thrust F = Cf·Pc·At, less cell back-pressure above normal on the nozzle exit, through a load cell\n  -- that rings at the stand's natural frequency (110 Hz, ζ 0.12)\n  local back = math.max(0, pCell - normal) * TORR_TO_PA * EXIT_AREA * math.min(1, flowFrac * 4)\n  local thrust = CF * math.max(0, pc + 0.008 * pcState * ROUGH * gauss()) * psiToPa * throatArea * throatMul - back\n  local wn = TWO_PI * (fx.mountHz or 110)\n  lcVel = lcVel + (wn * wn * (thrust - lcPos) - 2 * (fx.mountZeta or 0.12) * wn * lcVel) * dt\n  lcPos = lcPos + lcVel * dt\n\n  -- feed pressures. The manifold is chamber + injector drop, or, with clogged orifices, tank − feed-line\n  -- drop (it rises toward tank pressure). The purge holds it at 35 psia with the valve shut.\n  local hammer = hammerAmp * math.exp(-(t - hammerT0) / 0.08) * math.sin(TWO_PI * 35 * (t - hammerT0))\n  if t - hammerT0 > 0.6 then hammerAmp = 0 end\n  local open4 = math.min(1, v * 4)\n  local cflow = { c1, c2 }\n  for s = 1, 2 do\n    local manifold\n    if injClog[s] then manifold = pTank[s] - FEED_DROP[s] * (flow[s] / NOM[s]) ^ 2\n    else manifold = pc + INJ_DROP[s] * (cflow[s] / NOM[s]) ^ 2 end\n    local p = manifold * open4 + (fx.injOsc or 0) * PC0 * flowFrac + (purging and PURGE_PSIA * (1 - open4) or 0)\n    out(PINJ[s], p, math.sqrt((0.008 * pcState * open4) ^ 2 + 0.09))\n    tone(PINJ[s], 420, 0.9 * flowFrac * open4)\n  end\n  out(PTANK[1], pTank[1] + hammer, 0.25)\n  out(PTANK[2], pTank[2] - 0.8 * hammer, 0.25)\n  out(FM[1], m1 + leakFeed[1], math.sqrt((0.006 * (m1 + leakFeed[1])) ^ 2 + 0.0225))\n  out(FM[2], m2 + leakFeed[2], math.sqrt((0.006 * (m2 + leakFeed[2])) ^ 2 + 0.0225))\n\n  -- Pc: roughness (0.8 %) and the 420 Hz feed-system tone ride on it\n  out('PC', pc, 0.008 * pcState)\n  tone('PC', 420, 0.9 * flowFrac)\n  out('LC_F', lcPos, 0.6)\n\n  -- thermal: no heat if it did not light; lost film cooling or an instability adds heat\n  local lit = flowFrac * (1 - noLight)\n  local hot = flowFrac > 0.05\n  tWall = lag(tWall, hot and (20 + 940 * lit + coolingExtra * flowFrac) or 20, hot and 1.3 or 5)\n  tThroat = lag(tThroat, hot and (20 + 1130 * lit + 1.2 * coolingExtra * flowFrac) or 20, hot and 1.1 or 5)\n  tOxFeed = lag(tOxFeed, 21 - 1.6 * meterFrac, 1.0)\n  tFuFeed = lag(tFuFeed, 22 - 1.1 * meterFrac, 1.2)\n  out('TC_WALL', tWall, 0.4)\n  out('TC_THR', tThroat, 0.4)\n  out('TC_OXF', tOxFeed, 0.03)\n  out('TC_FUF', tFuFeed, 0.03)\n\n  -- vibration: noise coloured by the structural resonances, scaled by combustion intensity, plus\n  -- cavitation crackle around 5.5 kHz in bursts\n  local gain = 0.04 + 9 * flowFrac * (1 - 0.8 * noLight) + 30 * kick\n  local cavK = math.max(cav[1], cav[2]) * v\n  local burst = cavK > 0 and (0.5 + math.abs(cavBurst())) or 0\n  for a, id in ipairs({ 'ACC_X', 'ACC_Y' }) do\n    out(id, a == 1 and (fx.accX or 0) or (fx.accY or 0), 0.02)\n    for _, m in ipairs(MODES) do band(id, m[1], m[2], gain * m[3]) end\n    if cavK > 0 then band(id, 5500, 2.5, 6 * cavK * burst) end\n  end\n  out('P_CELL', pCell, 0.01)\nend\n",
+    "console": true,
+    "presets": [
+      {
+        "id": "hard-start",
+        "label": "Hard start",
+        "title": "Chamber-pressure spike at the next ignition (immediately if the engine is firing)",
+        "mode": "hard-start",
+        "timing": {
+          "start": "firing",
+          "delayS": 0,
+          "rampS": 0,
+          "durationS": 3,
+          "endAtShutdown": true
+        }
+      },
+      {
+        "id": "fuel-starvation",
+        "label": "Fuel starvation",
+        "title": "Fuel flow drops 28 % for the next firing (immediately if the engine is firing), so O/F goes over its redline",
+        "mode": "clog",
+        "params": { "side": "fu", "location": "filter", "severity": 28 },
+        "timing": {
+          "start": "firing",
+          "delayS": 0,
+          "rampS": 0,
+          "durationS": 3,
+          "endAtShutdown": true
+        }
       }
     ]
   }

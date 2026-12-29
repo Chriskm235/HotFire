@@ -1,8 +1,8 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-29T04:56:23.209Z
-- Result: **147 / 147 tests passed** (993 individual checks)
+- Date: 2026-12-29T05:55:47.512Z
+- Result: **148 / 148 tests passed** (1004 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
 
@@ -484,15 +484,15 @@ Subject: `src/hotfire/gpu/engine.ts`
 
 ### ✅ In the steady-state burn, the GPU’s 1-second averages of thrust, O/F, Isp and c* match the simulator’s ground truth within 1 %
 
-_The full pipeline on realistic data: raw ADC counts in, then calibration, derived values and the windowed reduction._
+_The full pipeline on realistic data: the Game Master’s simulation of the example biprop in, then derived values and the windowed reduction._
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
 | window size (samples) | 20,000 | 20,000 | exact | PASS |
-| mean thrust (N) | 444.02237 | 444.06967 | ± 1 % | PASS |
-| mean O/F | 1.6491228 | 1.6492851 | ± 1 % | PASS |
-| mean Isp (s) | 299.85219 | 299.90903 | ± 1 % | PASS |
-| mean c* (m/s) | 1598.1226 | 1598.4432 | ± 1 % | PASS |
+| mean thrust (N) | 444.02237 | 444.0809 | ± 1 % | PASS |
+| mean O/F | 1.6491228 | 1.649254 | ± 1 % | PASS |
+| mean Isp (s) | 299.85219 | 299.89151 | ± 1 % | PASS |
+| mean c* (m/s) | 1598.1226 | 1598.131 | ± 1 % | PASS |
 | Pc redline exceedances (nominal run) | 0 | 0 | exact | PASS |
 
 > Simulated time 4.000 s; phase "STEADY-STATE BURN". Window = last 1.0 s (3.0 – 4.0 s).
@@ -504,8 +504,8 @@ _The anomaly path end to end: simulator spike, then the redline count and first-
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
 | Pc exceedances > 0 | true | 11 samples above 160 psia | — | PASS |
-| peak Pc > 160 psia | true | 195.5 psia | — | PASS |
-| time of first exceedance (s) | 1.51 | 1.506 | ± 0.01 | PASS |
+| peak Pc > 160 psia | true | 198.7 psia | — | PASS |
+| time of first exceedance (s) | 1.51 | 1.5062 | ± 0.01 | PASS |
 
 ### ✅ Holding PULSE MODE (50 ms on, 100 ms off): over 3.0 s, the GPU mean of the valve-command channel is 1/3
 
@@ -514,7 +514,7 @@ _The test-mode drop-down holds the stand in one phase. A 3 s window covers exact
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
 | phase | PULSE MODE · 50 ms on / 100 ms off · held | PULSE MODE · 50 ms on / 100 ms off · held | exact | PASS |
-| valve duty cycle (mean of FV-CMD) | 0.33333333 | 0.33335 | ± 0.002 | PASS |
+| valve duty cycle (mean of FV-CMD) | 0.33333333 | 0.33166668 | ± 0.002 | PASS |
 
 ### ✅ Holding STEADY-STATE BURN: fuel starvation injected mid-burn trips the O/F redline within 50 ms, then ends after 3 s
 
@@ -524,14 +524,14 @@ _In a held burn the valve never re-opens, so an injected fault has to start stra
 |---|---|---|---|---|
 | before injection: O/F exceedances | 0 | 0 | exact | PASS |
 | during: O/F exceedances > 0 | true | 19882 samples above 2.1 | — | PASS |
-| during: first exceedance within 50 ms of injection | true | 5.3 ms | — | PASS |
-| during: mean O/F = 94 / (0.72 · 57) = 2.29 | 2.2904483 | 2.2894192 | ± 0.03 | PASS |
+| during: first exceedance within 50 ms of injection | true | 5.4 ms | — | PASS |
+| during: mean O/F = 94 / (0.72 · 57) = 2.29 | 2.2904483 | 2.2892678 | ± 0.03 | PASS |
 | after 3 s: O/F exceedances (anomaly ended) | 0 | 0 | exact | PASS |
-| after: O/F back to nominal 94 / 57 | 1.6491228 | 1.6491442 | ± 1 % | PASS |
+| after: O/F back to nominal 94 / 57 | 1.6491228 | 1.6491126 | ± 1 % | PASS |
 
 ## 8 · Game Master faults: simulator → GPU pipeline
 
-Subject: `src/gamemaster/sim/faults.ts · src/gamemaster/sim/hotfire.ts`
+Subject: `src/shared/spec/examples/biprop-100lbf.hotfire.json (simulation, symptoms) · src/gamemaster/sim/spec-sim.ts`
 
 ### ✅ Fault timing: armed until the next ignition, ramps in over 1 s, ends after 2 s
 
@@ -546,7 +546,7 @@ _The Game Master can delay a fault, start it at ignition, grow it gradually and 
 | t = 1.6 s: clog active for (s) | 0.1 | 0.1 | ± 0.001 | PASS |
 | t = 1.6 s: clog strength = 0.1 s / 1 s ramp | 0.1 | 0.1 | ± 0.001 | PASS |
 | t = 3.6 s: clog state | ended | ended | exact | PASS |
-| t = 3.6 s: clog lasted (s) | 2 | 2.00005 | ± 0.001 | PASS |
+| t = 3.6 s: clog lasted (s) | 2 | 2 | ± 0.001 | PASS |
 | t = 3.6 s: vibration still active (until cleared) | active | active | exact | PASS |
 | after Clear: vibration state | ended | ended | exact | PASS |
 
@@ -569,8 +569,8 @@ _No real sensor is perfectly flat. σ = 0 on one channel, with live data on the 
 |---|---|---|---|---|
 | PC σ (psia) | 0 | 0 | ± 1.0000e-4 | PASS |
 | PC max − min (psia) | 0 | 0 | ± 1.0000e-4 | PASS |
-| PC frozen near its burn value (psia) | 125 | 124.76997 | ± 3 % | PASS |
-| LC-F σ > 1 N (thrust still live) | true | σ = 1.09 N | — | PASS |
+| PC frozen near its burn value (psia) | 125 | 125 | ± 3 % | PASS |
+| LC-F σ > 1 N (thrust still live) | true | σ = 1.18 N | — | PASS |
 
 ### ✅ Sensor drift of +5 psi/s on PT-OX: over seconds 1–2 the mean reads 250 + 5 × 1.5 = 257.5 psia
 
@@ -578,8 +578,8 @@ _The tank sits at 250 psia with the engine off. A linear drift averaged over [1 
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| PT-OX mean (psia) | 257.5 | 257.49515 | ± 0.05 | PASS |
-| PT-OX max − min ≈ 5 psi/s × 1 s | 5 | 6.4164124 | ± 1.5 | PASS |
+| PT-OX mean (psia) | 257.5 | 257.5 | ± 0.05 | PASS |
+| PT-OX max − min ≈ 5 psi/s × 1 s | 5 | 6.3456726 | ± 1.5 | PASS |
 
 ### ✅ Calibration error of +10 % on FM-OX: the ox flow reads 10 % high, and the GPU’s O/F follows it, while true Pc is unchanged
 
@@ -587,9 +587,9 @@ _A sensor fault fools every derived value that uses it. O/F = FM-OX / FM-FU, so 
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| FM-OX mean = 1.10 × 94 g/s | 103.4 | 103.4064 | ± 1 % | PASS |
-| O/F mean = 1.10 × 94 / 57 | 1.8140351 | 1.8142517 | ± 1 % | PASS |
-| PC mean unchanged (psia) | 125 | 125.004 | ± 1 % | PASS |
+| FM-OX mean = 1.10 × 94 g/s | 103.4 | 103.40165 | ± 1 % | PASS |
+| O/F mean = 1.10 × 94 / 57 | 1.8140351 | 1.8141134 | ± 1 % | PASS |
+| PC mean unchanged (psia) | 125 | 124.99018 | ± 1 % | PASS |
 
 ### ✅ Ground loop on LC-F (2 % of its 1,200 N span): mean thrust unchanged, σ = 24 N × √(½ + ½·0.35² + 0.4²) = 20.4 N
 
@@ -597,8 +597,8 @@ _The pickup is a 60 Hz sine of amplitude a = 24 N, its 3rd harmonic at 0.35 a, a
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| LC-F mean (N), engine off | 0 | 0.096117973 | ± 1 | PASS |
-| LC-F σ (N) | 20.382345 | 20.441446 | ± 2 % | PASS |
+| LC-F mean (N), engine off | 0 | 0.10530198 | ± 1 | PASS |
+| LC-F σ (N) | 20.382345 | 20.366785 | ± 2 % | PASS |
 
 ### ✅ Intermittent connector on TC-THR (10 glitches/s): the GPU envelope catches both rails, but the glitches are under 5 % of samples
 
@@ -608,7 +608,7 @@ _Each glitch lasts 1–20 ms at full scale or zero. The min/max reduction must k
 |---|---|---|---|---|
 | max = full scale (°C) | 1,400 | 1,400 | ± 0.01 | PASS |
 | min = zero counts (°C) | -50 | -50 | ± 0.01 | PASS |
-| 0 < samples over 1,250 °C redline < 5 % | true | 1801 of 40000 | — | PASS |
+| 0 < samples over 1,250 °C redline < 5 % | true | 1642 of 40000 | — | PASS |
 
 ### ✅ Feed-line ox leak of 12 g/s with the valve shut: FM-OX reads 12 g/s, PT-OX sags 0.8 psi per g/s, P-CELL rises to 0.3 + 7 × 12/151 torr
 
@@ -617,9 +617,9 @@ _The leak is downstream of the flowmeter and upstream of the main valve, so it s
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
 | FV-CMD mean (valve shut) | 0 | 0 | ± 1.0000e-6 | PASS |
-| FM-OX mean (g/s) | 12 | 11.999703 | ± 0.2 | PASS |
-| PT-OX mean = 250 − 0.8 × 12 (psia) | 240.4 | 240.40254 | ± 0.2 | PASS |
-| P-CELL mean (torr) | 0.85629139 | 0.85599762 | ± 0.02 | PASS |
+| FM-OX mean (g/s) | 12 | 11.999201 | ± 0.2 | PASS |
+| PT-OX mean = 250 − 0.8 × 12 (psia) | 240.4 | 240.39873 | ± 0.2 | PASS |
+| P-CELL mean (torr) | 0.85629139 | 0.85602933 | ± 0.02 | PASS |
 
 ### ✅ Fuel leak of 12 g/s at the injector manifold: flowmeters read normal, but Pc and the GPU’s Isp drop by 139/151
 
@@ -627,9 +627,9 @@ _The leak is downstream of the meter, so the chamber gets 139 of the 151 g/s the
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| FM-FU mean, normal (g/s) | 57 | 56.996819 | ± 1 % | PASS |
-| PC mean = 125 × 139/151 (psia) | 115.06623 | 115.06049 | ± 1 % | PASS |
-| Isp mean = nominal × 139/151 (s) | 276.02288 | 276.0264 | ± 1.5 % | PASS |
+| FM-FU mean, normal (g/s) | 57 | 56.993629 | ± 1 % | PASS |
+| PC mean = 125 × 139/151 (psia) | 115.06623 | 115.05339 | ± 1 % | PASS |
+| Isp mean = nominal × 139/151 (s) | 276.02288 | 276.04684 | ± 1.5 % | PASS |
 
 ### ✅ A 30 % fuel clog: at the filter the injector pressure falls; at the injector orifices it rises toward tank pressure
 
@@ -637,9 +637,9 @@ _Pressure drop across each restriction ∝ flow². Filter clog: PINJ-FU = Pc + 3
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| filter: FM-FU ≈ 70 % of 57 g/s | 39.9 | 39.993847 | ± 2 % | PASS |
-| filter: PINJ-FU = PC + 31·r² (psia) | 126.43316 | 126.43403 | ± 1 | PASS |
-| injector: PINJ-FU = PT-FU − 87·r² (psia) | 200.72376 | 200.72441 | ± 1 | PASS |
+| filter: FM-FU ≈ 70 % of 57 g/s | 39.9 | 39.993202 | ± 2 % | PASS |
+| filter: PINJ-FU = PC + 31·r² (psia) | 126.43914 | 126.44375 | ± 1 | PASS |
+| injector: PINJ-FU = PT-FU − 87·r² (psia) | 200.72244 | 200.72925 | ± 1 | PASS |
 | filter clog: PINJ-FU below its nominal 156 psia | true | 126.4 psia | — | PASS |
 | injector clog: PINJ-FU above its nominal 156 psia | true | 200.7 psia | — | PASS |
 | both: O/F over its 2.1 redline | true | 2.358 / 2.358 | — | PASS |
@@ -651,8 +651,8 @@ _Bubbles choke and modulate the flow and their collapse adds broadband crackle n
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
 | FM-OX mean down 8–16 % | true | 11.8 % | — | PASS |
-| FM-OX σ ≥ 4 × before | true | 0.59 → 3.58 g/s | — | PASS |
-| ACC-X σ ≥ 2 × before | true | 1.67 → 5.18 g | — | PASS |
+| FM-OX σ ≥ 4 × before | true | 0.58 → 3.07 g/s | — | PASS |
+| ACC-X σ ≥ 2 × before | true | 1.68 → 5.11 g | — | PASS |
 
 ### ✅ Helium ingestion, bubbly (ox, 20 % gas): the flowmeter reads about normal while Pc, c* and Isp fall, O/F looks normal, and P-CELL does not rise
 
@@ -660,15 +660,15 @@ _Gas takes 20 % of the line’s volume, so only 80 % as much liquid oxidiser flo
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| FM-OX reads liquid ÷ 0.8 × 1.024 (g/s), about nominal | 96.603126 | 96.704567 | ± 1.5 % | PASS |
-| FM-FU unchanged (g/s) | 57.147534 | 57.145046 | ± 1 % | PASS |
-| Pc = 125 × liquid flow / 151 (psia) | 109.78371 | 109.77399 | ± 1 % | PASS |
-| c* from metered flow (m/s) | 1378.472 | 1377.6724 | ± 2 % | PASS |
+| FM-OX reads liquid ÷ 0.8 × 1.024 (g/s), about nominal | 96.603225 | 96.666618 | ± 1.5 % | PASS |
+| FM-FU unchanged (g/s) | 57.146428 | 57.148014 | ± 1 % | PASS |
+| Pc = 125 × liquid flow / 151 (psia) | 109.78286 | 109.78929 | ± 1 % | PASS |
+| c* from metered flow (m/s) | 1378.4703 | 1378.1161 | ± 2 % | PASS |
 | c* at least 8 % below nominal | true | 1378 vs 1598 m/s nominal | — | PASS |
-| Isp at least 8 % below nominal | true | 258.4 vs 299.9 s nominal | — | PASS |
+| Isp at least 8 % below nominal | true | 258.5 vs 299.9 s nominal | — | PASS |
 | O/F looks normal: within 4 % of 1.649 and no redline | true | 1.692, 0 over redline | — | PASS |
-| Pc σ ≥ 2 × before (low-frequency roughness) | true | 1.19 → 2.54 psi | — | PASS |
-| P-CELL = 0.3 + 7 × liquid flow fraction (torr): lower, not higher | 6.447888 | 6.4809794 | ± 0.15 | PASS |
+| Pc σ ≥ 1.6 × before (low-frequency roughness) | true | 1.19 → 2.15 psi | — | PASS |
+| P-CELL = 0.3 + 7 × liquid flow fraction (torr): lower, not higher | 6.4478403 | 6.481544 | ± 0.15 | PASS |
 | P-CELL below the normal burn (a manifold leak would raise it) | true | 6.99 → 6.48 torr | — | PASS |
 
 > liquid ox = 94 × 0.8 × √((243.85 − 125)/118) = 75.47 g/s; fuel = 57.15 g/s; Pc = 125 × 132.62 / 151.
@@ -679,10 +679,10 @@ _A slug is 85 % gas for 20–60 ms. Oxidiser flow falls to 15 % while it passes,
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| before: Pc never below 115 psia | true | min 120.2 psia | — | PASS |
-| with slugs: Pc dips below 80 psia | true | min 57.4 psia | — | PASS |
-| with slugs: Pc mean still above 110 psia (the dropouts are brief) | true | mean 122.3 psia | — | PASS |
-| with slugs: FM-OX spikes above 120 g/s (1.43 × 94 = 134.7) | true | max 138.4 g/s | — | PASS |
+| before: Pc never below 115 psia | true | min 120.0 psia | — | PASS |
+| with slugs: Pc dips below 80 psia | true | min 57.2 psia | — | PASS |
+| with slugs: Pc mean still above 110 psia (the dropouts are brief) | true | mean 117.2 psia | — | PASS |
+| with slugs: FM-OX spikes above 120 g/s (1.43 × 94 = 134.7) | true | max 138.5 g/s | — | PASS |
 
 ### ✅ Ox regulator fails open (+60 psi): PT-OX crosses its 300 psia redline and ox flow follows 94 · √((PT-OX − 125) / 118)
 
@@ -691,8 +691,8 @@ _The flow law ties the two channels: with Pc at 125 psia, a normal firing has 11
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
 | PT-OX over 300 psia redline | true | mean 302.0 psia | — | PASS |
-| FM-OX = 94 · √((PT-OX − 125)/118) (g/s) | 115.13394 | 115.12546 | ± 1 % | PASS |
-| FM-FU unchanged (g/s) | 57 | 56.833885 | ± 1 % | PASS |
+| FM-OX = 94 · √((PT-OX − 125)/118) (g/s) | 115.13566 | 115.14458 | ± 1 % | PASS |
+| FM-FU unchanged (g/s) | 57 | 56.831425 | ± 1 % | PASS |
 
 ### ✅ Main valve fails to close (stuck 30 % open): after cutoff FV-CMD is 0, yet flow and Pc continue at 30 %
 
@@ -701,8 +701,8 @@ _FV-CMD records the command, not the valve position. Flow = 30 % × nominal × t
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
 | FV-CMD mean (commanded shut) | 0 | 0 | ± 1.0000e-6 | PASS |
-| FM-OX = 0.30 · 94 · √((PT-OX − 125)/118) | 28.775207 | 28.774889 | ± 1.5 % | PASS |
-| PC = 125 × (FM-OX + FM-FU) / 151 | 38.182878 | 38.181568 | ± 1.5 % | PASS |
+| FM-OX = 0.30 · 94 · √((PT-OX − 125)/118) | 28.77503 | 28.773642 | ± 1.5 % | PASS |
+| PC = 125 × (FM-OX + FM-FU) / 151 | 38.180815 | 38.181931 | ± 1.5 % | PASS |
 
 ### ✅ Chugging at 180 Hz, 15 % of Pc: Pc σ = 0.15 × 125 / √2 = 13.3 psia
 
@@ -710,8 +710,8 @@ _A sine of amplitude A has σ = A / √2. The 1 s window holds exactly 180 cycle
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| PC σ (psia) | 13.258252 | 13.30177 | ± 3 % | PASS |
-| PC mean unchanged (psia) | 125 | 125.00573 | ± 1 % | PASS |
+| PC σ (psia) | 13.258252 | 13.232292 | ± 3 % | PASS |
+| PC mean unchanged (psia) | 125 | 125.00014 | ± 1 % | PASS |
 
 ### ✅ Acoustic instability at 6,200 Hz: the GPU FFT peak lands within one bin of 6,200 Hz, the accelerometer trips ±25 g, and the wall overheats
 
@@ -720,8 +720,8 @@ _One FFT bin is 20,000 / 4,096 = 4.88 Hz. The 20 % mode adds 32 g of vibration a
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
 | FFT peak (Hz) | 6,200 | 6201.1719 | ± 4.8828125 | PASS |
-| ACC-X over its ±25 g redline | true | 8525 samples | — | PASS |
-| TC-WALL over its 1,000 °C redline | true | max 1201 °C | — | PASS |
+| ACC-X over its ±25 g redline | true | 8499 samples | — | PASS |
+| TC-WALL over its 1,000 °C redline | true | max 1202 °C | — | PASS |
 
 ### ✅ Ignition failure: flows are normal, but Pc is 7 % of nominal (8.75 psia), the wall stays cold and Isp collapses to 7 %
 
@@ -729,10 +729,10 @@ _Unburnt propellant only cold-flows through the throat, so Pc and thrust fall by
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| FM-OX normal (g/s) | 94 | 93.996948 | ± 1 % | PASS |
-| PC = 0.07 × 125 (psia) | 8.75 | 8.7494278 | ± 2 % | PASS |
-| TC-WALL (°C) | 20 | 20.001526 | ± 2 | PASS |
-| Isp = 0.07 × nominal (s) | 20.989653 | 20.993368 | ± 3 % | PASS |
+| FM-OX normal (g/s) | 94 | 94.006592 | ± 1 % | PASS |
+| PC = 0.07 × 125 (psia) | 8.75 | 8.7501526 | ± 2 % | PASS |
+| TC-WALL (°C) | 20 | 20.002106 | ± 2 | PASS |
+| Isp = 0.07 × nominal (s) | 20.989653 | 20.989731 | ± 3 % | PASS |
 
 ### ✅ Throat erosion of 4 %/s: after 2–3 s of firing Pc = 125 / 1.10 psia, but thrust stays at nominal
 
@@ -740,9 +740,9 @@ _F = Cf·Pc·At. The throat area grows from 8 % to 12 % over the window (10 % on
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| PC = 125 / 1.10 (psia) | 113.63636 | 113.66413 | ± 1 % | PASS |
-| LC-F = nominal thrust (N) | 444.02237 | 444.07336 | ± 1 % | PASS |
-| c* (design throat area) falls with Pc (m/s) | 1452.8387 | 1453.2974 | ± 1.5 % | PASS |
+| PC = 125 / 1.10 (psia) | 113.63636 | 113.66589 | ± 1 % | PASS |
+| LC-F = nominal thrust (N) | 444.02237 | 444.09186 | ± 1 % | PASS |
+| c* (design throat area) falls with Pc (m/s) | 1452.8387 | 1453.2284 | ± 1.5 % | PASS |
 
 ### ✅ Mysterious 781.25 Hz, 6 g tone with the engine off: the GPU FFT peak is 781.25 Hz at 6.00 g
 
@@ -751,7 +751,7 @@ _781.25 Hz is exactly bin 160 (160 × 20,000 / 4,096), so the Hann-windowed ampl
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
 | FFT peak (Hz) | 781.25 | 781.25 | ± 0.001 | PASS |
-| FFT peak amplitude (g) | 6 | 6.000185 | ± 0.06 | PASS |
+| FFT peak amplitude (g) | 6 | 6.0007539 | ± 0.06 | PASS |
 
 ### ✅ Vacuum pump trip during a burn: P-CELL climbs over 20 torr and thrust = Cf·Pc·At − (P-CELL − normal)·Ae
 
@@ -760,7 +760,7 @@ _Normal cell pressure while firing is 0.3 + 7 × flow/151 torr. Back-pressure ab
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
 | P-CELL over its 20 torr redline | true | mean 30.0 torr | — | PASS |
-| LC-F (N) | 410.12282 | 410.12485 | ± 1 % | PASS |
+| LC-F (N) | 410.11381 | 410.10999 | ± 1 % | PASS |
 | thrust loss > 20 N | true | 33.9 N | — | PASS |
 
 ## 9 · Engine schematic: sensor map and flow display
@@ -803,16 +803,15 @@ _A part with no shape on the drawing could never be inspected; a connection to a
 | oxidiser path: helium → regulator → tank → feed line → valve → injector → chamber | true | true | — | PASS |
 | the valve feeds the injector with ox and fuel | fu, ox | fu, ox | exact | PASS |
 
-### ✅ The biprop spec’s failure modes and the Game Master’s faults are the same list, and every one shows up at a part
+### ✅ Every failure mode of the biprop spec can be simulated, and every one shows up at a part
 
-_The inspector tells the operator which failures can start at a part. The biprop spec keeps its own failure library so HotFire does not depend on the Game Master, so this test checks the two have not drifted apart: every failure the Game Master can simulate is one the operator is told about, and no part names a failure that does not exist._
+_The inspector tells the operator which failures can start at a part, and the Game Master injects a failure from its mode’s symptom scripts. This checks that the spec has symptoms for every mode in its library, so the drill can produce each failure the operator is told about, and that no part names a failure that does not exist._
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| in the spec’s library, not in the Game Master | none | none | exact | PASS |
-| in the Game Master, not in the spec’s library | none | none | exact | PASS |
+| modes with no symptoms (the Game Master cannot inject them) | none | none | exact | PASS |
 | failure modes a part names that the library does not have | none | none | exact | PASS |
-| Game Master faults with no part | none | none | exact | PASS |
+| failure modes with no part | none | none | exact | PASS |
 
 ### ✅ Explanations quote the stand’s design numbers
 
@@ -1002,27 +1001,27 @@ _The Game Master’s downloads are the worked examples of each format in docs/AP
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
 | CSV: errors | none | none | exact | PASS |
-| CSV: sample rate | 1,000 | 1,000 | exact | PASS |
+| CSV: sample rate | 20,000 | 20,000 | exact | PASS |
 | CSV: samples | 50 | 50 | exact | PASS |
-| CSV: all 16 channels within 1e-6 relative (float32 storage) | true | worst 9.60e-7 | — | PASS |
+| CSV: all 16 channels within 1e-5 relative (the text formats keep the sensor's decimals + 3) | true | worst 4.92e-6 | — | PASS |
 | TSV: errors | none | none | exact | PASS |
-| TSV: sample rate | 1,000 | 1,000 | exact | PASS |
+| TSV: sample rate | 20,000 | 20,000 | exact | PASS |
 | TSV: samples | 50 | 50 | exact | PASS |
-| TSV: all 16 channels within 1e-6 relative (float32 storage) | true | worst 9.60e-7 | — | PASS |
+| TSV: all 16 channels within 1e-5 relative (the text formats keep the sensor's decimals + 3) | true | worst 4.92e-6 | — | PASS |
 | NDJSON (JSON Lines): errors | none | none | exact | PASS |
-| NDJSON (JSON Lines): sample rate | 1,000 | 1,000 | exact | PASS |
+| NDJSON (JSON Lines): sample rate | 20,000 | 20,000 | exact | PASS |
 | NDJSON (JSON Lines): samples | 50 | 50 | exact | PASS |
-| NDJSON (JSON Lines): all 16 channels within 1e-6 relative (float32 storage) | true | worst 9.60e-7 | — | PASS |
+| NDJSON (JSON Lines): all 16 channels within 1e-5 relative (the text formats keep the sensor's decimals + 3) | true | worst 4.92e-6 | — | PASS |
 | JSON (columns): errors | none | none | exact | PASS |
-| JSON (columns): sample rate | 1,000 | 1,000 | exact | PASS |
+| JSON (columns): sample rate | 20,000 | 20,000 | exact | PASS |
 | JSON (columns): samples | 50 | 50 | exact | PASS |
-| JSON (columns): all 16 channels within 1e-6 relative (float32 storage) | true | worst 9.60e-7 | — | PASS |
+| JSON (columns): all 16 channels within 1e-5 relative (the text formats keep the sensor's decimals + 3) | true | worst 4.92e-6 | — | PASS |
 | WAV (float32): errors | none | none | exact | PASS |
-| WAV (float32): sample rate | 1,000 | 1,000 | exact | PASS |
+| WAV (float32): sample rate | 20,000 | 20,000 | exact | PASS |
 | WAV (float32): samples | 50 | 50 | exact | PASS |
-| WAV (float32): all 16 channels within 1e-6 relative (float32 storage) | true | worst 5.82e-8 | — | PASS |
+| WAV (float32): all 16 channels within 1e-5 relative (the text formats keep the sensor's decimals + 3) | true | worst 0.00e+0 | — | PASS |
 | CSV in ADC counts: units | counts | counts | exact | PASS |
-| CSV in ADC counts: PC counts, exactly | [26900, 27318, 27176] | [26900, 27318, 27176] | exact | PASS |
+| CSV in ADC counts: PC counts, exactly its calibration inverted | [27403, 27473, 27118] | [27403, 27473, 27118] | exact | PASS |
 
 ### ✅ Stream rules: a repeated announcement changes nothing, a new stream takes over, and bad fields are refused with a message naming them
 
@@ -1067,14 +1066,14 @@ _A third party usually sends engineering units, the Game Master sends counts. Th
 | counts: PC at 32,768 counts = 300 · 32768 / 65535 psia | 150.00229 | 150.00229 | ± 0.001 | PASS |
 | counts: TC-WALL at 40,000 counts (quadratic calibration), °C | 800.5393 | 800.53931 | ± 0.002 | PASS |
 
-### ✅ The Game Master’s live format (uint16 ADC counts, planar) gives HotFire exactly the samples the simulator made
+### ✅ The Game Master’s live format (float32 engineering units, planar, columns by sensor id) gives HotFire exactly the samples the simulation made
 
-_This is the path the drill uses: simulator in the Game Master’s worker → BroadcastChannel → HotFire’s hub → GPU. Counts are integers below 65,536, so nothing may change on the way._
+_This is the path the drill uses: the simulation in the Game Master’s worker → BroadcastChannel → HotFire’s hub → GPU. The values are float32 both ends, so nothing may change on the way._
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
 | errors | none | none | exact | PASS |
-| units | counts | counts | exact | PASS |
+| units | eu | eu | exact | PASS |
 | samples per channel | 1,000 | 1,000 | exact | PASS |
 | values that differ from the simulator’s (of 16,000) | 0 | 0 | exact | PASS |
 
@@ -1084,10 +1083,10 @@ _HotFire must work with any data source, and the Game Master must be replaceable
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| files found | true | 58 | — | PASS |
+| files found | true | 55 | — | PASS |
 | imports that cross between HotFire and the Game Master (shared may import only shared) | none | none | exact | PASS |
 
-> Read 58 files (32 HotFire, 13 Game Master, 13 shared) and 192 relative imports.
+> Read 55 files (32 HotFire, 10 Game Master, 13 shared) and 179 relative imports.
 
 ## 11 · Timeline: the whole run as block summaries, and scrubbing back through it
 
@@ -1152,12 +1151,12 @@ _Two engines get the same simulated run with a hard start. One still holds the w
 | small engine: from history blocks | false | false | exact | PASS |
 | small engine: spectrum still offered (it needs only the 4,096 samples before the playhead, which are in the ring) | true | true | exact | PASS |
 | channels whose window size differs | 0 | 0 | exact | PASS |
-| worst mean difference ≤ 1·10⁻⁵ (relative) | true | 1.01e-7 (PINJ-OX) | — | PASS |
-| worst σ difference ≤ 1·10⁻³ (relative) | true | 1.91e-7 | — | PASS |
+| worst mean difference ≤ 1·10⁻⁵ (relative) | true | 1.11e-7 (TC-WALL) | — | PASS |
+| worst σ difference ≤ 1·10⁻³ (relative) | true | 1.61e-7 | — | PASS |
 | channels whose min or max differs | 0 | 0 | exact | PASS |
 | channels whose exceedance count differs | 0 | 0 | exact | PASS |
 | channels whose first exceedance differs | 0 | 0 | exact | PASS |
-| the hard start is in the window (Pc over redline) | true | 11 samples, peak 195.5 psia | — | PASS |
+| the hard start is in the window (Pc over redline) | true | 11 samples, peak 199.3 psia | — | PASS |
 
 > Full engine: ring holds all 60,000 samples. Small engine: ring holds the last 16,384 (from sample 43,616), so the window is rebuilt from blocks.
 
@@ -1218,7 +1217,7 @@ _The screen has to say so when it is showing the past, or when an old window is 
 
 ## 12 · Game Master operator console
 
-Subject: `src/gamemaster/sim/console.ts · src/gamemaster/sim/hotfire.ts`
+Subject: `src/gamemaster/sim/console.ts · src/gamemaster/sim/spec-sim.ts`
 
 ### ✅ ARM is refused until every permissive is met, and the plumbing locks while armed
 
@@ -1239,16 +1238,16 @@ _An operator must not be able to arm a stand that is not ready. The console list
 
 ### ✅ Steady burn: the valve opens on the exact sample at T−0, stays open for the loaded 2 s, and HotFire sees a nominal burn
 
-_FIRE starts a 3 s countdown counted in samples: 3 × 20,000 = 60,000 samples after FIRE the valve opens, and a 2 s burn is 40,000 open samples. The data goes through the GPU pipeline as HotFire would receive it._
+_FIRE starts a 3 s countdown counted in scans: 3 × 4,000 = 12,000 scans (60,000 samples) after FIRE the valve opens, and a 2 s burn is 8,000 open scans, 40,000 samples. The data goes through the GPU pipeline as HotFire would receive it._
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
 | state after FIRE | countdown | countdown | exact | PASS |
 | first open sample − FIRE sample | 60,000 | 60,000 | exact | PASS |
 | state 1.5 s into the burn | firing | firing | exact | PASS |
-| GPU: PC mean over 0.5–1.5 s of the burn (psia) | 125 | 125.00275 | ± 1 % | PASS |
-| GPU: thrust mean (N) | 444.02237 | 444.03159 | ± 2 % | PASS |
-| GPU: O/F mean | 1.6491228 | 1.6491266 | ± 1 % | PASS |
+| GPU: PC mean over 0.5–1.5 s of the burn (psia) | 125 | 125.00647 | ± 1 % | PASS |
+| GPU: thrust mean (N) | 444.02237 | 444.05951 | ± 2 % | PASS |
+| GPU: O/F mean | 1.6491228 | 1.6491978 | ± 1 % | PASS |
 | open samples in the whole run = 2 s × 20,000 | 40,000 | 40,000 | exact | PASS |
 | valve openings | 1 | 1 | exact | PASS |
 | state after the burn | postfire | postfire | exact | PASS |
@@ -1261,14 +1260,14 @@ _With the main valve shut and the GN₂ purge open, the injector manifolds read 
 |---|---|---|---|---|
 | state 0.5 s after shutdown | postfire | postfire | exact | PASS |
 | purge commanded by the controller | true | true | exact | PASS |
-| PINJ-OX mean, 1–2.5 s after shutdown (psia) | 35 | 35.000691 | ± 0.5 | PASS |
-| PINJ-FU mean, 1–2.5 s after shutdown (psia) | 35 | 34.998194 | ± 0.5 | PASS |
+| PINJ-OX mean, 1–2.5 s after shutdown (psia) | 35 | 35.000256 | ± 0.5 | PASS |
+| PINJ-FU mean, 1–2.5 s after shutdown (psia) | 35 | 34.99916 | ± 0.5 | PASS |
 | state 3.5 s after shutdown | safe | safe | exact | PASS |
-| PINJ-OX mean once SAFE, purge closed (psia) | 0 | 0.12285992 | ± 0.5 | PASS |
+| PINJ-OX mean once SAFE, purge closed (psia) | 0 | 0.1194272 | ± 0.5 | PASS |
 
 ### ✅ Pulse sequence: 5 pulses of 50 ms every 150 ms
 
-_A pulse train is counted in samples: each pulse 0.050 × 20,000 = 1,000 samples open, each start 0.150 × 20,000 = 3,000 samples after the last._
+_A pulse train is counted in scans: each pulse 0.050 × 4,000 = 200 scans (1,000 samples) open, each start 0.150 × 4,000 = 600 scans (3,000 samples) after the last._
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
@@ -1279,36 +1278,36 @@ _A pulse train is counted in samples: each pulse 0.050 × 20,000 = 1,000 samples
 
 ### ✅ Hard start: the Pc redline (160 psia, 0.5 ms) aborts the firing and shuts the valve within milliseconds
 
-_A hard-start fault puts a 140 psi spike on Pc 6 ms after the valve opens. The spike is over within a few milliseconds, so the Pc redline needs only 0.5 ms (10 samples) over 160 psia to abort and close the valve on the next sample._
+_A hard-start fault puts a 140 psi spike on Pc 6 ms after the valve opens. The spike is over within a few milliseconds, so the Pc redline needs only 0.5 ms (two scans) over 160 psia to abort, and the valve closes from the next scan._
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
 | state | abort | abort | exact | PASS |
-| abort reason is the PC HI redline | true | REDLINE PC > 160 psia: Chamber over-pressure (hard start) (161.2 psia for 0.5 ms) | — | PASS |
-| first sample over 160 psia, ms after the valve opened | 6 | 6.05 | ± 1 | PASS |
-| samples from the first over-limit sample to the valve shutting = 0.5 ms persistence | 10 | 10 | exact | PASS |
-| open samples in total (the 3 s burn was cut short) | 131 | 131 | exact | PASS |
+| abort reason is the PC HI redline | true | REDLINE PC > 160 psia: Chamber over-pressure (hard start) (198.6 psia for 0.5 ms) | — | PASS |
+| first sample over 160 psia, ms after the valve opened | 6 | 6.2 | ± 1 | PASS |
+| samples from the start of the first scan over the limit to the valve shutting = 0.5 ms persistence | 10 | 10 | exact | PASS |
+| open samples in total (the 3 s burn was cut short) | 130 | 130 | exact | PASS |
 | redline marked as the one that tripped | true | true | exact | PASS |
 
 ### ✅ No ignition: the low-Pc redline aborts 0.3 s + 50 ms after the valve opens
 
-_With no light Pc stays near 7 % of nominal. Low Pc is watched only once the valve has been open 0.3 s (start-up is not a failure), and must persist 50 ms: 6,000 + 1,000 = 7,000 open samples._
+_With no light Pc stays near 7 % of nominal. Low Pc is watched only once the valve has been open 0.3 s (start-up is not a failure), and must persist 50 ms: 6,000 + 1,000 = 7,000 open samples, to within a scan._
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
 | state | abort | abort | exact | PASS |
-| abort reason is the low-PC redline | true | REDLINE PC < 62.5 psia: Chamber pressure low (no light or starvation) (8.7 psia for 50 ms) | — | PASS |
-| open samples before the abort | 7,000 | 7,001 | ± 2 | PASS |
+| abort reason is the low-PC redline | true | REDLINE PC < 62.5 psia: Chamber pressure low (no light or starvation) (9.2 psia for 50 ms) | — | PASS |
+| open samples before the abort | 7,000 | 7,005 | ± 5 | PASS |
 
 ### ✅ A burnt-out throat thermocouple aborts a healthy firing after 100 ms, until its redline is inhibited
 
-_The controller only knows what the DAQ reports. TC-THR failed open reads full scale, 1,400 °C, over its 1,250 °C redline: the firing aborts after the 100 ms persistence (2,000 samples). With that redline inhibited the same firing runs to the end._
+_The controller only knows what the DAQ reports. TC-THR failed open reads full scale, 1,400 °C, over its 1,250 °C redline: the firing aborts after the 100 ms persistence (2,000 samples, to within a scan). With that redline inhibited the same firing runs to the end._
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
 | state | abort | abort | exact | PASS |
 | abort reason is the TC-THR redline | true | REDLINE TC-THR > 1250 °C: Throat over-temperature (1400.0 °C for 100 ms) | — | PASS |
-| open samples before the abort | 2,000 | 2,000 | ± 1 | PASS |
+| open samples before the abort | 2,000 | 2,000 | ± 5 | PASS |
 | state with the redline inhibited | postfire | postfire | exact | PASS |
 | open samples in the second firing = the full 1 s | 20,000 | 20,000 | exact | PASS |
 
@@ -1318,11 +1317,11 @@ _The ox vent blows the tank down toward 14.7 psia with a 1.5 s time constant: af
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| PT-OX after 6 s venting (psia) | 19.00967 | 19.003433 | ± 0.5 | PASS |
+| PT-OX after 6 s venting (psia) | 19.00967 | 18.999357 | ± 0.5 | PASS |
 | state after ARM with the tank vented | safe | safe | exact | PASS |
 | refusal names the ox tank and the vent | true | Refused: ARM. Permissives not met: Ox tank at setpoint ±10 psi; Tank vents closed. | — | PASS |
-| PT-OX rise from 1 s to 2 s after closing the vent (psi) | 60 | 59.986725 | ± 0.5 | PASS |
-| PT-OX once refilled (psia) | 250 | 250.00853 | ± 0.2 | PASS |
+| PT-OX rise from 1 s to 2 s after closing the vent (psi) | 60 | 59.982871 | ± 0.5 | PASS |
+| PT-OX once refilled (psia) | 250 | 250.00458 | ± 0.2 | PASS |
 | state after ARM with the tank back at setpoint | armed | armed | exact | PASS |
 
 ### ✅ HOLD stops the countdown clock; losing a permissive recycles the countdown; ABORT and RESET
@@ -1407,7 +1406,7 @@ _Changes are kept in sample order; a query before the first one is unknown; seve
 
 ### ✅ Game Master → hub: ARMED lands on the command’s sample, FIRING on the first open sample, ABORT on the first shut one
 
-_The simulator runs a console firing with a hard start, its worker’s splitting turns every 20 ms block into messages, and they go through HotFire’s hub and queue into the state log. The state must change on exactly the samples where FV-CMD changes._
+_The biprop’s simulation runs a console firing with a hard start, its worker’s splitting turns every 20 ms block into messages, and they go through HotFire’s hub and queue into the state log. The state must change on exactly the samples where FV-CMD changes._
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
@@ -1418,7 +1417,7 @@ _The simulator runs a console firing with a hard start, its worker’s splitting
 | FIRING begins on the first open FV-CMD sample | 250,000 | 250,000 | exact | PASS |
 | state on that sample | firing | firing | exact | PASS |
 | state on the last open sample | firing | firing | exact | PASS |
-| ABORT begins on the first shut FV-CMD sample | 250,131 | 250,131 | exact | PASS |
+| ABORT begins on the first shut FV-CMD sample | 250,130 | 250,130 | exact | PASS |
 | PG-401 (purge) open from the abort | true | true | exact | PASS |
 | PG-401 closed on the sample before | false | false | exact | PASS |
 | countdown length, FIRE to the first open sample (3 s) | 60,000 | 60,000 | exact | PASS |
@@ -1474,7 +1473,7 @@ _A detector that cries wolf gets ignored. Every rule must stay quiet through sta
 | burn, 8 s: anomalies | none | none | exact | PASS |
 | pulse, 8 s: anomalies | none | none | exact | PASS |
 
-> Milestones: 1.5 Main valve opened: firing · 2.1 Steady firing: PC 125.0 psia, LC-F 444.0 N, O/F 1.649 · 4.6 Main valve closed: firing lasted 3.10 s, peak PC 131.0 psia · 6.5 Main valve pulsing · 6.5 Pulsed firing: 3.00 s at about 33 % duty, peak PC 130.9 psia · 15.5 Main valve opened: firing · 16.2 Steady firing: PC 125.0 psia, LC-F 444.0 N, O/F 1.649 · 18.5 Main valve closed: firing lasted 3.00 s, peak PC 130.8 psia · 20.5 Main valve pulsing
+> Milestones: 1.5 Main valve opened: firing · 2.1 Steady firing: PC 125.0 psia, LC-F 443.9 N, O/F 1.649 · 4.5 Main valve closed: firing lasted 3.00 s, peak PC 130.1 psia · 6.5 Main valve pulsing · 6.5 Pulsed firing: 2.90 s at about 50 % duty, peak PC 131.5 psia · 15.5 Main valve opened: firing · 16.1 Steady firing: PC 125.0 psia, LC-F 444.0 N, O/F 1.649 · 18.5 Main valve closed: firing lasted 3.00 s, peak PC 130.4 psia · 20.5 Main valve pulsing
 
 ### ✅ Sensor faults: each raises its anomaly and the true cause comes out likely
 
@@ -1482,7 +1481,7 @@ _A broken sensor must not be mistaken for a broken engine. The detector checks e
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| sensor-open: anomaly "pinned:TC_WALL" raised | true | “TC-WALL pinned at full scale (1400.0 °C)” at T+ 0.60 s | — | PASS |
+| sensor-open: anomaly "pinned:TC_WALL" raised | true | “TC-WALL pinned at full scale (1400.0 °C)” at T+ 0.70 s | — | PASS |
 | sensor-open: verdict on “Sensor open circuit” | likely | likely | exact | PASS |
 | sensor-stuck: anomaly "pc-low" raised | true | “No combustion: chamber pressure near zero with propellant flowing” at T+ 2.10 s | — | PASS |
 | sensor-stuck: verdict on “Frozen sensor” | likely | likely | exact | PASS |
@@ -1492,7 +1491,7 @@ _A broken sensor must not be mistaken for a broken engine. The detector checks e
 | sensor-bias: verdict on “Calibration error on FM-OX” | likely | likely | exact | PASS |
 | sensor-noise: anomaly "noisy:LC_F" raised | true | “LC-F unusually noisy” at T+ 1.00 s | — | PASS |
 | sensor-noise: verdict on “Ground loop / EMI pickup” | likely | likely | exact | PASS |
-| sensor-intermittent: anomaly "glitch:TC_THR" raised | true | “TC-THR spikes to full scale and back” at T+ 0.90 s | — | PASS |
+| sensor-intermittent: anomaly "glitch:TC_THR" raised | true | “TC-THR spikes to full scale and back” at T+ 1.10 s | — | PASS |
 | sensor-intermittent: verdict on “Intermittent connector” | likely | likely | exact | PASS |
 
 > sensor-open → pinned:TC_WALL: +sensor-open −sensor-stuck −sensor-intermittent · evidence: jumped from 20.0 °C straight to the rail and stays flat
@@ -1501,7 +1500,7 @@ _A broken sensor must not be mistaken for a broken engine. The detector checks e
 
 > sensor-drift → tank-high:PT_OX: −regulator +sensor-bias@PT-OX +sensor-drift@PT-OX · evidence: FM-OX stayed at nominal while firing
 
-> sensor-bias → flow-high:FM_OX: ?leak −regulator +sensor-bias@FM-OX +sensor-drift@FM-OX · evidence: Pc is nominal (125.0 psia), as if the flow had not changed
+> sensor-bias → flow-high:FM_OX: −leak −regulator +sensor-bias@FM-OX +sensor-drift@FM-OX · evidence: Pc is nominal (125.0 psia), as if the flow had not changed
 
 > sensor-noise → noisy:LC_F: ?loose-mount −chug +sensor-noise · evidence: only LC-F is noisy; PC are quiet
 
@@ -1521,9 +1520,9 @@ _Each changes the flows and pressures in its own pattern; the detector tells the
 | cavitation: verdict on “Cavitation” | likely | likely | exact | PASS |
 | helium bubbles: anomaly "pc-low" raised | true | “Chamber pressure low for the metered flow” at T+ 2.10 s | — | PASS |
 | helium bubbles: verdict on “Helium ingestion” | likely | likely | exact | PASS |
-| helium slugs in the ox line: anomaly "pc-dropout" raised | true | “Chamber pressure drops out as the ox flowmeter spikes” at T+ 2.40 s | — | PASS |
+| helium slugs in the ox line: anomaly "pc-dropout" raised | true | “Chamber pressure drops out as the ox flowmeter spikes” at T+ 2.10 s | — | PASS |
 | helium slugs in the ox line: verdict on “Helium ingestion” | likely | likely | exact | PASS |
-| helium slugs in the fuel line: anomaly "pc-dropout" raised | true | “Chamber pressure drops out as the fuel flowmeter spikes” at T+ 2.40 s | — | PASS |
+| helium slugs in the fuel line: anomaly "pc-dropout" raised | true | “Chamber pressure drops out as the fuel flowmeter spikes” at T+ 2.10 s | — | PASS |
 | helium slugs in the fuel line: verdict on “Helium ingestion” | likely | likely | exact | PASS |
 | regulator: anomaly "flow-high:FM_OX" raised | true | “Ox flow high” at T+ 2.10 s | — | PASS |
 | regulator: verdict on “Pressurant regulator failure” | likely | likely | exact | PASS |
@@ -1536,19 +1535,19 @@ _Each changes the flows and pressures in its own pattern; the detector tells the
 
 > clog → flow-low:FM_FU: +clog −valve ?cavitation −regulator −sensor-bias@FM-FU −sensor-drift@FM-FU · evidence: only this side dropped, with its tank pressure normal
 
-> cavitation → flow-low:FM_OX: ?clog −valve +cavitation −regulator −sensor-bias@FM-OX −sensor-drift@FM-OX · evidence: crackle at 5933 Hz in the vibration spectrum
+> cavitation → flow-low:FM_OX: ?clog −valve +cavitation −regulator −sensor-bias@FM-OX −sensor-drift@FM-OX · evidence: crackle at 5112 Hz in the vibration spectrum
 
-> helium bubbles → pc-low: −no-light −leak +gas-ingestion −throat-erosion −sensor-stuck −sensor-bias@PC −sensor-drift@PC −sensor-bias · evidence: Pc (σ 1.6 psia) and the flow wander as bubbles pass
+> helium bubbles → pc-low: −no-light −leak +gas-ingestion −throat-erosion −sensor-stuck −sensor-bias@PC −sensor-drift@PC −sensor-bias · evidence: Pc (σ 1.5 psia) and the flow wander as bubbles pass
 
-> helium slugs in the ox line → pc-dropout: +gas-ingestion −sensor-intermittent@PC −sensor-intermittent@FM-OX −sensor-intermittent@FM-FU −cavitation · evidence: FM-OX over-reads by 23 % at the moment Pc drops: gas, not liquid, is passing the meter
+> helium slugs in the ox line → pc-dropout: +gas-ingestion −sensor-intermittent@PC −sensor-intermittent@FM-OX −sensor-intermittent@FM-FU −cavitation · evidence: FM-OX over-reads by 34 % at the moment Pc drops: gas, not liquid, is passing the meter
 
-> helium slugs in the fuel line → pc-dropout: +gas-ingestion −sensor-intermittent@PC −sensor-intermittent@FM-OX −sensor-intermittent@FM-FU −cavitation · evidence: FM-FU over-reads by 23 % at the moment Pc drops: gas, not liquid, is passing the meter
+> helium slugs in the fuel line → pc-dropout: +gas-ingestion −sensor-intermittent@PC −sensor-intermittent@FM-OX −sensor-intermittent@FM-FU −cavitation · evidence: FM-FU over-reads by 34 % at the moment Pc drops: gas, not liquid, is passing the meter
 
-> regulator → flow-high:FM_OX: ?leak +regulator −sensor-bias@FM-OX −sensor-drift@FM-OX · evidence: PT-OX 300.1 psia vs 243 psia normal
+> regulator → flow-high:FM_OX: −leak +regulator −sensor-bias@FM-OX −sensor-drift@FM-OX · evidence: PT-OX 300.1 psia vs 243 psia normal
 
 > valve fails to close → burning-shut: +valve −sensor-stuck −sensor-bias@PC −sensor-drift@PC · evidence: 46.1 g/s still flowing
 
-> valve closes slowly (120 ms stroke) → slow-cutoff: +valve −sensor-stuck@PC · evidence: the flowmeters still read up to 8.9 g/s 100 ms after the command: propellant keeps flowing while the valve closes
+> valve closes slowly (120 ms stroke) → slow-cutoff: +valve −sensor-stuck@PC · evidence: the flowmeters still read up to 8.8 g/s 100 ms after the command: propellant keeps flowing while the valve closes
 
 ### ✅ In a pulse train, slow and stuck valves are told from a clog by each pulse’s impulse and O/F
 
@@ -1556,13 +1555,13 @@ _In a 50 ms pulse a valve with a 120 ms stroke never opens fully, so the pulses 
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| slow valve: anomaly "pulse-short" raised | true | “Pulses fall short of full chamber pressure”: pulses peak at 88.3 psia; the tank pressures give 127.2 psia fully open (69 %) | — | PASS |
+| slow valve: anomaly "pulse-short" raised | true | “Pulses fall short of full chamber pressure”: pulses peak at 88.3 psia; the tank pressures give 127.3 psia fully open (69 %) | — | PASS |
 | slow valve: main valve malfunction | likely | likely | exact | PASS |
 | slow valve: clog | ruled-out | ruled-out | exact | PASS |
-| valve stuck 30 % open: anomaly "pulse-short" raised | true | pulses peak at 39.4 psia; the tank pressures give 128.1 psia fully open (31 %) | — | PASS |
+| valve stuck 30 % open: anomaly "pulse-short" raised | true | pulses peak at 39.3 psia; the tank pressures give 128.1 psia fully open (31 %) | — | PASS |
 | valve stuck 30 % open: main valve malfunction | likely | likely | exact | PASS |
 | valve stuck 30 % open: clog | ruled-out | ruled-out | exact | PASS |
-| fuel filter 60 % clogged: anomaly "pulse-short" raised | true | pulses peak at 101.1 psia; the tank pressures give 127.6 psia fully open (79 %) | — | PASS |
+| fuel filter 60 % clogged: anomaly "pulse-short" raised | true | pulses peak at 101.0 psia; the tank pressures give 127.6 psia fully open (79 %) | — | PASS |
 | fuel filter 60 % clogged: clog | likely | likely | exact | PASS |
 | fuel filter 60 % clogged: main valve malfunction | ruled-out | ruled-out | exact | PASS |
 
@@ -1582,9 +1581,9 @@ _In the browser the monitor window slides forward about 16 ms per frame instead 
 | healthy pulse, 6 s: anomalies | none | none | exact | PASS |
 | valve closes slowly: anomaly "slow-cutoff" raised | true | “Chamber pressure decays slowly after cutoff” at T+ 4.62 s | — | PASS |
 | valve closes slowly: verdict on “Main valve malfunction” | likely | likely | exact | PASS |
-| helium slugs in the ox line: anomaly "pc-dropout" raised | true | “Chamber pressure drops out as the ox flowmeter spikes” at T+ 2.38 s | — | PASS |
+| helium slugs in the ox line: anomaly "pc-dropout" raised | true | “Chamber pressure drops out as the ox flowmeter spikes” at T+ 2.06 s | — | PASS |
 | helium slugs in the ox line: verdict on “Helium ingestion” | likely | likely | exact | PASS |
-| valve stuck 30 % open in a pulse train: anomaly "pulse-short" raised | true | pulses peak at 39.4 psia; the tank pressures give 128.1 psia fully open (31 %) | — | PASS |
+| valve stuck 30 % open in a pulse train: anomaly "pulse-short" raised | true | pulses peak at 39.3 psia; the tank pressures give 128.1 psia fully open (31 %) | — | PASS |
 | valve stuck 30 % open in a pulse train: verdict on “Main valve malfunction” | likely | likely | exact | PASS |
 
 ### ✅ Combustion faults: hard start, chug, acoustic instability, no light, throat erosion, film-cooling loss
@@ -1645,12 +1644,12 @@ _An anomaly seen at the end of a burn cannot be explained yet: the detector keep
 |---|---|---|---|---|
 | anomaly "Fuel flow low" raised during the first burn | true | T+ 4.30 s | — | PASS |
 | clog: verdict | likely | likely | exact | PASS |
-| clog: decided during the second burn (after 15.5 s), not during the shutdown | true | T+ 16.70 s | — | PASS |
+| clog: decided during the second burn (after 15.5 s), not during the shutdown | true | T+ 16.60 s | — | PASS |
 | main valve malfunction: verdict | ruled-out | ruled-out | exact | PASS |
 | regulator: verdict | ruled-out | ruled-out | exact | PASS |
 | anomaly still open (the clog persists) | none | none | exact | PASS |
 
-> Log for this anomaly: 4.30 Fuel flow low · 16.70 Likely cause of “Fuel flow low”: Clog / partial blockage · 16.70 Ruled out for “Fuel flow low”: Main valve malfunction · 16.70 Ruled out for “Fuel flow low”: Pressurant regulator failure · 16.70 Ruled out for “Fuel flow low”: Calibration error on FM-FU · 16.70 Ruled out for “Fuel flow low”: Sensor drift on FM-FU
+> Log for this anomaly: 4.30 Fuel flow low · 16.60 Likely cause of “Fuel flow low”: Clog / partial blockage · 16.60 Ruled out for “Fuel flow low”: Main valve malfunction · 16.60 Ruled out for “Fuel flow low”: Pressurant regulator failure · 16.60 Ruled out for “Fuel flow low”: Calibration error on FM-FU · 16.60 Ruled out for “Fuel flow low”: Sensor drift on FM-FU
 
 ### ✅ The run log keeps entries in time order and words the stand’s state changes
 
@@ -1691,8 +1690,8 @@ _An imported bundle can come from anywhere. A bad one must be refused whole, wit
 | solid motor example: problems | none | none | exact | PASS |
 | wrong format tag: refused, message mentions "format" | true | not a HotFire engine spec (its "format" must be "hotfire-engine-spec") | — | PASS |
 | newer version: refused, message mentions "version" | true | spec version 99 is not supported (this HotFire reads version 1) | — | PASS |
-| sensor id with a dash: refused, message mentions "sensors[3]" | true | sensors[3] (PT-OX): id "PT-OX" must start with a letter and use only letters, digits and _ (it is a name in formulas and scripts) (and 40 more) | — | PASS |
-| two sensors with one id: refused, message mentions "PC" | true | sensors[1] (PC): id "PC" is already used by sensor sensors[0] (PC) (and 13 more) | — | PASS |
+| sensor id with a dash: refused, message mentions "sensors[3]" | true | sensors[3] (PT-OX): id "PT-OX" must start with a letter and use only letters, digits and _ (it is a name in formulas and scripts) (and 42 more) | — | PASS |
+| two sensors with one id: refused, message mentions "PC" | true | sensors[1] (PC): id "PC" is already used by sensor sensors[0] (PC) (and 14 more) | — | PASS |
 | range with lo above hi: refused, message mentions "range" | true | sensors[0] (PC): range.lo must be below range.hi | — | PASS |
 | group that does not exist: refused, message mentions "nowhere" | true | sensors[0] (PC): group "nowhere" is not one of the spec's groups (derived, pressure, thrust, flow, temperature, vibration, facility) | — | PASS |
 | formula naming an unknown id: refused, message mentions "FUEL" | true | derived[0] (OF): expression uses "FUEL", which is not a sensor, a constant or an earlier derived channel | — | PASS |
@@ -2070,12 +2069,12 @@ _The detector runs once per 100 ms monitor window on the main thread. All of a w
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| the solid motor: under 2 ms per window | true | 0.065 ms | — | PASS |
-| the biprop: under 2 ms per window | true | 0.320 ms | — | PASS |
+| the solid motor: under 2 ms per window | true | 0.083 ms | — | PASS |
+| the biprop: under 2 ms per window | true | 0.359 ms | — | PASS |
 
-> 0.065 ms per window for 13 rules and 11 channels
+> 0.083 ms per window for 13 rules and 11 channels
 
-> 0.320 ms per window for the biprop's 83 rules and 19 channels
+> 0.359 ms per window for the biprop's 83 rules and 19 channels
 
 ## 18 · Game Master simulation from an engine spec
 
@@ -2089,6 +2088,9 @@ _A model or a symptom that names a sensor the spec does not have, or a knob with
 |---|---|---|---|---|
 | the solid motor: problems | none | none | exact | PASS |
 | failure modes with symptoms | 9 | 9 | exact | PASS |
+| the example biprop: problems | none | none | exact | PASS |
+| the biprop: failure modes with symptoms (all of its library) | 21 of 21 | 21 of 21 | exact | PASS |
+| the biprop: its presets and console | hard-start, fuel-starvation; console true | hard-start, fuel-starvation; console true | exact | PASS |
 | a sample rate that is not a whole multiple of the model rate → “whole multiple of the model rate” | true | simulation.sampleRate: must be a whole multiple of the model rate (1000 steps per second) | — | PASS |
 | no phases → “must list at least one phase” | true | simulation.phases: must list at least one phase | — | PASS |
 | two phases with one id → “duplicate phase id "pad"” | true | simulation.phases[1] (pad): duplicate phase id "pad" | — | PASS |
@@ -2101,6 +2103,10 @@ _A model or a symptom that names a sensor the spec does not have, or a knob with
 | a number knob whose default is out of its range → “default must be between min and max” | true | failures.modes[6] (throat-erosion).symptoms.params[0] (rate): default must be between min and max | — | PASS |
 | a choice knob whose default is not an option → “default must be one of the options” | true | failures.modes[0] (sensor-open).symptoms.params[1] (rail): default must be one of the options | — | PASS |
 | an unknown start → “start must be now, next-ignition or firing” | true | failures.modes[4] (igniter).symptoms.timing: start must be now, next-ignition or firing | — | PASS |
+| an empty phase label → “label must be text” | true | simulation.phases[0] (pad): label must be text | — | PASS |
+| the operator console on an engine without the stand’s sensors → “the stand's operator console reads sensors this spec does not have: PINJ_OX, PINJ_FU” | true | simulation.console: the stand's operator console reads sensors this spec does not have: PINJ_OX, PINJ_FU, PT_OX, PT_FU, FM_OX, FM_FU, TC_WALL, TC_THR, TC_OXF, TC_FUF, ACC_X, ACC_Y, P_CELL, FV_CMD | — | PASS |
+| a preset of a mode that does not exist → “mode "meltdown" is not a failure mode with symptoms” | true | simulation.presets[0] (x): mode "meltdown" is not a failure mode with symptoms | — | PASS |
+| a preset setting a knob its mode does not have → “mode loadcell has no knob "colour"” | true | simulation.presets[0] (x): mode loadcell has no knob "colour" | — | PASS |
 
 ### ✅ Lua errors in the model and in symptom scripts name their place; an error at run time is reported once
 
@@ -2109,6 +2115,7 @@ _The model and the symptoms are code someone typed. A syntax error must say wher
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
 | the solid motor’s Lua compiles | none | none | exact | PASS |
+| the biprop’s Lua compiles | none | none | exact | PASS |
 | a syntax error in the model names simulation.model | true | simulation.model:36: <name> or '...' expected near 'if' | — | PASS |
 | a model without step() is refused | true | simulation.model: it must define a function step() | — | PASS |
 | a syntax error in a symptom names the mode, the script and line 3 | true | failures.modes[6] (throat-erosion).symptoms.physics:3: unexpected symbol near 'end' | — | PASS |
@@ -2198,12 +2205,25 @@ _This closes the loop the spec promises: the symptoms the Game Master produces a
 
 > an insulation breach in the burn: +insulation-breach −sensor-bias@TC-AFT (PC dropped 11 % in 1 s: gas is escaping)
 
-### ✅ The simulation runs far faster than real time
+### ✅ The model’s helpers: bandnoise() wanders with unit σ, and scale() multiplies everything a sensor reports
 
-_The Game Master runs in a worker and streams live. A second of the solid motor (9 channels at 5 kHz, 1,000 Lua model steps) must take a small part of a second to make._
+_bandnoise(hz, q) is the model’s source of slow random wander (the biprop’s cavitation flicker and helium bubbles), and scale(id, k) is how a gain error reaches a sensor’s noise, tones and resonances as well as its value. Both are measured on the solid motor’s simulation._
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| under 100 ms per simulated second | true | 12.0 ms | — | PASS |
+| PC mean over 40 s (500 + 10 × wander) | 500 | 500.00215 | ± 1.5 | PASS |
+| PC σ = 10 × the wander’s unit σ | 10 | 9.8494034 | ± 4 % | PASS |
+| ACC_RAD scaled ×2: largest |scaled − 2 × plain| over a second of the burn (g) | 0 | 0 | ± 0.001 | PASS |
 
-> 12.0 ms of work per simulated second
+### ✅ The simulation runs far faster than real time
+
+_The Game Master runs in a worker and streams live. A second of the solid motor (9 channels at 5 kHz, 1,000 Lua model steps) must take a small part of a second to make, and a second of the biprop well under one._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| under 100 ms per simulated second | true | 9.5 ms | — | PASS |
+| the biprop: under 300 ms per simulated second | true | 71.9 ms | — | PASS |
+
+> 9.5 ms of work per simulated second
+
+> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 71.9 ms of work per simulated second

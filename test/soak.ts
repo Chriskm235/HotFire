@@ -2,7 +2,7 @@
  * Soak test: runs the whole data path for many simulated minutes, with Game Master
  * faults coming and going, and checks that frame time and memory stay flat:
  *
- *   Game Master simulator → uint16 samples message (as its worker sends them)
+ *   Game Master simulation (the biprop spec's Lua model) → float32 samples message (as its worker sends them)
  *     → HotFire's ingest hub and queue → GPU ingest → full analysis → readback
  *
  * It leaves out only the BroadcastChannel hop, the DOM and canvas drawing, which need a browser.
@@ -14,15 +14,15 @@ import { afterAll, expect, it } from 'vitest';
 import { create, globals } from 'webgpu';
 import { GpuContext } from '../src/hotfire/gpu/context';
 import { TelemetryEngine } from '../src/hotfire/gpu/engine';
-import { HotFireSimulator } from '../src/gamemaster/sim/hotfire';
-import { FAULTS, defaultSpec } from '../src/gamemaster/sim/faults';
+import { SpecSimulator } from '../src/gamemaster/sim/spec-sim';
+import { timingOf } from '../src/shared/spec/simulation';
 import { SourceHub } from '../src/hotfire/ingest/hub';
-import { CHANNELS, NUM_RAW } from '../src/shared/channels';
+import { BIPROP, NUM_RAW } from '../src/shared/channels';
 
 Object.assign(globalThis, globals);
 const gc = (globalThis as { gc?: () => void }).gc;
 
-const FS = 20_000;
+const FS = BIPROP.spec.simulation!.sampleRate;
 const FPS = 60;
 const MINUTES = Number(process.env.SOAK_MINUTES ?? 20);
 let gpuInstance: GPU; // keep Dawn reachable for the whole run
@@ -33,9 +33,10 @@ it(`soak: ${MINUTES} simulated minutes at ${FPS} frames/s`, async () => {
   const device = await adapter.requestDevice();
   const ctx = new GpuContext(device);
   const engine = new TelemetryEngine(ctx, { sampleRate: FS, capacity: 1 << 19, maxChunk: 4000, fftSize: 4096, historyBlocks: 1 << 17 }); // the viewer's timeline store
-  const sim = new HotFireSimulator(FS, 7);
+  const sim = (await SpecSimulator.create(BIPROP.spec, 7)).sim!;
+  const modes = sim.modes;
   const hub = new SourceHub();
-  hub.handle({ hotfire: 1, type: 'stream', id: 'soak', source: 'Game Master', sampleRate: FS, units: 'counts', dtype: 'uint16', layout: 'planar', channels: CHANNELS.slice(0, NUM_RAW).map((c) => c.tag) }, 'soak');
+  hub.handle({ hotfire: 1, type: 'stream', id: 'soak', source: 'Game Master', sampleRate: FS, units: 'eu', dtype: 'float32', layout: 'planar', channels: BIPROP.spec.sensors.map((c) => c.id) }, 'soak');
   const staging = new Float32Array(NUM_RAW * 4000);
 
   interface Row { minute: number; cpuMs: number; gpuMs: number; frameMs: number; heapMB: number; rssMB: number; abMB: number; faults: number }
@@ -53,17 +54,16 @@ it(`soak: ${MINUTES} simulated minutes at ${FPS} frames/s`, async () => {
     for (let k = 0; k < framesPerMinute; k++, frame++) {
       // Game Master: a random fault every 10 s, lasting 5 s; the viewer reports the list every 250 ms
       if (frame % (10 * FPS) === 0) {
-        const def = FAULTS[(frame / (10 * FPS)) % FAULTS.length];
-        const spec = defaultSpec(def.kind);
-        sim.addFault({ ...spec, timing: { ...spec.timing, start: 'now', delayS: 0, durationS: 5, endAtShutdown: false } });
+        const m = modes[(frame / (10 * FPS)) % modes.length];
+        sim.addFault(m.id, {}, { ...timingOf(m), start: 'now', delayS: 0, durationS: 5, endAtShutdown: false });
       }
       if (frame % (FPS / 4) === 0) faultsSeen = sim.faults.length;
 
       const c0 = performance.now();
       carry += FS / FPS;
-      const n = Math.floor(carry);
+      const n = Math.floor(carry / sim.perStep) * sim.perStep; // whole model steps
       carry -= n;
-      hub.handle({ hotfire: 1, type: 'samples', stream: 'soak', data: Uint16Array.from(sim.generate(n)) }, 'soak');
+      hub.handle({ hotfire: 1, type: 'samples', stream: 'soak', data: sim.generate(n) }, 'soak');
       const c1 = performance.now();
       const enc = device.createCommandEncoder();
       const got = hub.queue.take(hub.budget(1 / FPS, 4000), staging);

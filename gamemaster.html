@@ -29,10 +29,7 @@
           <select id="gm-mode" title="Run the full test sequence on a loop, or hold the stand in one phase"></select>
         </label>
         <button type="button" id="gm-run" aria-pressed="false">Pause simulation</button>
-        <div class="seg" role="group" aria-label="Quick anomalies">
-          <button type="button" id="gm-hardstart" title="Chamber-pressure spike at the next ignition (immediately if the engine is firing)">Hard start</button>
-          <button type="button" id="gm-starve" title="Fuel flow drops 28 % for the next firing (immediately if the engine is firing), so O/F goes over its redline">Fuel starvation</button>
-        </div>
+        <div class="seg" role="group" aria-label="Quick anomalies" hidden></div>
         <button type="button" id="gm-random" title="Inject one fault picked at random, with random settings, starting 2–10 s from now">Random fault</button>
         <button type="button" id="gm-clear-all">Clear all faults</button>
         <button type="button" id="gm-open-viewer">Open HotFire ↗</button>
@@ -67,15 +64,15 @@
           <div class="gm-rec-form">
             <label class="mode-pick"><span>Format</span><select id="gm-rec-format"></select></label>
             <label class="mode-pick"><span>Units</span><select id="gm-rec-units"><option value="eu">Engineering units</option><option value="counts">ADC counts</option></select></label>
-            <label class="mode-pick"><span>Length</span><select id="gm-rec-seconds"><option value="5">5 s</option><option value="14" selected>14 s (one sequence)</option><option value="30">30 s</option></select></label>
-            <label class="mode-pick"><span>Rate</span><select id="gm-rec-rate"><option value="1000">1 kHz</option><option value="5000" selected>5 kHz</option><option value="20000">20 kHz</option></select></label>
+            <label class="mode-pick"><span>Length</span><select id="gm-rec-seconds"></select></label>
+            <label class="mode-pick"><span>Rate</span><select id="gm-rec-rate"></select></label>
           </div>
           <button type="button" class="primary" id="gm-rec-go">Simulate and download</button>
           <p class="muted" id="gm-rec-msg" role="status"></p>
         </section>
         <section class="panel about">
           <h2>How it works</h2>
-          <p id="gm-about-sim">The Game Master is a <b>data source</b> for HotFire, separate from it. A worker thread runs the stand simulator in real time: 16 channels of 16-bit ADC counts at 20 kHz. It streams them to every HotFire viewer in this browser over a <code>BroadcastChannel</code>, using HotFire's public ingest protocol, the same one a real DAQ gateway would use.</p>
+          <p id="gm-about-sim">The Game Master is a <b>data source</b> for HotFire, separate from it. A worker thread runs the engine spec's own simulation in real time and streams it to every HotFire viewer in this browser over a <code>BroadcastChannel</code>, using HotFire's public ingest protocol, the same one a real DAQ gateway would use.</p>
           <p id="gm-about-faults">Every fault here changes either the simulator's physics (flows, pressures, valve, combustion, structure, vacuum cell) or what one sensor reports. HotFire's GPU pipeline does not know faults exist: it sees only the data.</p>
           <p>HotFire does not say which faults are active. Use it as a training drill: inject something, then ask the operator what went wrong.</p>
         </section>

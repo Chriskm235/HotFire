@@ -1,183 +1,216 @@
 /**
- * Game Master simulation worker: runs the stand simulator in real time and
- * streams its data to HotFire through the public ingest protocol.
+ * Game Master simulation worker: runs an engine spec's simulation (sim/spec-sim.ts: its Lua model and
+ * failure symptoms) in real time and streams it to HotFire through the public ingest protocol.
  *
- * To HotFire this is just another data source. It announces a stream (20 kHz,
- * 16 channels of uint16 ADC counts, planar) on the same-origin BroadcastChannel,
- * then sends a `samples` message every 20 ms, a `status` line with the test
- * phase, and a `state` message whenever the stand's discretes change (the
- * console's arm state and valves), placed at the exact sample they change on. Nothing here reaches into HotFire, and HotFire has no simulator code.
+ * To HotFire this is just another data source. It announces a stream (the spec's sample rate, one
+ * float32 column per sensor id, engineering units, planar) on the same-origin BroadcastChannel, then
+ * sends a `samples` message every 20 ms and a `status` line with the test phase. For a spec the stand's
+ * operator console can drive (`simulation.console`) it also sends a `state` message whenever the stand's
+ * discretes change (the console's arm state and valves), placed at the exact sample they change on.
+ * Nothing here reaches into HotFire, and HotFire has no simulator code.
+ *
+ * The page sends the spec first ({ type: 'init' }); commands that arrive before the simulation is ready wait.
  */
-import { NUM_RAW } from '../shared/channels';
-import {
-  INGEST_CHANNEL,
-  SOURCE_TIMEOUT_MS,
-  isProtocolMessage,
-  type SourceMessage,
-  type StreamMessage,
-  type ViewerMessage,
-} from '../shared/ingest-protocol';
-import { CHANNELS } from '../shared/channels';
+import { INGEST_CHANNEL, SOURCE_TIMEOUT_MS, isProtocolMessage, type SourceMessage, type StreamMessage, type ViewerMessage } from '../shared/ingest-protocol';
+import { sequenceSeconds } from '../shared/spec/simulation';
+import type { EngineSpec } from '../shared/spec/types';
 import type { StandSnapshot } from '../shared/stand';
-import { HotFireSimulator, SEQUENCE_PERIOD_S, type TestMode } from './sim/hotfire';
-import type { FaultSpec } from './sim/faults';
+import { PRESET_SOURCE, SpecSimulator } from './sim/spec-sim';
+import { STATE_LABEL, consoleFor, type StandConsole } from './sim/console';
 import { writeRecording, RECORDING_FORMATS } from './recording';
 import { blockMessages } from './stream-chunks';
 import { STATE_MS, type PageToWorker, type SimState, type WorkerToPage } from './worker-link';
 
-const RATE = 20_000;
 const TICK_MS = 20;
 /** Never generate more than this in one go, e.g. after the machine slept. */
 const MAX_CATCH_UP_S = 1;
-
-const sim = new HotFireSimulator(RATE, Date.now() & 0xffff);
-const streamId = `gm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-const bc = new BroadcastChannel(INGEST_CHANNEL);
-const post = (m: SourceMessage) => bc.postMessage(m);
 const toPage = (m: WorkerToPage, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(m, transfer);
 
-const STREAM: StreamMessage = {
-  hotfire: 1,
-  type: 'stream',
-  id: streamId,
-  source: 'Game Master',
-  sampleRate: RATE,
-  units: 'counts',
-  channels: CHANNELS.slice(0, NUM_RAW).map((c) => c.tag),
-  dtype: 'uint16',
-  layout: 'planar',
-  pacing: 'live',
-};
-
-// ── viewers ─────────────────────────────────────────────────────────────────
-const viewers = new Map<string, { seen: number; showing: string | null }>();
-let lastAnnounce = -Infinity;
-bc.onmessage = (e: MessageEvent) => {
-  const m = e.data;
-  if (!isProtocolMessage(m) || m.type !== 'viewer') return;
-  const v = m as ViewerMessage;
-  viewers.set(v.viewerId, { seen: performance.now(), showing: v.showing });
-  // A viewer that is not showing us has not heard our stream message (or switched away): announce again, at most once a second.
-  if (v.showing !== streamId && performance.now() - lastAnnounce > 1000) announce();
-};
-function announce() {
-  lastAnnounce = performance.now();
-  post(STREAM);
-  postState(sim.stand.discretes()); // a viewer joining now learns the stand's state from the next sample
-}
-const postState = (st: StandSnapshot) => post({ hotfire: 1, type: 'state', stream: streamId, stand: st.stand, valves: st.valves });
-
-announce();
-
-// ── real-time loop ──────────────────────────────────────────────────────────
+let sim: SpecSimulator | null = null;
+let stand: StandConsole | null = null;
+let spec: EngineSpec | null = null;
 let running = true;
-let last = performance.now();
-let carry = 0;
-let lastStatus = 0;
+const pending: PageToWorker[] = [];
 
-setInterval(() => {
-  const now = performance.now();
-  const dt = Math.min(MAX_CATCH_UP_S, (now - last) / 1000);
-  last = now;
-  if (!running) return;
-  carry += dt * RATE;
-  const n = Math.floor(carry);
-  carry -= n;
-  if (n > 0) {
-    const t0 = sim.t;
-    const counts = sim.generate(n); // channel-major uint32 holding 16-bit counts
-    // split at each change of the stand's discretes, so each state message lands on its sample
-    for (const m of blockMessages(streamId, counts, n, t0, RATE, sim.stand.takeChanges())) post(m);
+self.onmessage = async (e: MessageEvent<PageToWorker | { type: 'init'; spec: EngineSpec }>) => {
+  const m = e.data;
+  if (m.type === 'init') {
+    spec = m.spec;
+    const made = await SpecSimulator.create(m.spec, Date.now() & 0xffff);
+    if (!made.sim) {
+      toPage({ type: 'sim-error', message: made.errors.join('\n') });
+      return;
+    }
+    sim = made.sim;
+    stand = consoleFor(m.spec);
+    sim.setDriver(stand);
+    start(sim);
+    for (const p of pending.splice(0)) handle(p);
+    return;
   }
-  if (now - lastStatus > 100) {
-    lastStatus = now;
-    const st = sim.status();
-    post({ hotfire: 1, type: 'status', stream: streamId, text: st.name, detail: clock() });
-  }
-}, TICK_MS);
+  if (!sim) pending.push(m);
+  else handle(m);
+};
 
-function clock(): string {
-  const st = sim.status();
-  if (sim.testMode === 'console') return sim.stand.clock(sim.t) || 'operator control';
-  return st.held ? `held ${st.tPhase.toFixed(1)} s` : `T+${(sim.t % SEQUENCE_PERIOD_S).toFixed(2)} s`;
-}
-
-// ── state for the page ──────────────────────────────────────────────────────
-setInterval(() => {
-  const now = performance.now();
-  for (const [id, v] of viewers) if (now - v.seen > SOURCE_TIMEOUT_MS) viewers.delete(id);
-  const st = sim.status();
-  const showing = [...viewers.values()].filter((v) => v.showing === streamId).length;
-  sim.stand.daqLinked = showing > 0;
-  const state: SimState = {
-    type: 'state',
-    streamId,
-    sampleRate: RATE,
-    t: sim.t,
-    phase: st.name,
-    clock: clock(),
-    firing: sim.firing,
-    running,
-    mode: sim.testMode,
-    armed: sim.armed,
-    faults: sim.faults,
-    viewers: viewers.size,
-    showing,
-    console: sim.stand.snapshot(sim.t),
+function start(s: SpecSimulator) {
+  const streamId = `gm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  const bc = new BroadcastChannel(INGEST_CHANNEL);
+  const post = (m: SourceMessage) => bc.postMessage(m);
+  const STREAM: StreamMessage = {
+    hotfire: 1,
+    type: 'stream',
+    id: streamId,
+    source: 'Game Master',
+    sampleRate: s.sampleRate,
+    units: 'eu',
+    channels: s.sensors.map((c) => c.id),
+    dtype: 'float32',
+    layout: 'planar',
+    pacing: 'live',
   };
-  toPage(state);
-}, STATE_MS);
+  const postState = (st: StandSnapshot) => post({ hotfire: 1, type: 'state', stream: streamId, stand: st.stand, valves: st.valves });
+
+  // ── viewers ───────────────────────────────────────────────────────────────
+  const viewers = new Map<string, { seen: number; showing: string | null }>();
+  let lastAnnounce = -Infinity;
+  const announce = () => {
+    lastAnnounce = performance.now();
+    post(STREAM);
+    if (stand) postState(stand.discretes()); // a viewer joining now learns the stand's state from the next sample
+  };
+  bc.onmessage = (e: MessageEvent) => {
+    const m = e.data;
+    if (!isProtocolMessage(m) || m.type !== 'viewer') return;
+    const v = m as ViewerMessage;
+    viewers.set(v.viewerId, { seen: performance.now(), showing: v.showing });
+    // A viewer that is not showing us has not heard our stream message (or switched away): announce again, at most once a second.
+    if (v.showing !== streamId && performance.now() - lastAnnounce > 1000) announce();
+  };
+  announce();
+
+  const period = sequenceSeconds(s.spec.simulation!);
+  const underConsole = () => stand !== null && s.testMode === 'console';
+  const phaseName = () => {
+    if (underConsole()) return `OPERATOR · ${STATE_LABEL[stand!.state]}${stand!.held ? ' · HOLD' : ''}`;
+    return s.status().name;
+  };
+  const clock = () => {
+    if (underConsole()) return stand!.clock(s.t) || 'operator control';
+    const st = s.status();
+    return st.held ? `held ${st.tPhase.toFixed(1)} s` : `T+${(s.t % period).toFixed(2)} s`;
+  };
+
+  // ── real-time loop ────────────────────────────────────────────────────────
+  let last = performance.now();
+  let carry = 0;
+  let lastStatus = 0;
+  setInterval(() => {
+    const now = performance.now();
+    const dt = Math.min(MAX_CATCH_UP_S, (now - last) / 1000);
+    last = now;
+    if (!running) return;
+    carry += dt * s.sampleRate;
+    const n = Math.floor(carry / s.perStep) * s.perStep; // whole model steps
+    carry -= n;
+    if (n > 0) {
+      const t0 = s.t;
+      const values = s.generate(n);
+      // split at each change of the stand's discretes, so each state message lands on its sample
+      for (const m of blockMessages(streamId, values, s.sensors.length, n, t0, s.sampleRate, stand?.takeChanges() ?? [])) post(m);
+    }
+    for (const err of s.takeErrors()) toPage({ type: 'sim-error', message: err });
+    if (now - lastStatus > 100) {
+      lastStatus = now;
+      post({ hotfire: 1, type: 'status', stream: streamId, text: phaseName(), detail: clock() });
+    }
+  }, TICK_MS);
+
+  // ── state for the page ────────────────────────────────────────────────────
+  setInterval(() => {
+    const now = performance.now();
+    for (const [id, v] of viewers) if (now - v.seen > SOURCE_TIMEOUT_MS) viewers.delete(id);
+    const showing = [...viewers.values()].filter((v) => v.showing === streamId).length;
+    if (stand) stand.daqLinked = showing > 0;
+    const faults = s.faults;
+    const con = stand?.snapshot(s.t);
+    const state: SimState = {
+      type: 'state',
+      streamId,
+      sampleRate: s.sampleRate,
+      t: s.t,
+      phase: phaseName(),
+      clock: clock(),
+      firing: underConsole() ? con!.mainValve === 1 : s.status().command > 0.5,
+      running,
+      mode: s.testMode,
+      armed: faults.filter((f) => f.state !== 'ended' && f.source.startsWith(PRESET_SOURCE)).map((f) => f.source.slice(PRESET_SOURCE.length)),
+      faults,
+      viewers: viewers.size,
+      showing,
+      console: con,
+    };
+    toPage(state);
+  }, STATE_MS);
+}
 
 // ── commands from the page ──────────────────────────────────────────────────
-self.onmessage = (e: MessageEvent<PageToWorker>) => {
-  const m = e.data;
+function handle(m: PageToWorker) {
+  const s = sim!;
   switch (m.type) {
     case 'add':
-      sim.addFault(m.spec as FaultSpec, 'gm', m.uid);
+      s.addFault(m.spec.kind, m.spec.params, m.spec.timing, 'gm', m.uid);
       break;
     case 'clear':
-      sim.clearFault(m.uid);
+      s.clearFault(m.uid);
       break;
     case 'clear-all':
-      sim.clearAllFaults();
+      s.clearAllFaults();
       break;
     case 'mode':
-      sim.setMode(m.mode as TestMode);
+      if (m.mode === 'console' && stand && s.testMode !== 'console') stand.takeControl(s.t);
+      if (m.mode !== 'console') stand?.releaseControl(s.t);
+      s.setMode(m.mode);
       break;
     case 'inject':
-      sim.inject(m.anomaly);
+      if (s.spec.simulation!.presets?.some((x) => x.id === m.preset)) s.inject(m.preset);
       break;
     case 'run':
       running = m.running;
-      last = performance.now();
-      if (!running) post({ hotfire: 1, type: 'status', stream: streamId, text: 'Simulation paused', detail: clock() });
       break;
     case 'record':
-      record(m);
+      void record(m);
       break;
     case 'console':
-      sim.console(m.command);
+      stand?.command(m.command, s.t);
       break;
   }
-};
+}
 
 /**
- * A recording is a separate simulation from t = 0, in the current test mode and
- * with the faults that are live now, so the download does not disturb the run in progress.
+ * A recording is a separate simulation from t = 0, in the current test mode and with the failures
+ * that are live now, so the download does not disturb the run in progress.
  */
-function record(m: Extract<PageToWorker, { type: 'record' }>) {
+async function record(m: Extract<PageToWorker, { type: 'record' }>) {
   try {
-    const n = Math.round(m.seconds * m.sampleRate);
-    if (!(n > 0) || n > 50_000_000 / NUM_RAW) throw new Error('choose a shorter recording or a lower sample rate');
-    const rec = new HotFireSimulator(m.sampleRate, Date.now() & 0xffff);
+    const s = sim!;
+    const k = s.sampleRate / m.sampleRate;
+    if (!(Number.isInteger(k) && k >= 1)) throw new Error(`the rate must divide ${s.sampleRate} samples per second`);
+    const n = Math.round((m.seconds * s.sampleRate) / s.perStep) * s.perStep;
+    if (!(n > 0) || (n / k) * s.sensors.length > 50_000_000) throw new Error('choose a shorter recording or a lower rate');
+    const made = await SpecSimulator.create(spec!, Date.now() & 0xffff);
+    const rec = made.sim!;
     // the console's stand sits idle until an operator fires it, so record the automatic sequence instead
-    const mode = sim.testMode === 'console' ? 'auto' : sim.testMode;
+    const mode = s.testMode === 'console' ? 'auto' : s.testMode;
     rec.setMode(mode);
-    for (const f of sim.faults) if (f.state !== 'ended') rec.addFault({ kind: f.kind, params: f.params, timing: f.timing }, 'gm');
-    const counts = rec.generate(n);
-    const bytes = writeRecording(counts, n, m.sampleRate, m.format, m.units);
+    for (const f of s.faults) if (f.state !== 'ended') rec.addFault(f.kind, f.params, f.timing);
+    const full = rec.generate(n);
+    rec.close();
+    const kept = Math.floor(n / k);
+    const values = k === 1 ? full : new Float32Array(s.sensors.length * kept);
+    if (k > 1) for (let c = 0; c < s.sensors.length; c++) for (let i = 0; i < kept; i++) values[c * kept + i] = full[c * n + i * k];
+    const bytes = writeRecording(values, kept, m.sampleRate, m.format, m.units, s.sensors);
     const f = RECORDING_FORMATS.find((x) => x.id === m.format)!;
-    const name = `hotfire-${mode}-${m.sampleRate / 1000}khz-${m.seconds}s-${m.units}.${f.ext}`;
+    const name = `${s.spec.id}-${mode}-${m.sampleRate / 1000}khz-${m.seconds}s-${m.units}.${f.ext}`;
     toPage({ type: 'recording', name, mime: f.mime, bytes }, [bytes]);
   } catch (e) {
     toPage({ type: 'recording-error', message: e instanceof Error ? e.message : String(e) });

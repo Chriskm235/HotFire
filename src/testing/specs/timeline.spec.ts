@@ -3,7 +3,7 @@ import { CH, CHANNELS, NUM_CH, NUM_RAW } from '../../shared/channels';
 import { TelemetryEngine } from '../../hotfire/gpu/engine';
 import { baseBlockSize } from '../../hotfire/gpu/kernels/history';
 import { STATS_BYTES } from '../../hotfire/gpu/kernels/stats';
-import { HotFireSimulator } from '../../gamemaster/sim/hotfire';
+import { bipropSim } from '../biprop-sim';
 import { refStats } from '../reference';
 import type { GpuContext } from '../../hotfire/gpu/context';
 
@@ -134,15 +134,15 @@ export const timelineSuite = suite('11 · Timeline: the whole run as block summa
     'After the samples have left the ring, the same window rebuilt from history blocks matches the full-rate numbers on all 19 channels, through a hard start',
     'Two engines get the same simulated run with a hard start. One still holds the window at full rate; the other has only the block summaries left. Their statistics must agree.',
     async (t) => {
-      const sim = new HotFireSimulator(FS, 7);
+      const sim = await bipropSim(7);
       sim.inject('hard-start');
       const full = new TelemetryEngine(t.gpu.ctx, { sampleRate: FS, capacity: 1 << 17, maxChunk: 2000, fftSize: 4096 });
       const small = new TelemetryEngine(t.gpu.ctx, { sampleRate: FS, capacity: 1 << 14, maxChunk: 2000, fftSize: 4096 });
       for (let k = 0; k < 30; k++) {
-        const chunk = Float32Array.from(sim.generate(2000));
+        const chunk = sim.generate(2000);
         for (const e of [full, small]) {
           const enc = t.gpu.device.createCommandEncoder();
-          e.ingest(enc, chunk, 2000, 'counts');
+          e.ingest(enc, chunk, 2000, 'eu');
           t.gpu.ctx.submit(enc);
         }
       }

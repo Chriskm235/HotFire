@@ -1,7 +1,6 @@
 import { suite, test } from '../harness';
 import { BIPROP, CH, CHANNELS, NUM_CH, NUM_RAW } from '../../shared/channels';
 import { FEED_MODEL, NOMINAL } from '../../shared/operating-point';
-import { FAULTS } from '../../gamemaster/sim/faults';
 import { HEAT_GLOW_MAX, flowFraction, heatGlow, inspectOf, inspectable, linksOf, rootOf } from '../../shared/spec/schematic';
 import { schematicSvg } from '../../hotfire/schematic/draw';
 
@@ -70,18 +69,16 @@ export const schematicSuite = suite('9 · Engine schematic: sensor map and flow 
     },
   ),
   test(
-    'The biprop spec’s failure modes and the Game Master’s faults are the same list, and every one shows up at a part',
-    'The inspector tells the operator which failures can start at a part. The biprop spec keeps its own failure library so HotFire does not depend on the Game Master, so this test checks the two have not drifted apart: every failure the Game Master can simulate is one the operator is told about, and no part names a failure that does not exist.',
+    'Every failure mode of the biprop spec can be simulated, and every one shows up at a part',
+    'The inspector tells the operator which failures can start at a part, and the Game Master injects a failure from its mode’s symptom scripts. This checks that the spec has symptoms for every mode in its library, so the drill can produce each failure the operator is told about, and that no part names a failure that does not exist.',
     async (t) => {
-      const hotfire = [...MODE_IDS].sort();
-      const gm = FAULTS.map((f) => f.kind).sort();
-      t.equal('in the spec’s library, not in the Game Master', hotfire.filter((k) => !gm.includes(k as never)).join(', ') || 'none', 'none');
-      t.equal('in the Game Master, not in the spec’s library', gm.filter((k) => !hotfire.includes(k)).join(', ') || 'none', 'none');
+      const modes = BIPROP.spec.failures!.modes;
+      t.equal('modes with no symptoms (the Game Master cannot inject them)', modes.filter((m) => !m.symptoms).map((m) => m.id).join(', ') || 'none', 'none');
       const unknown = parts.flatMap((p) => (p.faults ?? []).filter((k) => !MODE_IDS.has(k)).map((k) => `${p.id}: ${k}`));
       t.equal('failure modes a part names that the library does not have', unknown.join(', ') || 'none', 'none');
       const used = new Set(parts.flatMap((p) => p.faults ?? []));
-      const orphan = FAULTS.filter((f) => !used.has(f.kind)).map((f) => f.kind);
-      t.equal('Game Master faults with no part', orphan.join(', ') || 'none', 'none');
+      const orphan = modes.filter((m) => !used.has(m.id)).map((m) => m.id);
+      t.equal('failure modes with no part', orphan.join(', ') || 'none', 'none');
     },
   ),
   test(

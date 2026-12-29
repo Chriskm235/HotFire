@@ -5,15 +5,19 @@ import { TelemetryEngine, MONITOR_SECONDS } from '../../hotfire/gpu/engine';
 import type { Anomaly } from '../../hotfire/detect/detector';
 import { SpecDetector } from '../../hotfire/detect/spec-detector';
 import { RunLog, detectorEntry, standChanges } from '../../hotfire/run-log';
-import { HotFireSimulator, type TestMode } from '../../gamemaster/sim/hotfire';
-import { defaultSpec, type FaultKind, type ParamValue } from '../../gamemaster/sim/faults';
+import { timingOf } from '../../shared/spec/simulation';
+import { BIPROP_RATE, bipropSim } from '../biprop-sim';
 
 /**
- * The failure detector end to end: the simulator (with one Game Master fault), raw ADC counts
- * through the GPU pipeline, the GPU's 100 ms monitor window, then HotFire's detector. The
- * detector never sees which fault is running; these tests are the only place that knows.
+ * The failure detector end to end: the biprop's simulation (its spec's Lua model, with one Game
+ * Master failure), the readings through the GPU pipeline, the GPU's 100 ms monitor window, then
+ * HotFire's detector running the same spec's rules. The detector never sees which failure is
+ * running; these tests are the only place that knows.
  */
-const FS = 20_000;
+const FS = BIPROP_RATE;
+type FaultKind = string;
+type TestMode = string;
+type ParamValue = number | string;
 const CHUNK = 2000; // 100 ms: one monitor window per chunk
 
 /**
@@ -23,7 +27,7 @@ const CHUNK = 2000; // 100 ms: one monitor window per chunk
 async function runDetector(t: TestTools, mode: TestMode, seconds: number, fault?: { kind: FaultKind; params?: Record<string, ParamValue>; atS?: number; rampS?: number }, chunk = CHUNK) {
   const CHUNK = chunk;
   const engine = new TelemetryEngine(t.gpu.ctx, { sampleRate: FS, capacity: 1 << 18, maxChunk: CHUNK, fftSize: 4096 });
-  const sim = new HotFireSimulator(FS, 3);
+  const sim = await bipropSim(3);
   sim.setMode(mode);
   const det = (await SpecDetector.create(BIPROP)).detector!;
   const log = new RunLog();
@@ -31,11 +35,11 @@ async function runDetector(t: TestTools, mode: TestMode, seconds: number, fault?
   const faultStep = Math.round(((fault?.atS ?? 0.5) * FS) / CHUNK);
   for (let k = 0; k < steps; k++) {
     if (fault && k === faultStep) {
-      const d = defaultSpec(fault.kind);
-      sim.addFault({ kind: fault.kind, params: { ...d.params, ...fault.params }, timing: { ...d.timing, start: d.timing.start === 'next-ignition' ? 'next-ignition' : 'now', rampS: fault.rampS ?? d.timing.rampS } });
+      const d = timingOf(BIPROP.spec.failures!.modes.find((m) => m.id === fault.kind)!);
+      sim.addFault(fault.kind, fault.params, { ...d, start: d.start === 'next-ignition' ? 'next-ignition' : 'now', rampS: fault.rampS ?? d.rampS });
     }
     const enc = t.gpu.device.createCommandEncoder();
-    engine.ingest(enc, Float32Array.from(sim.generate(CHUNK)), CHUNK, 'counts');
+    engine.ingest(enc, sim.generate(CHUNK), CHUNK, 'eu');
     engine.analyze(enc, CHUNK, 1000, 64);
     t.gpu.ctx.submit(enc);
     await engine.afterSubmit();
@@ -45,6 +49,7 @@ async function runDetector(t: TestTools, mode: TestMode, seconds: number, fault?
       log.add(e.at, d.kind, d.text, d.detail, d.anomaly);
     }
   }
+  sim.close();
   return { det, log };
 }
 

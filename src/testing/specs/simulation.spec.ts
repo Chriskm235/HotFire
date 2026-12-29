@@ -8,13 +8,16 @@ import { SpecDetector } from '../../hotfire/detect/spec-detector';
 import { RunLog, detectorEntry } from '../../hotfire/run-log';
 import { SpecSimulator, checkSimulation } from '../../gamemaster/sim/spec-sim';
 import solidJson from '../../shared/spec/examples/solid-motor.hotfire.json';
+import bipropJson from '../../shared/spec/examples/biprop-100lbf.hotfire.json';
 
 /**
  * Phase 3 of the engine spec, the Game Master's half: a spec's `simulation` (test sequence and Lua
  * model) and each failure mode's `symptoms` (Lua that changes the engine or what a sensor reports).
  * The solid motor example is simulated from its spec alone, through the GPU pipeline, into HotFire's
  * detector running the same spec's failure library: each failure the Game Master injects must be
- * found, and its true cause judged likely, by rules that never see the simulation.
+ * found, and its true cause judged likely, by rules that never see the simulation. The example biprop
+ * is simulated from its spec too: suites 8, 12 and 14 test its physics, its operator console and its
+ * diagnoses.
  */
 const SOLID_SPEC = validateSpec(solidJson).spec!;
 const SOLID = new ChannelSet(SOLID_SPEC);
@@ -87,7 +90,15 @@ export const simulationSuite = suite('18 · Game Master simulation from an engin
         ['a number knob whose default is out of its range', (s) => ((s.failures!.modes[6].symptoms!.params![0] as { default: number }).default = 99), 'default must be between min and max'],
         ['a choice knob whose default is not an option', (s) => ((s.failures!.modes[0].symptoms!.params![1] as { default: string }).default = 'sideways'), 'default must be one of the options'],
         ['an unknown start', (s) => (s.failures!.modes[4].symptoms!.timing = { start: 'whenever' as 'now' }), 'start must be now, next-ignition or firing'],
+        ['an empty phase label', (s) => (s.simulation!.phases[0].label = ''), 'label must be text'],
+        ['the operator console on an engine without the stand’s sensors', (s) => (s.simulation!.console = true), 'the stand\'s operator console reads sensors this spec does not have: PINJ_OX, PINJ_FU'],
+        ['a preset of a mode that does not exist', (s) => (s.simulation!.presets = [{ id: 'x', label: 'X', mode: 'meltdown' }]), 'mode "meltdown" is not a failure mode with symptoms'],
+        ['a preset setting a knob its mode does not have', (s) => (s.simulation!.presets = [{ id: 'x', label: 'X', mode: 'loadcell', params: { colour: 'red' } }]), 'mode loadcell has no knob "colour"'],
       ];
+      t.equal('the example biprop: problems', errorsOf(bipropJson).join(' | ') || 'none', 'none');
+      const biprop = validateSpec(bipropJson).spec!;
+      t.equal('the biprop: failure modes with symptoms (all of its library)', `${biprop.failures!.modes.filter((m) => m.symptoms).length} of ${biprop.failures!.modes.length}`, '21 of 21');
+      t.equal('the biprop: its presets and console', `${biprop.simulation!.presets!.map((p) => p.id).join(', ')}; console ${biprop.simulation!.console}`, 'hard-start, fuel-starvation; console true');
       for (const [label, edit, needle] of cases) {
         const s = clone(solidJson) as unknown as EngineSpec;
         edit(s);
@@ -102,6 +113,7 @@ export const simulationSuite = suite('18 · Game Master simulation from an engin
     'The model and the symptoms are code someone typed. A syntax error must say where and refuse the simulation; an error while it runs must be reported, not stop the data.',
     async (t) => {
       t.equal('the solid motor’s Lua compiles', (await checkSimulation(SOLID_SPEC)).join('; ') || 'none', 'none');
+      t.equal('the biprop’s Lua compiles', (await checkSimulation(validateSpec(bipropJson).spec!)).join('; ') || 'none', 'none');
       const bad = clone(SOLID_SPEC);
       bad.simulation!.model = bad.simulation!.model.replace('function step()', 'function step(');
       const e1 = await checkSimulation(bad);
@@ -244,8 +256,42 @@ export const simulationSuite = suite('18 · Game Master simulation from an engin
     },
   ),
   test(
+    'The model’s helpers: bandnoise() wanders with unit σ, and scale() multiplies everything a sensor reports',
+    'bandnoise(hz, q) is the model’s source of slow random wander (the biprop’s cavitation flicker and helium bubbles), and scale(id, k) is how a gain error reaches a sensor’s noise, tones and resonances as well as its value. Both are measured on the solid motor’s simulation.',
+    async (t) => {
+      const wander = clone(SOLID_SPEC);
+      wander.simulation!.model = "local w = bandnoise(25, 0.7)\nfunction step() out('PC', 500 + 10 * w(), 0) end";
+      const a = await make(wander, 5);
+      const n = 40 * FS;
+      const pc = SOLID.index('PC');
+      const v = a.generate(n).subarray(pc * n, (pc + 1) * n);
+      a.close();
+      let s1 = 0, s2 = 0;
+      for (const x of v) { s1 += x; s2 += x * x; }
+      const sd = Math.sqrt(s2 / n - (s1 / n) ** 2);
+      t.near('PC mean over 40 s (500 + 10 × wander)', s1 / n, 500, 1.5);
+      t.relNear('PC σ = 10 × the wander’s unit σ', sd, 10, 0.04);
+      // the same run twice from one seed, once with every reading of ACC_RAD scaled ×2 (noise, tone and resonance)
+      const scaled = clone(SOLID_SPEC);
+      scaled.failures!.modes[7].symptoms!.sensors = "scale('ACC_RAD', 2)";
+      const runs: Float32Array[] = [];
+      for (const spec of [SOLID_SPEC, scaled]) {
+        const sim = await make(spec, 9);
+        sim.setMode('fire');
+        sim.addFault('loadcell');
+        sim.generate(FS);
+        runs.push(sim.generate(FS));
+        sim.close();
+      }
+      const acc = SOLID.index('ACC_RAD');
+      let worst = 0;
+      for (let i = 0; i < FS; i++) worst = Math.max(worst, Math.abs(runs[1][acc * FS + i] - 2 * runs[0][acc * FS + i]));
+      t.near('ACC_RAD scaled ×2: largest |scaled − 2 × plain| over a second of the burn (g)', worst, 0, 1e-3);
+    },
+  ),
+  test(
     'The simulation runs far faster than real time',
-    'The Game Master runs in a worker and streams live. A second of the solid motor (9 channels at 5 kHz, 1,000 Lua model steps) must take a small part of a second to make.',
+    'The Game Master runs in a worker and streams live. A second of the solid motor (9 channels at 5 kHz, 1,000 Lua model steps) must take a small part of a second to make, and a second of the biprop well under one.',
     async (t) => {
       const sim = await make();
       sim.addFault('throat-erosion');
@@ -256,6 +302,14 @@ export const simulationSuite = suite('18 · Game Master simulation from an engin
       t.note(`${per.toFixed(1)} ms of work per simulated second`);
       t.isTrue('under 100 ms per simulated second', per < 100, `${per.toFixed(1)} ms`);
       sim.close();
+      const bp = await make(validateSpec(bipropJson).spec!, 3);
+      bp.generate(20_000);
+      const b0 = performance.now();
+      bp.generate(5 * 20_000);
+      const bper = (performance.now() - b0) / 5;
+      t.note(`The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): ${bper.toFixed(1)} ms of work per simulated second`);
+      t.isTrue('the biprop: under 300 ms per simulated second', bper < 300, `${bper.toFixed(1)} ms`);
+      bp.close();
     },
   ),
 ]);
