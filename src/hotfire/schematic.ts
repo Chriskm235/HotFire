@@ -1,5 +1,5 @@
 /**
- * Engine schematic tab: a live drawing of the engine and its stand, from the active engine
+ * Schematic tab: a live drawing of the engine and its stand, from the active engine
  * spec's schematic, and an inspector that shows the sensors on whichever part is clicked.
  *
  * Every number shown here is a GPU readout (the same `Readout` the Telemetry tab uses); the
@@ -257,7 +257,7 @@ export class Schematic {
     const standHtml =
       this.stand.reported && (valves.length || c.standState)
         ? `<section>
-        <h3>Stand state <span class="muted">· reported by the source</span></h3>
+        <h3>Stand state</h3>
         <table class="stats insp-table insp-valves"><tbody>${
           c.standState ? '<tr data-stand><td><b>Firing control</b></td><td class="v"></td></tr>' : ''
         }${valves.map((tag) => `<tr data-valve="${esc(tag)}"><td><b>${esc(tag)}</b> <span class="muted">${esc(STAND_VALVE_BY_TAG[tag]?.name)}</span></td><td class="v"></td></tr>`).join('')}</tbody></table>
@@ -271,7 +271,7 @@ export class Schematic {
       </header>
       ${c.description ? `<p class="what">${esc(c.description)}</p>` : ''}
       <section class="insp-anoms" data-anom-section hidden>
-        <h3>Anomalies <span class="muted">· from the failure detector</span></h3>
+        <h3>Anomalies</h3>
         <ul class="anom-list"></ul>
       </section>
       <section>

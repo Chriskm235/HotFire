@@ -5,7 +5,7 @@ import { HEAT_GLOW_MAX, flowFraction, heatGlow, inspectOf, inspectable, linksOf,
 import { schematicSvg } from '../../hotfire/schematic/draw';
 
 /**
- * The Engine schematic tab shows GPU readouts on the drawing in the engine spec. It does no
+ * The Schematic tab shows GPU readouts on the drawing in the engine spec. It does no
  * signal processing of its own, so what needs checking is the example biprop's map: every
  * sensor is on the drawing and on the right part, every connection points at a real part,
  * the explanations quote the simulator's own constants, and the flow animation scales with

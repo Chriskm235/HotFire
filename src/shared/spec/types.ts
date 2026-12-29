@@ -39,7 +39,7 @@ export interface EngineSpec {
   roles: Roles;
   /** The headline gauges on the Telemetry tab, in order (sensor or derived ids). */
   headline: string[];
-  /** The engine and stand drawing. Optional: without one the Engine schematic tab says so. */
+  /** The engine and stand drawing. Optional: without one the Schematic tab says so. */
   schematic?: SchematicDef;
   /** What can go wrong, and how the failure detector recognises it. Optional: without it there is no detector. */
   failures?: FailuresDef;

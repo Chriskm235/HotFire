@@ -1,5 +1,6 @@
 /**
- * The Engine spec tab: see, edit, import and export the engine spec HotFire runs.
+ * The Edit tab: see, edit, import and export the engine spec HotFire runs, in three sub-tabs
+ * (channels, schematic, failures and simulation) under one header that applies or exports the draft.
  *
  * Edits go to a draft. Every keystroke re-runs the same checks a bundle file gets on import
  * (shared/spec/validate.ts), and the draft can be applied (kept in this browser, then the page
@@ -12,6 +13,15 @@ import { checkFailures } from './detect/lua-host';
 import { ChannelSet } from '../shared/spec/channel-set';
 import { SchematicEditor } from './schematic/editor';
 import { ScriptsPanel } from './blocks/scripts-panel';
+import { help } from './help';
+
+/** The Edit tab's sub-tabs, by the id the page address uses (`#spec/schematic`). */
+const SUBS = [
+  ['channels', 'Channels'],
+  ['schematic', 'Schematic'],
+  ['failures', 'Failures & simulation'],
+] as const;
+type Sub = (typeof SUBS)[number][0];
 
 export interface SpecViewOptions {
   /** Example recordings by spec id (a URL the viewer can replay). */
@@ -56,6 +66,7 @@ function setPath(root: Obj, path: string, value: unknown): void {
 export class SpecView {
   private draft: EngineSpec;
   private rendered = false;
+  private sub: Sub = 'channels';
   private edited = false;
   private readonly running: EngineSpec;
   private readonly schem = new SchematicEditor({
@@ -81,6 +92,8 @@ export class SpecView {
   ) {
     this.running = active.set.spec;
     this.draft = clone(this.running);
+    const asked = /^#spec\/(\w+)/.exec(location.hash)?.[1];
+    if (SUBS.some(([id]) => id === asked)) this.sub = asked as Sub;
     host.addEventListener('input', (e) => this.onInput(e));
     host.addEventListener('change', (e) => this.onChange(e));
     host.addEventListener('click', (e) => this.onClick(e));
@@ -99,33 +112,27 @@ export class SpecView {
     const run = this.running;
     const origin = a.origin === 'saved' ? 'saved in this browser' : a.origin === 'url' ? 'chosen by the page address' : 'built-in example';
     const recording = this.opts.recordings[run.id];
+    const intro = `An engine spec describes one engine and its stand: the sensors (a unique ID, unit, range, calibration, redlines and the reading expected while firing), the channels the GPU derives from them with a formula, the constants those formulas use, and which channels head the Telemetry tab. It also holds the engine's schematic, the failure library the detector runs and, optionally, the Game Master's simulation of the engine. It travels as one <code>.hotfire.json</code> bundle file. Edits go to a draft: <b>Apply</b> keeps it in this browser and reloads HotFire on it.`;
     this.host.innerHTML = `
       <section class="panel spec-head">
+        <h2 class="sr-only">Engine spec: running ${esc(run.name)} (${origin})</h2>
         <div class="spec-title">
-          <h2>Engine spec <span class="muted">· running <b>${esc(run.name)}</b> (${origin})</span></h2>
+          <div class="spec-examples">${EXAMPLES.map((ex) => this.exampleCard(ex.spec, ex.blurb)).join('')}${help(intro)}</div>
           <div class="inline-row">
-            ${recording ? `<button type="button" data-act="play" title="Replay this engine's example recording">▶ Play its example recording</button>` : ''}
-            <button type="button" data-act="import-open" title="Load a .hotfire.json bundle into the editor">Import bundle…</button><input type="file" accept=".json,application/json" data-act="import" hidden />
-            <button type="button" data-act="export" title="Download the draft as one bundle file">Export bundle</button>
+            ${recording ? `<button type="button" data-act="play" title="Replay this engine's example recording">▶ Example run</button>` : ''}
+            <button type="button" data-act="import-open" title="Load a .hotfire.json bundle into the editor">Import…</button><input type="file" accept=".json,application/json" data-act="import" hidden />
+            <button type="button" data-act="export" title="Download the draft as one bundle file">Export</button>
+            <button type="button" data-act="discard" title="Forget the draft's edits">Discard</button>
+            <button type="button" class="primary" data-act="apply" title="Keep this spec in this browser and reload HotFire on it">Apply</button>
           </div>
         </div>
         ${a.problem ? `<p class="spec-problem">⚠ ${esc(a.problem)}</p>` : ''}
-        <p class="muted">An engine spec describes one engine and its stand: the sensors (a unique ID, unit, range, calibration, redlines and the reading expected while firing), the channels the GPU derives from them with a formula, the constants those formulas use, and which channels head the Telemetry tab. It also holds the engine's schematic: parts, how they connect, and where each sensor sits. It also holds the failure library the detector runs and, optionally, the Game Master's simulation of the engine, all Lua scripts that can be edited as blocks below. It travels as one <code>.hotfire.json</code> bundle file.</p>
-        <div class="spec-examples">${EXAMPLES.map((ex) => this.exampleCard(ex.spec, ex.blurb)).join('')}</div>
-      </section>
-      <section class="panel spec-edit">
-        <div class="spec-title">
-          <h2>Edit <span class="muted" id="spec-dirty"></span></h2>
-          <div class="inline-row">
-            <button type="button" data-act="discard">Discard edits</button>
-            <button type="button" class="primary" data-act="apply" title="Keep this spec in this browser and reload HotFire on it">Apply and reload</button>
-          </div>
-        </div>
         <div class="spec-status" id="spec-status" role="status" aria-live="polite"></div>
-        ${this.editor()}
+        <div class="tabs spec-subs" role="tablist" aria-label="Edit">${SUBS.map(([id, label]) => `<button type="button" role="tab" data-sub="${id}" aria-selected="${id === this.sub}"${id === this.sub ? '' : ' tabindex="-1"'}>${label}</button>`).join('')}</div>
       </section>
-      <section class="panel spec-schem" id="spec-schem" aria-label="Schematic editor"></section>
-      <section class="panel spec-scripts" id="spec-scripts" aria-label="Script editor"></section>`;
+      <section class="panel spec-edit" data-pane="channels"${this.sub === 'channels' ? '' : ' hidden'}>${this.editor()}</section>
+      <section class="panel spec-schem" id="spec-schem" data-pane="schematic" aria-label="Schematic editor"${this.sub === 'schematic' ? '' : ' hidden'}></section>
+      <section class="panel spec-scripts" id="spec-scripts" data-pane="failures" aria-label="Failure library and simulation"${this.sub === 'failures' ? '' : ' hidden'}></section>`;
     this.schem.mount(this.host.querySelector<HTMLElement>('#spec-schem')!);
     this.scripts.mount(this.host.querySelector<HTMLElement>('#spec-scripts')!);
     this.updateStatus();
@@ -137,9 +144,7 @@ export class SpecView {
     /** The running spec is this example with saved edits. */
     const edited = isRunning && serializeBundle(this.running) !== serializeBundle(spec);
     return `<article class="spec-example${isRunning ? ' running' : ''}">
-      <h3>${esc(spec.name)} ${isRunning ? `<span class="tag-running">${edited ? 'running, edited' : 'running'}</span>` : ''}</h3>
-      <p class="muted">${spec.sensors.length} sensors · ${spec.derived.length} derived · <code>${esc(spec.id)}</code></p>
-      <p>${esc(blurb)}</p>
+      <h3>${esc(spec.name)} ${isRunning ? `<span class="tag-running">${edited ? 'running, edited' : 'running'}</span>` : ''} ${help(`${esc(blurb)}<br><span class="muted">${spec.sensors.length} sensors · ${spec.derived.length} derived · <code>${esc(spec.id)}</code></span>`)}</h3>
       <div class="inline-row">
         ${isRunning && !edited ? '' : `<button type="button" data-act="run" data-id="${esc(spec.id)}" title="${isRunning ? 'Forget the saved edits and run the built-in example' : 'Run this example'}">${isRunning ? 'Restore the original' : 'Run it'}</button>`}
         <button type="button" data-act="edit-example" data-id="${esc(spec.id)}">Edit a copy</button>
@@ -246,22 +251,22 @@ export class SpecView {
         <label class="grow">Description ${this.field('description', 'str', { label: 'Description', cls: 'w-full' })}</label>
       </fieldset>
 
-      <h3>Sensors <span class="muted">· ${d.sensors.length} · the order a source sends them in when it names no columns</span></h3>
+      <h3>Sensors <span class="muted">· ${d.sensors.length}</span> ${help('In the order a source sends them in when it names no columns.')}</h3>
       <div class="table-scroll"><table class="spec-table">${head([...commonCols, 'Range', 'Calibration', ...limitCols, 'Other column names'])}<tbody>${sensorRows}</tbody></table></div>
       <button type="button" data-act="add" data-list="sensors">+ Add sensor</button>
 
-      <h3>Derived channels <span class="muted">· computed per sample on the GPU; formulas are Lua expressions (+ − * / % ^, and, or, not, math.sqrt, math.min, …)</span></h3>
+      <h3>Derived channels <span class="muted">· ${d.derived.length}</span> ${help('Computed per sample on the GPU. Formulas are Lua expressions (+ − * / % ^, and, or, not, math.sqrt, math.min, …). <b>Only where</b> writes 0 where it is false.')}</h3>
       <div class="table-scroll"><table class="spec-table">${head([...commonCols, 'Formula', 'Only where', ...limitCols])}<tbody>${derivedRows}</tbody></table></div>
       <button type="button" data-act="add" data-list="derived">+ Add derived channel</button>
 
       <div class="spec-cols">
         <div>
-          <h3>Constants <span class="muted">· named numbers the formulas use</span></h3>
+          <h3>Constants ${help('Named numbers the formulas use.')}</h3>
           <div class="table-scroll"><table class="spec-table">${head(['ID', 'Value', 'Unit', 'Description'])}<tbody>${constRows}</tbody></table></div>
           <button type="button" data-act="add" data-list="constants">+ Add constant</button>
         </div>
         <div>
-          <h3>Groups <span class="muted">· chart sections, in order</span></h3>
+          <h3>Groups ${help('Chart sections, in order.')}</h3>
           <div class="table-scroll"><table class="spec-table">${head(['ID', 'Title', 'Colour'])}<tbody>${groupRows}</tbody></table></div>
           <button type="button" data-act="add" data-list="groups">+ Add group</button>
         </div>
@@ -331,6 +336,8 @@ export class SpecView {
   }
 
   private onClick(e: Event): void {
+    const tab = (e.target as HTMLElement).closest<HTMLElement>('.spec-subs [data-sub]');
+    if (tab) return this.showSub(tab.dataset.sub as Sub);
     const b = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
     if (!b || b.tagName === 'INPUT') return;
     const d = this.draft as unknown as Record<string, unknown[]>;
@@ -396,12 +403,24 @@ export class SpecView {
     }
   }
 
+  private showSub(sub: Sub): void {
+    this.sub = sub;
+    for (const t of this.host.querySelectorAll<HTMLElement>('.spec-subs [data-sub]')) {
+      const on = t.dataset.sub === sub;
+      t.setAttribute('aria-selected', String(on));
+      t.tabIndex = on ? 0 : -1;
+    }
+    for (const p of this.host.querySelectorAll<HTMLElement>('[data-pane]')) p.hidden = p.dataset.pane !== sub;
+    history.replaceState(null, '', `${location.pathname}${location.search}#spec/${sub}`);
+    if (sub === 'failures') this.scripts.shown();
+  }
+
   /** Reload on the saved spec, at this tab, without the URL's ?engine= choice. */
   private reload(): void {
     const params = new URLSearchParams(location.search);
     params.delete('engine');
     const q = params.toString();
-    history.replaceState(null, '', `${location.pathname}${q ? `?${q}` : ''}#spec`);
+    history.replaceState(null, '', `${location.pathname}${q ? `?${q}` : ''}#spec/${this.sub}`);
     location.reload();
   }
 
@@ -473,8 +492,8 @@ export class SpecView {
     const ok = errors.length === 0;
     el.className = `spec-status ${ok ? 'ok' : 'bad'}`;
     el.innerHTML = ok
-      ? `✓ Passes every check · ${d.sensors.length} sensors, ${d.derived.length} derived, ${d.constants.length} constants${d.failures ? `, ${d.failures.rules.length} failure rules` : ''}${d.simulation ? `, a Game Master simulation with ${d.failures?.modes.filter((m) => m.symptoms).length ?? 0} failures it can inject` : ''}. ${this.edited ? 'Apply it to run it, or export it.' : 'This is the spec running now.'}`
-      : `<b>⚠ ${errors.length} problem${errors.length === 1 ? '' : 's'}</b> (fix them to apply or export)<ul>${errors
+      ? `✓ Valid · ${d.sensors.length} sensors · ${d.derived.length} derived · ${d.constants.length} constants${d.failures ? ` · ${d.failures.rules.length} rules` : ''}${d.simulation ? ` · ${d.failures?.modes.filter((m) => m.symptoms).length ?? 0} injectable failures` : ''}${this.edited ? ' · <b>edited, not applied</b>' : ''}`
+      : `<b>⚠ ${errors.length} problem${errors.length === 1 ? '' : 's'}</b><ul>${errors
           .slice(0, 12)
           .map((x) => `<li>${esc(x)}</li>`)
           .join('')}${errors.length > 12 ? `<li>… and ${errors.length - 12} more</li>` : ''}</ul>`;
@@ -483,6 +502,6 @@ export class SpecView {
       if (b) b.disabled = !ok;
     }
     const dirty = this.host.querySelector('#spec-dirty');
-    if (dirty) dirty.textContent = this.edited ? '· draft, not applied' : '· the spec running now';
+    if (dirty) dirty.textContent = this.edited ? '· edited, not applied' : '';
   }
 }

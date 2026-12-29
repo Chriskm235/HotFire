@@ -1,5 +1,5 @@
 /**
- * The Engine spec tab's failure library and script editor.
+ * The Edit tab's failure library, simulation and script editor.
  *
  * A list on the left holds the failure modes and the rules, each with its scripts under it, then
  * the shared library and the simulation's model. A failure mode or a rule opens as a form: its
@@ -14,6 +14,7 @@ import { episodeWords } from '../../shared/spec/failures';
 import { LuaSyntaxError, parseLua } from './lua-parse';
 import type { BlockEditor, ScriptKind } from './block-editor';
 import * as lib from './library-edit';
+import { help } from '../help';
 
 export interface ScriptsHost {
   draft(): EngineSpec;
@@ -156,8 +157,7 @@ export class ScriptsPanel {
     const entries = entriesOf(d);
     if (!entries.some((e) => e.key === this.selected)) this.selected = entries[0]?.key ?? '';
     host.innerHTML = `
-      <h2>Failure library, simulation and scripts <span class="muted">· failure modes, rules, the Game Master's test sequence and quick anomalies, and their Lua as blocks or as Lua</span></h2>
-      <p class="muted">A <b>failure mode</b> is a possible cause; a <b>rule</b> is an anomaly the detector looks for, with the causes that could explain it. Every check, test, symptom and model is Lua (<a href="https://github.com/Chriskm235/HotFire/blob/main/docs/FAILURES.md" target="_blank" rel="noopener">failure library</a>, <a href="https://github.com/Chriskm235/HotFire/blob/main/docs/SIMULATION.md" target="_blank" rel="noopener">simulation</a>). The block view is made from that Lua each time a script is opened and writes Lua back as you edit, so the bundle file stays plain Lua. Moving blocks around or only looking changes nothing.</p>
+      <h2>Failure library and simulation ${help(`A <b>failure mode</b> is a possible cause; a <b>rule</b> is an anomaly the detector looks for, with the causes that could explain it. The <b>simulation</b> is the Game Master's test sequence, quick anomalies and model. Every check, test, symptom and model is Lua (<a href="https://github.com/Chriskm235/HotFire/blob/main/docs/FAILURES.md" target="_blank" rel="noopener">failure library</a>, <a href="https://github.com/Chriskm235/HotFire/blob/main/docs/SIMULATION.md" target="_blank" rel="noopener">simulation</a>).`)}</h2>
       <div class="scripts">
         <nav class="scripts-list" aria-label="Failure modes, rules and scripts">
           <input class="field scripts-filter" type="search" placeholder="Filter" aria-label="Filter the list" value="${esc(this.filter)}" />
@@ -169,6 +169,7 @@ export class ScriptsPanel {
             <div class="scripts-tabs" role="tablist">
               <button type="button" role="tab" data-view="blocks">Blocks</button>
               <button type="button" role="tab" data-view="lua">Lua</button>
+              ${help("The block view is made from the Lua each time a script is opened and writes Lua back as you edit, so the bundle file stays plain Lua. Moving blocks around or only looking changes nothing. The engine's own calls are in the toolbox's first categories. Right-click a block for help, to duplicate it or to add a comment.")}
               <span class="scripts-note" role="status" aria-live="polite"></span>
             </div>
             <div class="scripts-blocks"></div>
@@ -195,6 +196,11 @@ export class ScriptsPanel {
     head.addEventListener('change', (e) => this.onField(e, true));
     this.drawList();
     this.open(this.selected);
+  }
+
+  /** Its sub-tab was opened: a block workspace drawn while hidden needs its size again. */
+  shown(): void {
+    this.editor?.resize();
   }
 
   private text(path: string): string {
@@ -231,9 +237,9 @@ export class ScriptsPanel {
     }
     // a group with nothing in it still offers its + button
     const none: Record<string, string> = {
-      'Failure modes': d.failures ? 'None yet.' : 'No failure library yet: HotFire checks the redlines but runs no detector.',
+      'Failure modes': d.failures ? 'None yet.' : 'None yet.',
       Rules: 'None yet.',
-      [SIM]: 'None: the Game Master cannot run this engine.',
+      [SIM]: 'None yet.',
     };
     for (const g of groups) if (!html.includes(`<h4>${esc(g)}`) && !q) html += `<h4>${esc(g)}${add[g]}</h4><p class="muted lib-none">${none[g]}</p>`;
     list.innerHTML = html || '<p class="muted">Nothing matches.</p>';
@@ -262,7 +268,7 @@ export class ScriptsPanel {
             ? this.presetsForm(d)
             : key === 'lib:firing'
               ? this.firingForm(d)
-              : '<p class="muted">Add a failure mode or a rule to start a failure library, or start a Game Master simulation.</p>';
+              : '';
       return;
     }
     editor.hidden = false;
@@ -270,7 +276,7 @@ export class ScriptsPanel {
     if (!s) return;
     const parent = /^failures\.(modes|rules)\.(\d+)\./.exec(s.path);
     const back = parent ? `<button type="button" class="lib-back" data-key="${parent[1] === 'modes' ? 'mode' : 'rule'}:${parent[2]}">‹ ${esc((getPath(d, `failures.${parent[1]}.${parent[2]}.id`) as string) ?? '')}</button>` : '';
-    head.innerHTML = `<div class="scripts-title">${back}<b>${esc(s.label)}</b> <code>${esc(s.path)}</code>${s.optional ? ' <span class="muted">· optional: leave it empty for none</span>' : ''}</div>${s.texts
+    head.innerHTML = `<div class="scripts-title">${back}<b>${esc(s.label)}</b> <code>${esc(s.path)}</code>${s.optional ? ` ${help('Optional: leave it empty for none.')}` : ''}</div>${s.texts
       .map(([p, label, long]) => `<label class="scripts-text${long ? ' long' : ''}">${esc(label)} <input class="field" data-f="${esc(p)}" data-kind="str" value="${esc(this.text(p))}" aria-label="${esc(label)}" /></label>`)
       .join('')}`;
     h.querySelector<HTMLTextAreaElement>('.scripts-lua')!.value = this.text(s.path);
@@ -331,8 +337,7 @@ export class ScriptsPanel {
       .join('');
     return `
       <div class="lib-form">
-        <div class="scripts-title"><b>Test sequence</b> <code>simulation</code></div>
-        <p class="muted lib-uses">The Game Master loops through these phases, or holds the stand in one. The model reads the phase as <code>phase</code> and <code>tPhase</code>, and the firing command as <code>command</code>.</p>
+        <div class="scripts-title"><b>Test sequence</b> <code>simulation</code> ${help('The Game Master loops through these phases, or holds the stand in one. The model reads the phase as <code>phase</code> and <code>tPhase</code>, and the firing command as <code>command</code>.')}</div>
         <div class="lib-row">
           ${this.input('simulation.sampleRate', 'num', 'Samples per second', { cls: 'w-m' })}
           ${this.input('simulation.modelRate', 'num', 'Model steps per second', { cls: 'w-m', placeholder: '1000' })}
@@ -350,8 +355,7 @@ export class ScriptsPanel {
     const cmd = d.roles.firingCommand;
     return `
       <div class="lib-form">
-        <div class="scripts-title"><b>Firing and the log</b> <code>failures</code></div>
-        <p class="muted lib-uses">The detector follows the firing from the firing command, <code>${esc(cmd)}</code>. Rules read <code>firing</code> and <code>off</code>; the run log gets a milestone as each firing starts, settles and ends. An empty field keeps the default, shown greyed.</p>
+        <div class="scripts-title"><b>Firing and the log</b> <code>failures</code> ${help(`The detector follows the firing from the firing command, <code>${esc(cmd)}</code>. Rules read <code>firing</code> and <code>off</code>; the run log gets a milestone as each firing starts, settles and ends. An empty field keeps the default, shown greyed.`)}</div>
         <div class="lib-row">
           ${this.input('failures.steadyAfter', 'num', 'firing once on for, s', { cls: 'w-m', placeholder: '0.5' })}
           ${this.input('failures.settledAfter', 'num', 'off once off for, s', { cls: 'w-m', placeholder: '1' })}
@@ -365,7 +369,7 @@ export class ScriptsPanel {
         <div class="lib-row">
           ${this.input('failures.episodes.steady', 'optlist', 'Channels the steady-firing entry quotes', { cls: 'grow mono', placeholder: dflt.steady.join(', ') })}
         </div>
-        <h3>The log will read <span class="muted">· with each run's own numbers</span></h3>
+        <h3>The log will read</h3>
         <ul class="lib-preview">${this.firingPreview(d)}</ul>
       </div>`;
   }
@@ -413,7 +417,7 @@ export class ScriptsPanel {
           <div class="lib-row">
             ${this.input(`${at}.id`, 'str', 'ID', { cls: 'w-m mono' })}
             ${this.input(`${at}.label`, 'str', 'Button', { cls: 'w-m' })}
-            ${this.input(`${at}.title`, 'opt', 'Tooltip: what it does', { cls: 'grow' })}
+            ${this.input(`${at}.title`, 'opt', 'Tooltip', { cls: 'grow' })}
             ${this.select(`${at}.mode`, 'str', 'Injects', modeOpts, 'w-l')}
             <span class="lib-tools">
               <button type="button" data-do="up-preset" data-i="${i}"${i === 0 ? ' disabled' : ''} aria-label="Move up">↑</button>
@@ -434,8 +438,7 @@ export class ScriptsPanel {
       .join('');
     return `
       <div class="lib-form">
-        <div class="scripts-title"><b>Quick anomalies</b> <code>simulation.presets</code></div>
-        <p class="muted lib-uses">One-click buttons on the Game Master's failure tab: each injects one failure mode with its knobs and timing set. An empty field keeps the mode's own value.</p>
+        <div class="scripts-title"><b>Quick anomalies</b> <code>simulation.presets</code> ${help("One-click buttons on the Game Master's failure tab: each injects one failure mode with its knobs and timing set. An empty field keeps the mode's own value.")}</div>
         ${cards || '<p class="muted">None yet.</p>'}
         <div class="inline-row lib-actions"><button type="button" data-do="add-preset"${modes.length ? '' : ' disabled title="No failure mode has symptoms yet: give one symptoms first"'}>+ Add quick anomaly</button></div>
       </div>`;
@@ -460,7 +463,7 @@ export class ScriptsPanel {
     const sensors: Array<[string, string]> = d.sensors.map((x) => [x.id, x.id]);
     let sym: string;
     if (!s)
-      sym = `<p class="muted">The Game Master cannot inject this failure: it has no symptoms.${d.simulation ? '' : ' (This spec has no Game Master simulation yet either.)'}</p><button type="button" data-do="add-symptoms" data-i="${i}">Let the Game Master inject it</button>`;
+      sym = `<p class="muted">Not injectable.</p><button type="button" data-do="add-symptoms" data-i="${i}">Let the Game Master inject it</button>`;
     else {
       const ps = s.params ?? [];
       const prow = (j: number) => {
@@ -469,16 +472,16 @@ export class ScriptsPanel {
         let detail = '';
         if (p.type === 'number')
           detail = ['min', 'max', 'step', 'default'].map((k) => this.input(`${pa}.${k}`, 'num', k, { cls: 'w-s' })).join('') + this.input(`${pa}.unit`, 'str', 'unit', { cls: 'w-s' });
-        else if (p.type === 'choice') detail = this.input(`${pa}.options`, 'options', 'options (value: label, …)', { cls: 'grow' }) + this.input(`${pa}.default`, 'str', 'default', { cls: 'w-m' });
-        else detail = this.select(`${pa}.default`, 'str', 'default sensor', sensors, 'w-m') + this.input(`${pa}.options`, 'optlist', 'offered (empty: every sensor)', { cls: 'grow', placeholder: 'every sensor' });
-        return `<div class="lib-row">${this.input(`${pa}.key`, 'str', 'key (p.key)', { cls: 'w-m' })}${this.input(`${pa}.label`, 'str', 'label', { cls: 'w-m' })}${this.select(`${pa}.type`, 'str', 'type', [
+        else if (p.type === 'choice') detail = this.input(`${pa}.options`, 'options', 'options', { cls: 'grow', placeholder: 'value: label, …' }) + this.input(`${pa}.default`, 'str', 'default', { cls: 'w-m' });
+        else detail = this.select(`${pa}.default`, 'str', 'default sensor', sensors, 'w-m') + this.input(`${pa}.options`, 'optlist', 'offered', { cls: 'grow', placeholder: 'every sensor' });
+        return `<div class="lib-row">${this.input(`${pa}.key`, 'str', 'key', { cls: 'w-m' })}${this.input(`${pa}.label`, 'str', 'label', { cls: 'w-m' })}${this.select(`${pa}.type`, 'str', 'type', [
           ['number', 'number'],
           ['choice', 'choice'],
           ['channel', 'sensor'],
         ])}${detail}<button type="button" class="row-del" data-do="del-param" data-i="${i}" data-j="${j}" aria-label="Remove knob ${esc(p.key)}" title="Remove">✕</button></div>`;
       };
       sym = `
-        ${this.input(`${at}.symptoms.clues`, 'str', 'Clues: what an operator should be able to spot', { cls: 'full', area: true })}
+        ${this.input(`${at}.symptoms.clues`, 'str', 'Clues', { cls: 'full', area: true })}
         <div class="lib-row">
           ${this.select(`${at}.symptoms.timing.start`, 'opt', 'Starts', [
             ['', 'now (default)'],
@@ -490,7 +493,7 @@ export class ScriptsPanel {
           ${this.input(`${at}.symptoms.timing.durationS`, 'num', 'lasts, s', { cls: 'w-s', placeholder: 'until cleared' })}
           ${this.check(`${at}.symptoms.timing.endAtShutdown`, 'ends at shutdown')}
         </div>
-        <h4>Knobs <span class="muted">· what the Game Master's card offers; p.&lt;key&gt; in the scripts</span></h4>
+        <h4>Knobs ${help("What the Game Master's failure card offers. The scripts read each as <code>p.&lt;key&gt;</code>.")}</h4>
         ${ps.map((_, j) => prow(j)).join('') || '<p class="muted">None.</p>'}
         <div class="inline-row">
           <button type="button" data-do="add-param" data-i="${i}">+ Add knob</button>
@@ -507,7 +510,7 @@ export class ScriptsPanel {
           ${this.input(`${at}.name`, 'str', 'Name', { cls: 'w-l' })}
           ${this.select(`${at}.category`, 'opt', 'Category', [['', '(none)'], ...FAILURE_CATEGORIES.map((c): [string, string] => [c, c])])}
         </div>
-        ${this.input(`${at}.summary`, 'str', 'Summary: what it is and how it shows, for the operator', { cls: 'full', area: true })}
+        ${this.input(`${at}.summary`, 'str', 'Summary', { cls: 'full', area: true })}
         <p class="muted lib-uses">It is ${esc(where.join('; '))}.</p>
         <h3>Game Master symptoms</h3>
         ${sym}
@@ -524,7 +527,7 @@ export class ScriptsPanel {
       .map((c, j) => {
         const ca = `${at}.candidates.${j}`;
         const test = `${ca}.test`;
-        return `<div class="lib-row">${this.select(`${ca}.mode`, 'str', 'Cause (failure mode)', modes, 'w-l')}${this.input(`${ca}.on`, 'opt', 'on (sensor faults)', { cls: 'w-m mono', placeholder: 'its channel, or {ch}' })}${this.input(`${ca}.because`, 'str', 'Because: how it would cause this', { cls: 'grow' })}<button type="button" data-key="${test}">${this.text(test).trim() ? 'Edit test' : 'Add a test'}</button><button type="button" class="row-del" data-do="del-cand" data-i="${i}" data-j="${j}" aria-label="Remove candidate ${esc(c.mode)}" title="Remove">✕</button></div>`;
+        return `<div class="lib-row">${this.select(`${ca}.mode`, 'str', 'Cause (failure mode)', modes, 'w-l')}${this.input(`${ca}.on`, 'opt', 'on', { cls: 'w-m mono', placeholder: 'its channel, or {ch}' })}${this.input(`${ca}.because`, 'str', 'Because', { cls: 'grow' })}<button type="button" data-key="${test}">${this.text(test).trim() ? 'Edit test' : 'Add a test'}</button><button type="button" class="row-del" data-do="del-cand" data-i="${i}" data-j="${j}" aria-label="Remove candidate ${esc(c.mode)}" title="Remove">✕</button></div>`;
       })
       .join('');
     return `
@@ -532,13 +535,13 @@ export class ScriptsPanel {
         <div class="scripts-title"><b>Rule</b> <code>${esc(at)}</code></div>
         <div class="lib-row">
           ${this.input(`${at}.id`, 'str', 'ID', { cls: 'w-m mono' })}
-          ${this.input(`${at}.title`, 'str', 'Title ({ch}, {tag}, {unit} allowed)', { cls: 'grow' })}
+          ${this.input(`${at}.title`, 'str', 'Title', { cls: 'grow' })}
           ${this.input(`${at}.part`, 'opt', 'Shows on part', { cls: 'w-m mono', placeholder: 'its first channel’s part', list: 'lib-parts' })}
           <datalist id="lib-parts">${(d.schematic?.parts ?? []).map((p) => `<option value="${esc(p.id)}">${esc(p.name ?? '')}</option>`).join('')}</datalist>
         </div>
         <div class="lib-row">
-          ${this.input(`${at}.channels`, 'list', 'Channels (main first)', { cls: 'w-l mono' })}
-          ${this.input(`${at}.each`, 'optlist', 'Each: one copy per channel', { cls: 'w-l mono', placeholder: 'none: one rule' })}
+          ${this.input(`${at}.channels`, 'list', 'Channels', { cls: 'w-l mono' })}
+          ${this.input(`${at}.each`, 'optlist', 'Each', { cls: 'w-l mono', placeholder: 'none: one rule' })}
           ${this.input(`${at}.needs`, 'optlist', 'Also reads', { cls: 'w-m mono', placeholder: 'none' })}
           ${this.check(`${at}.sensor`, 'about one sensor’s own reading')}
         </div>
@@ -548,8 +551,8 @@ export class ScriptsPanel {
           ${this.input(`${at}.hold`, 'num', 'verdict hold, s', { cls: 'w-s', placeholder: '0.5' })}
           ${r.each ? this.input(`${at}.vars`, 'json', 'vars per channel (JSON)', { cls: 'grow mono', placeholder: '{ "FM_OX": { "side": "ox" } }' }) : ''}
         </div>
-        <h3>Candidate causes <span class="muted">· in the order the operator should read them</span></h3>
-        ${cands || '<p class="muted">None yet: an anomaly with no candidate causes explains nothing.</p>'}
+        <h3>Candidate causes ${help('In the order the operator should read them. Each test rules its cause out, or marks it likely, from the other channels.')}</h3>
+        ${cands || '<p class="muted">None yet.</p>'}
         <div class="inline-row lib-actions">
           <button type="button" data-do="add-cand" data-i="${i}"${d.failures!.modes.length ? '' : ' disabled title="Add a failure mode first"'}>+ Add candidate</button>
           <button type="button" data-key="${at}.check">Edit the check</button>
@@ -810,7 +813,7 @@ export class ScriptsPanel {
     const channels = [...d.sensors, ...d.derived].map((c) => c.id);
     const err = this.editor.load(lua, s.kind, channels, d.constants.map((c) => c.id));
     this.editor.resize();
-    this.note(err ? `Fix this Lua to see it as blocks: ${err}` : `${s.kind === 'detector' ? "The detector's" : "The Game Master's"} Lua API is in the toolbox's first categories. Right-click a block for help, to duplicate it or to add a comment.`, !!err);
+    this.note(err ? `Fix this Lua to see it as blocks: ${err}` : '', !!err);
   }
 
   /** Write the open script's new Lua into the draft. */
@@ -834,7 +837,7 @@ export class ScriptsPanel {
   private syntaxNote(lua: string): void {
     try {
       parseLua(lua);
-      this.note('Lua. Switch to Blocks to edit it visually.');
+      this.note('');
     } catch (e) {
       this.note(`Syntax: ${e instanceof LuaSyntaxError ? `line ${e.message}` : String(e)}`, true);
     }

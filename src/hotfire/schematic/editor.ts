@@ -1,5 +1,5 @@
 /**
- * The schematic editor, in the Engine spec tab: draws the draft spec's schematic and edits it
+ * The schematic editor, in the Edit tab: draws the draft spec's schematic and edits it
  * in place. Parts come from the symbol palette and are moved and resized on a 10-unit grid; lines
  * are drawn point by point from one part to another in a medium; sensor bubbles are placed on the
  * part they measure; every field of the selected item is in the properties panel. A drawing can
@@ -12,6 +12,7 @@ import { LINE_STYLES, SYMBOLS, type EngineSpec, type LineDef, type MediumDef, ty
 import { STAND_TAGS } from '../../shared/spec/schematic';
 import { boundsOf, schematicSvg, SENSOR_R } from './draw';
 import { exportDrawio, importDrawio } from './drawio';
+import { help } from '../help';
 
 export interface EditorHost {
   /** The draft spec the editor works on (it may be replaced between mounts). */
@@ -112,16 +113,15 @@ export class SchematicEditor {
     const counts = def ? `· ${def.parts.length} parts, ${def.lines.length} lines, ${def.sensors.length} sensors` : '· none yet';
     el.innerHTML = `
       <div class="spec-title">
-        <h2>Schematic <span class="muted">${counts}</span></h2>
+        <h2>Schematic <span class="muted">${counts}</span> ${help("The drawing on the Schematic tab: parts from a symbol library, lines that say how parts connect (plumbing, electrical, signal or mechanical, each with its own colour and line style), and a bubble for each sensor on the part it measures. Formulas make it live: a line's speed, a valve's open state, a plume's brightness. It is saved in the same bundle file as the rest of the spec.")}</h2>
         <div class="inline-row">
           <button type="button" data-sact="drawio-open" title="Read a .drawio or .xml file from draw.io (diagrams.net)">Import draw.io…</button><input type="file" accept=".drawio,.xml,application/xml,text/xml" data-sact="drawio" hidden />
           ${def ? '<button type="button" data-sact="drawio-export" title="Download this drawing as a .drawio file, with every field kept as draw.io properties">Export draw.io</button>' : ''}
           ${def ? `<button type="button" data-sact="undo" title="Undo (Ctrl+Z)"${this.undo.length ? '' : ' disabled'}>↶ Undo</button><button type="button" data-sact="redo" title="Redo (Ctrl+Y)"${this.redo.length ? '' : ' disabled'}>↷ Redo</button>` : ''}
         </div>
       </div>
-      <p class="muted">The drawing on the Engine schematic tab: parts from a symbol library, lines that say how parts connect (plumbing, electrical, signal or mechanical, each with its own colour and line style), and a bubble for each sensor on the part it measures. Formulas make it live: a line's speed, a valve's open state, a plume's brightness. It is saved in the same bundle file as the rest of the spec.</p>
       ${this.notes.length ? `<div class="spec-status note se-notes"><b>Imported from draw.io.</b> Check these:<ul>${this.notes.slice(0, 10).map((n) => `<li>${esc(n)}</li>`).join('')}${this.notes.length > 10 ? `<li>… and ${this.notes.length - 10} more</li>` : ''}</ul></div>` : ''}
-      ${def ? this.workspace(def) : `<div class="se-empty"><p>This spec has no drawing, so its Engine schematic tab says so instead.</p><div class="inline-row"><button type="button" class="primary" data-sact="blank">Start a drawing</button><button type="button" data-sact="drawio-open">Import from draw.io…</button></div></div>`}`;
+      ${def ? this.workspace(def) : `<div class="se-empty"><p class="muted">No drawing yet.</p><div class="inline-row"><button type="button" class="primary" data-sact="blank">Start a drawing</button><button type="button" data-sact="drawio-open">Import from draw.io…</button></div></div>`}`;
     this.svg = el.querySelector('svg.se-svg');
     if (this.svg) {
       this.svg.addEventListener('pointerdown', (e) => this.onDown(e));
@@ -146,6 +146,7 @@ export class SchematicEditor {
             ${tool('line', '╱ Line', 'L', 'Click a part, click the bends, click the part it goes to; double-click or Enter for an open end; Shift for any angle')}
             ${tool('sensor', '◯ Sensor', 'S', 'Click where the sensor’s bubble goes, on or beside its part')}
             ${tool('text', 'T Text', 'T', 'Click to place free text')}
+            ${help('<b>Select</b> (V): click to select; drag to move (10-unit grid); drag the corner handle to resize; drag a line’s points, double-click a segment to add one, a point to remove it. Delete removes, arrows nudge, Ctrl+Z undoes.<br><b>Line</b> (L): click a part (or anywhere) to start a line in the chosen medium, click the bends, click the part it goes to; double-click or Enter leaves the end open, Shift draws any angle, Esc cancels.<br><b>Sensor</b> (S): click to place the chosen sensor’s bubble. It goes on the part under it, or the nearest one, with a stem to that part.<br><b>Text</b> (T): click where the text goes.', 'How to draw')}
           </div>
           <label class="se-pick">Line medium <select data-sact="medium">${def.media.map((m) => `<option value="${esc(m.id)}"${m.id === this.medium ? ' selected' : ''}>${esc(m.name || m.id)}</option>`).join('')}</select></label>
           <label class="se-pick">Sensor <select data-sact="sensor-pick">${channels.map((c) => `<option value="${esc(c)}"${c === this.sensorPick ? ' selected' : ''}>${esc(c)}${unplaced.has(c) ? ' · not drawn' : ''}</option>`).join('')}</select></label>
@@ -159,23 +160,14 @@ export class SchematicEditor {
         <aside class="se-props" aria-label="Properties">${this.props(def)}</aside>
       </div>
       <details class="se-media"${def.media.length ? '' : ' open'}>
-        <summary>Media <span class="muted">· what lines carry: ${def.media.length}</span></summary>
+        <summary>Media <span class="muted">· ${def.media.length}</span> ${help('What lines carry, each with its colour and line style.')}</summary>
         ${this.mediaTable(def)}
       </details>`;
   }
 
   private hint(): string {
     if (this.drawing) return `Drawing a line${this.drawing.from ? ` from ${esc(this.drawing.from)}` : ''}: click to add a bend, click a part to finish there, double-click or Enter to leave the end open, Esc to cancel.`;
-    switch (this.tool) {
-      case 'line':
-        return 'Click a part (or anywhere) to start a line in the chosen medium.';
-      case 'sensor':
-        return `Click to place the bubble for <b>${esc(this.sensorPick)}</b>. It goes on the part under it, or the nearest one, with a stem to that part.`;
-      case 'text':
-        return 'Click where the text goes.';
-      default:
-        return 'Click to select; drag to move (10-unit grid); drag the corner handle to resize. Delete removes, arrows nudge, Ctrl+Z undoes.';
-    }
+    return '';
   }
 
   /** Draw the canvas: grid, the drawing itself, then the selection and tool overlays. */
@@ -272,7 +264,7 @@ export class SchematicEditor {
         <div class="se-row">${this.field('label', p.label, 'Label')}${this.field('sublabel', p.sublabel, 'Second line')}</div>
         <div class="se-row">${this.field('caption', p.caption, 'Caption')}${this.choice('captionAt', p.captionAt, [['', 'below'], ['above', 'above'], ['left', 'left'], ['right', 'right']], 'Caption at')}</div>
         ${this.choice('partOf', p.partOf, [['', '(its own part)'], ...parts.filter(([id]) => id !== p.id)], 'Shape of part')}
-        ${p.partOf ? '<p class="muted">A shape of another part: clicking it opens that part’s inspector, so the inspector fields are on that part.</p>' : `
+        ${p.partOf ? `<p class="muted">A shape of another part ${help('Clicking it opens that part’s inspector, so the inspector fields are on that part.')}</p>` : `
         ${this.field('description', p.description, 'What it is', { area: true })}
         ${this.field('notes', p.notes, 'How it shows in the readings (one note per line)', { kind: 'lines' })}
         ${this.field('inspect', p.inspect, 'Inspector channels (default: the sensors on it)', { kind: 'list', cls: 'mono', placeholder: 'PC, TC_WALL' })}
@@ -298,7 +290,7 @@ export class SchematicEditor {
         ${this.choice('medium', l.medium, media, 'Medium')}
         ${this.field('flow', l.flow, 'Speed (formula; default: the medium’s)', { cls: 'mono', placeholder: 'FM_OX / oxNominal' })}
         ${this.check('standOnly', l.standOnly, 'Only drawn when the source reports the stand')}
-        <p class="muted">${l.points.length >= 2 ? 'Drag a point to move it, double-click a segment to add one, double-click a point to remove it.' : 'A connection the inspector lists but the drawing does not show (an injector face is the chamber’s head, say).'}</p>
+        ${l.points.length >= 2 ? '' : `<p class="muted">Not drawn ${help('A connection the inspector lists but the drawing does not show (an injector face is the chamber’s head, say).')}</p>`}
         ${l.points.length >= 2 ? '<button type="button" data-sact="logical">Keep the connection, hide the line</button>' : ''}
         ${del('line')}`;
     }
@@ -328,7 +320,7 @@ export class SchematicEditor {
     }
     return `<h3>Drawing</h3>
       <div class="se-row">${this.field('@width', def.width, 'Width', { kind: 'num' })}${this.field('@height', def.height, 'Height', { kind: 'num' })}</div>
-      <p class="muted">Select a part, line, sensor or text to edit it. ${this.unplaced().length ? `Sensors not drawn yet: <b>${esc(this.unplaced().join(', '))}</b>.` : 'Every sensor is drawn.'}</p>
+      <p class="muted">Nothing selected.${this.unplaced().length ? ` Not drawn yet: <b>${esc(this.unplaced().join(', '))}</b>.` : ''}</p>
       <button type="button" data-sact="fit">Fit the page to the drawing</button>
       <button type="button" class="se-del" data-sact="remove-all">Remove the drawing</button>`;
   }

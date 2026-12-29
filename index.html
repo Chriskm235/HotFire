@@ -40,10 +40,10 @@
       <section class="timeline" id="timeline" aria-label="Views and timeline">
         <div class="tl-bar">
           <div class="tabs" role="tablist" aria-label="Views">
-            <button type="button" role="tab" id="tab-telemetry" aria-controls="view-telemetry" aria-selected="true">Telemetry</button>
-            <button type="button" role="tab" id="tab-schematic" aria-controls="view-schematic" aria-selected="false" tabindex="-1">Engine schematic</button>
-            <button type="button" role="tab" id="tab-log" aria-controls="view-log" aria-selected="false" tabindex="-1">Log <span class="tab-badge" id="log-badge" hidden></span></button>
-            <button type="button" role="tab" id="tab-spec" aria-controls="view-spec" aria-selected="false" tabindex="-1">Engine spec</button>
+            <button type="button" role="tab" id="tab-schematic" aria-controls="view-schematic" aria-selected="true" aria-label="Schematic" data-tip="Schematic"><svg class="tab-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="6" r="2.5"/><circle cx="19" cy="6" r="2.5"/><rect x="9" y="15" width="6" height="6" rx="1"/><path d="M7.5 6h9M5 8.5V12a2 2 0 0 0 2 2h3M19 8.5V12a2 2 0 0 1-2 2h-3"/></svg></button>
+            <button type="button" role="tab" id="tab-telemetry" aria-controls="view-telemetry" aria-selected="false" tabindex="-1" aria-label="Telemetry" data-tip="Telemetry"><svg class="tab-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M6 15l4-5 3 3 5-7"/></svg></button>
+            <button type="button" role="tab" id="tab-log" aria-controls="view-log" aria-selected="false" tabindex="-1" aria-label="Log" data-tip="Log"><svg class="tab-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg><span class="tab-badge" id="log-badge" hidden></span></button>
+            <button type="button" role="tab" id="tab-spec" aria-controls="view-spec" aria-selected="false" tabindex="-1" aria-label="Edit" data-tip="Edit"><svg class="tab-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg></button>
           </div>
           <span class="tl-state" id="tl-state">● Live</span>
           <button type="button" id="tl-play" aria-pressed="false" title="Play from the playhead at real time (Space)">▶ Play</button>
@@ -74,23 +74,19 @@
 
     <dialog class="src-dialog" id="src-dialog" aria-labelledby="src-dialog-h">
       <form method="dialog" class="src-close"><button type="submit" aria-label="Close">✕</button></form>
-      <h2 id="src-dialog-h">Data source</h2>
-      <p class="muted">HotFire only reads data. Anything that speaks its <a href="https://github.com/Chriskm235/HotFire/blob/main/docs/API.md" target="_blank" rel="noopener">ingest API</a> can feed it: CSV, TSV, JSON, NDJSON, WAV or binary arrays, over a WebSocket, <code>postMessage</code>, a <code>BroadcastChannel</code> or <code>window.HotFire</code>.</p>
+      <h2 id="src-dialog-h">Data source <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-expanded="false">?</button><span class="help-pop" role="note" hidden>HotFire only reads data. Anything that speaks its <a href="https://github.com/Chriskm235/HotFire/blob/main/docs/API.md" target="_blank" rel="noopener">ingest API</a> can feed it: CSV, TSV, JSON, NDJSON, WAV or binary arrays, over a WebSocket, <code>postMessage</code>, a <code>BroadcastChannel</code> or <code>window.HotFire</code>.</span></span></h2>
       <section class="src-now" id="src-now" aria-live="polite"></section>
       <div class="src-options">
         <section>
-          <h3>Simulated test</h3>
-          <p class="muted">The Game Master simulates the stand and its failures, and streams the data here.</p>
+          <h3>Simulated test <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-expanded="false">?</button><span class="help-pop" role="note" hidden>The Game Master simulates the stand and its failures, and streams the data here.</span></span></h3>
           <div class="inline-row"><button type="button" class="primary" id="src-gm">Open the Game Master ↗</button><button type="button" id="src-console">Operator console ↗</button></div>
         </section>
         <section>
-          <h3>Recording</h3>
-          <p class="muted">Replays in real time. CSV / TSV with a header row, JSON, NDJSON, WAV, or raw binary.</p>
+          <h3>Recording <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-expanded="false">?</button><span class="help-pop" role="note" hidden>Replays in real time. CSV / TSV with a header row, JSON, NDJSON, WAV, or raw binary.</span></span></h3>
           <input type="file" id="src-file" accept=".csv,.tsv,.txt,.json,.ndjson,.jsonl,.wav,.bin,.raw,.dat,.f32,.f64,.i16,.u16,.i32,.u32" />
         </section>
         <section>
-          <h3>Live WebSocket</h3>
-          <p class="muted">A DAQ gateway or relay sending JSON, CSV, NDJSON text or binary frames.</p>
+          <h3>Live WebSocket <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-expanded="false">?</button><span class="help-pop" role="note" hidden>A DAQ gateway or relay sending JSON, CSV, NDJSON text or binary frames.</span></span></h3>
           <div class="inline-row"><input class="field" id="src-ws" type="url" placeholder="ws://localhost:8080" aria-label="WebSocket URL" /><button type="button" id="src-ws-go">Connect</button></div>
         </section>
       </div>
@@ -98,8 +94,7 @@
 
     <main id="app">
       <section class="empty-state" id="empty-state" aria-labelledby="empty-h">
-        <h2 id="empty-h">No data source</h2>
-        <p>HotFire displays hot-fire telemetry from any source. To see it work, start a simulated test in the Game Master, or load a recording.</p>
+        <h2 id="empty-h">No data source <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-expanded="false">?</button><span class="help-pop" role="note" hidden>HotFire displays hot-fire telemetry from any source. To see it work, start a simulated test in the Game Master, or load a recording.</span></span></h2>
         <div class="empty-actions">
           <button type="button" class="primary" id="empty-gm">Open the Game Master ↗</button>
           <button type="button" id="empty-source">Other data sources…</button>
@@ -114,10 +109,21 @@
         <span><b id="tp-reduced">—</b> values reduced per frame on the GPU</span>
         <span><b id="tp-fps">—</b> frames/s</span>
         <span class="muted" id="tp-adapter"></span>
+        <span class="help"><button type="button" class="help-btn" aria-label="How it works" aria-expanded="false">?</button><span class="help-pop" role="note" hidden><b>How it works.</b> HotFire reads the <span id="hiw-sensors">measured channels</span> its engine spec lists from any data source, as engineering units or 16-bit ADC counts. Every frame, WebGPU compute shaders:
+          <ol>
+            <li>calibrate the values into engineering units in a 2¹⁹-sample ring buffer,</li>
+            <li><span id="hiw-derived">derive the spec's formula channels per sample,</span> with a shader generated from the spec,</li>
+            <li>reduce the window (mean, σ, min, max, redlines) with a stable parallel algorithm,</li>
+            <li>min/max-decimate each channel to one column per screen pixel,</li>
+            <li id="hiw-fft">FFT the vibration channel,</li>
+            <li>finish every displayed number: mean, σ, chart axes, redline positions and timings,</li>
+            <li>summarise every 256 samples into a block kept for the whole run, so the timeline can go back to any moment.</li>
+          </ol>
+          Charts draw straight from GPU buffers; about 3.6 KB of finished numbers comes back each frame. <a href="./tests.html">Every kernel is unit-tested →</a></span></span>
       </section>
 
 
-      <div class="layout" id="view-telemetry" role="tabpanel" aria-labelledby="tab-telemetry">
+      <div class="layout" id="view-telemetry" role="tabpanel" aria-labelledby="tab-telemetry" hidden>
         <section class="charts" id="charts" aria-label="Strip charts"></section>
 
         <aside class="side">
@@ -142,7 +148,7 @@
           </section>
 
           <section class="panel" aria-labelledby="table-h">
-            <h2 id="table-h">Window statistics <span class="muted">computed on GPU</span></h2>
+            <h2 id="table-h">Window statistics</h2>
             <div class="table-scroll">
               <table class="stats" id="stats-table">
                 <thead><tr><th scope="col">Channel</th><th scope="col">Now</th><th scope="col">Mean</th><th scope="col">σ</th><th scope="col">Min</th><th scope="col">Max</th></tr></thead>
@@ -151,38 +157,21 @@
             </div>
           </section>
 
-          <section class="panel about">
-            <h2>How it works</h2>
-            <p>HotFire reads the <span id="hiw-sensors">measured channels</span> its engine spec lists from any data source, as engineering units or 16-bit ADC counts. Every frame, WebGPU compute shaders:</p>
-            <ol>
-              <li>calibrate the values into engineering units in a 2¹⁹-sample ring buffer,</li>
-              <li><span id="hiw-derived">derive the spec's formula channels per sample,</span> with a shader generated from the spec,</li>
-              <li>reduce the window (mean, σ, min, max, redlines) with a stable parallel algorithm,</li>
-              <li>min/max-decimate each channel to one column per screen pixel,</li>
-              <li id="hiw-fft">FFT the vibration channel,</li>
-              <li>finish every displayed number: mean, σ, chart axes, redline positions and timings,</li>
-              <li>summarise every 256 samples into a block kept for the whole run, so the timeline can go back to any moment.</li>
-            </ol>
-            <p>For a drill, open the <b>Game Master</b>: it simulates the stand, streams the data here, and lets an instructor inject leaks, clogs, sensor failures and instabilities for you to diagnose.</p>
-            <p>Charts draw straight from GPU buffers. About 3.6 KB of finished numbers comes back each frame, and JavaScript only formats them as text and checks them for anomalies. <a href="./tests.html">Every kernel is unit-tested →</a></p>
-          </section>
         </aside>
       </div>
 
-      <div class="schem-view" id="view-schematic" role="tabpanel" aria-labelledby="tab-schematic" hidden>
+      <div class="schem-view" id="view-schematic" role="tabpanel" aria-labelledby="tab-schematic">
         <section class="panel schem-unavailable" id="schem-unavailable" hidden>
           <h2>No schematic for this engine yet</h2>
-          <p><b id="schem-na-name"></b> has no drawing in its spec. Draw one in the Engine spec tab's schematic editor, or import a draw.io diagram there. Telemetry, redlines and the timeline work for this engine now.</p>
-          <p><a href="#spec" id="schem-na-spec">Open the Engine spec tab →</a></p>
+          <p><b id="schem-na-name"></b> has no drawing. <a href="#spec" id="schem-na-spec">Draw one or import it →</a></p>
         </section>
         <section class="panel schem-panel" id="schem-panel">
           <div class="schem-top">
-            <h2>Engine and test stand <span class="muted" id="schem-when">· live · select any part or sensor to inspect it</span></h2>
+            <h2>Engine and test stand <span class="muted" id="schem-when">· live</span> <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-expanded="false">?</button><span class="help-pop" role="note" hidden>Select any part or sensor to inspect it. The drawing comes from the engine spec, and so does what moves on it: each line's speed follows its flow formula over the latest readings (measured flow, chamber pressure, a command), a part with a temperature sensor glows orange across its own expected range, and valves and plumes follow their own formulas. A part or sensor outlined in red is over a redline in the current window. If the source reports the stand's discretes, stand valves are drawn filled when open, dashed when not reported, as they were at the playhead; the top bar shows the firing-control state. Every value is a GPU readout, the same numbers as the Telemetry tab.</span></span></h2>
             <div class="legend" id="schem-legend" aria-label="Legend"></div>
           </div>
           <div class="schem-alarms" id="schem-alarms" role="status" aria-live="polite"></div>
           <div class="schem-host" id="schem-host"></div>
-          <p class="schem-foot muted">The drawing comes from the engine spec, and so does what moves on it: each line's speed follows its flow formula over the latest readings (measured flow, chamber pressure, a command), a part with a temperature sensor glows orange across its own expected range, and valves and plumes follow their own formulas. A part or sensor outlined in red is over a redline in the current window. If the source reports the stand's discretes, stand valves are drawn filled when open, dashed when not reported, as they were at the playhead; the top bar shows the firing-control state. Every value is a GPU readout, the same numbers as the Telemetry tab.</p>
         </section>
         <aside class="panel inspector" id="inspector" aria-label="Component inspector" hidden></aside>
       </div>
@@ -190,7 +179,7 @@
       <div class="log-view" id="view-log" role="tabpanel" aria-labelledby="tab-log" hidden>
         <section class="panel log-panel">
           <div class="log-top">
-            <h2>Run log <span class="muted" id="log-summary"></span></h2>
+            <h2>Run log <span class="muted" id="log-summary"></span> <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-expanded="false">?</button><span class="help-pop" role="note" hidden>Newest first. <b>Go to</b> moves the timeline to the moment an entry happened, so every chart, the schematic and the detector's markers show the stand as it was then. State changes come from the source's reported discretes; milestones, anomalies and diagnoses from HotFire's failure detector.</span></span></h2>
             <div class="seg" role="group" aria-label="Show" id="log-filter">
               <button type="button" data-filter="all" aria-pressed="true">All</button>
               <button type="button" data-filter="events">State and milestones</button>
@@ -204,20 +193,10 @@
               <tbody id="log-body"></tbody>
             </table>
           </div>
-          <p class="muted small">Newest first. <b>Go to</b> moves the timeline to the moment an entry happened, so every chart, the schematic and the detector's markers show the stand as it was then. State changes come from the source's reported discretes; milestones, anomalies and diagnoses from HotFire's failure detector.</p>
         </section>
         <aside class="panel anom-panel" aria-labelledby="anoms-h">
-          <h2 id="anoms-h">Anomalies this run <span class="muted" id="anoms-count"></span></h2>
+          <h2 id="anoms-h">Anomalies this run <span class="muted" id="anoms-count"></span> <span class="help"><button type="button" class="help-btn" aria-label="How the failure detector works" aria-expanded="false">?</button><span class="help-pop" role="note" hidden><b>How the failure detector works.</b> Every frame the GPU reduces the newest 100 ms of every channel, whatever the timeline shows. The detector runs the engine spec's failure library, rules written in Lua, which compare those numbers with what a healthy stand does, and with each other. Each anomaly lists the failures from the library that could cause it. Each failure has a test that rules it out, or marks it likely, from the other channels. The tests run on every update while the anomaly lasts, so as the stand changes state (a firing starts, the valve shuts), causes are eliminated.</span></span></h2>
           <ul class="anom-list" id="anom-list"></ul>
-          <details class="det-about">
-            <summary>How the failure detector works</summary>
-            <p>Every frame the GPU reduces the newest 100 ms of every channel, whatever the timeline shows. The detector runs the engine spec's failure library, rules written in Lua, which compare those numbers with what a healthy stand does, and with each other. The example biprop's look for:</p>
-            <ul class="bullets">
-              <li><b>Sensors reading what they should not:</b> pinned to the end of their range, frozen, spiking to a rail, or noisier than their usual σ.</li>
-              <li><b>Values outside a safe margin:</b> Pc too low for the metered flow, thrust that does not match Pc, flows off nominal, tank pressures off their regulator setting, flow or combustion with the valve shut, an overheating wall, a rising cell pressure, a pressure spike at ignition, an unknown vibration tone, Pc still falling after cutoff (a slow valve), pulses that fall short of full Pc, Pc dropping out as a flowmeter spikes (gas slugs).</li>
-            </ul>
-            <p>Each anomaly lists the failures from the spec's library that could cause it. Each failure has a test that rules it out, or marks it likely, from the other channels. The tests run on every update while the anomaly lasts, so as the stand changes state (a firing starts, the valve shuts), causes are eliminated.</p>
-          </details>
         </aside>
       </div>
       <div class="spec-view" id="view-spec" role="tabpanel" aria-labelledby="tab-spec" hidden></div>

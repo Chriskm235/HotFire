@@ -463,7 +463,7 @@ body.reviewing .tl-time { color: var(--warning); }
   .anom-panel { position: static; max-height: none; }
 }
 
-/* ── Engine spec tab ─────────────────────────────────── */
+/* ── Edit tab ─────────────────────────────────── */
 .spec-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .spec-view[hidden] { display: none; }
 .spec-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
@@ -508,7 +508,7 @@ body.reviewing .tl-time { color: var(--warning); }
 body[data-view='spec'] .empty-state, body[data-view='spec'] .throughput { display: none; }
 body[data-view='spec'] #view-spec { margin-top: 14px; }
 
-/* schematic editor (Engine spec tab) */
+/* schematic editor (Edit tab) */
 .spec-schem > p.muted { font-size: 12px; max-width: 110ch; margin: 6px 0 10px; }
 .spec-schem h3 { font-size: 12px; font-weight: 600; margin: 12px 0 6px; }
 .spec-status.note { color: var(--text-primary); background: rgba(51, 140, 237, 0.08); border: 1px solid rgba(51, 140, 237, 0.4); }
@@ -563,7 +563,7 @@ svg.schem.se-icon { width: 30px; height: 24px; pointer-events: none; }
 .se-media summary { cursor: pointer; font-weight: 600; margin-bottom: 6px; }
 .se-media input[type='color'] { width: 40px; height: 24px; padding: 0; border: 1px solid var(--border); background: none; }
 
-/* script editor, blocks and Lua (Engine spec tab) */
+/* script editor, blocks and Lua (Edit tab) */
 .spec-scripts > p.muted { font-size: 12px; max-width: 110ch; margin: 6px 0 10px; }
 .scripts { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 12px; align-items: start; }
 .scripts-list { display: grid; gap: 6px; }
@@ -627,3 +627,39 @@ svg.schem.se-icon { width: 30px; height: 24px; pointer-events: none; }
 .lib-tools { margin-left: auto; display: flex; gap: 4px; padding-bottom: 1px; }
 .lib-label { font-size: 11px; color: var(--text-tertiary); width: 4.5em; padding-bottom: 6px; }
 .lib-preview { margin: 0; padding: 8px 12px 8px 28px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; font-size: 13px; line-height: 1.7; }
+
+/* ── "?" explainers: a small popup per button (help.ts) ── */
+.help { display: inline-flex; vertical-align: middle; }
+.help-btn {
+  width: 16px; height: 16px; min-width: 16px; padding: 0; border-radius: 50%; display: inline-grid; place-items: center;
+  font: 700 10px/1 var(--font); color: var(--text-tertiary); background: transparent; border: 1px solid var(--border); cursor: pointer;
+}
+.help-btn:hover, .help-btn[aria-expanded='true'] { color: var(--text-primary); border-color: var(--accent); }
+.help-pop {
+  position: fixed; z-index: 1000; width: max-content; max-width: min(380px, calc(100vw - 16px));
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  font: 400 12.5px/1.55 var(--font); color: var(--text-primary); text-align: left; white-space: normal; text-transform: none; letter-spacing: normal;
+}
+.help-pop ol, .help-pop ul { margin: 6px 0 6px 18px; }
+.help-pop a { color: var(--accent); }
+.help-pop code { font-family: var(--mono); font-size: 11.5px; }
+
+/* ── icon tabs, named on hover ── */
+.tabs [role='tab'] .tab-icon { display: block; }
+.tl-bar .tabs [role='tab'] { padding: 5px 10px; position: relative; display: inline-flex; align-items: center; }
+.tabs [role='tab'][data-tip]:hover::after, .tabs [role='tab'][data-tip]:focus-visible::after {
+  content: attr(data-tip); position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); z-index: 20;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 5px; padding: 3px 8px;
+  font: 500 12px var(--font); color: var(--text-primary); white-space: nowrap; pointer-events: none; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+.tabs [role='tab'] .tab-badge { position: absolute; top: 0; right: -2px; margin: 0; }
+
+/* ── Edit tab: one header, three sub-tabs ── */
+.spec-head .spec-examples { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.spec-head .spec-example { display: flex; align-items: center; gap: 10px; padding: 5px 6px 5px 10px; }
+.spec-head .spec-example h3 { white-space: nowrap; }
+.spec-head .spec-example .inline-row { margin: 0; flex-wrap: nowrap; }
+.spec-status.ok b { color: var(--warning); font-weight: 600; }
+.spec-head .spec-status { margin: 8px 0 0; padding: 6px 10px; }
+.spec-subs { margin: 10px -14px -12px; padding: 0 10px; border-top: 1px solid var(--border); }
+.spec-subs [role='tab'] { padding: 8px 14px; }

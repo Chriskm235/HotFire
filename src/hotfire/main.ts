@@ -23,6 +23,7 @@ import { RunLog, detectorEntry, standChanges } from './run-log';
 import { LogView } from './log-view';
 import { AnomalyInspector, causeSummary, sevIcon, shownSeverity, worstOf } from './anomaly-view';
 import type { StandSnapshot } from '../shared/stand';
+import { installHelp } from './help';
 
 const DEFAULT_RATE = 20_000; // per channel, until a source says otherwise
 const CAPACITY = 1 << 19; // ring: 524,288 samples per channel ≈ 26 s at 20 kHz
@@ -46,6 +47,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 async function start() {
+  installHelp();
   if (!('gpu' in navigator)) return unsupported('navigator.gpu is undefined.');
   const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
   if (!adapter) return unsupported('requestAdapter() returned null.');
@@ -163,7 +165,7 @@ async function start() {
   $('hiw-derived').textContent = set.derived.length ? `derive ${set.derived.map((c) => c.tag).join(', ')} per sample,` : 'derive any formula channels the spec defines (this one has none),';
   $('hiw-fft').hidden = set.spectrum < 0;
 
-  // Engine schematic tab: live drawing + inspector with GPU strip charts.
+  // Schematic tab: live drawing + inspector with GPU strip charts.
   const schem = new Schematic($('schem-host'), $('schem-legend'), $('inspector'), $('schem-alarms'), set, {
     anomalyChannels: (a) => a.channelIds,
     onLayout: () => {
@@ -242,7 +244,9 @@ async function start() {
 
   type View = 'telemetry' | 'schematic' | 'log' | 'spec';
   const tabs: Record<View, HTMLElement> = { telemetry: $('tab-telemetry'), schematic: $('tab-schematic'), log: $('tab-log'), spec: $('tab-spec') };
-  let view: View = 'telemetry';
+  /** The schematic opens first, unless the engine has no drawing. */
+  const home: View = schem.def ? 'schematic' : 'telemetry';
+  let view: View = home;
   const showView = (v: View, focus = false) => {
     view = v;
     for (const k of Object.keys(tabs) as View[]) {
@@ -256,7 +260,8 @@ async function start() {
     document.body.dataset.view = v; // the spec tab is about the engine, not the data: no source banner or throughput
     if (focus) tabs[v].focus();
     schem.visible = v === 'schematic' && !!schem.def;
-    history.replaceState(null, '', v === 'telemetry' ? location.pathname + location.search : `#${v}`);
+    // an address that already names this view (#schematic/<part>, #spec/<sub-tab>) stays as it is
+    if (!location.hash.startsWith(`#${v}/`)) history.replaceState(null, '', v === home ? location.pathname + location.search : `#${v}`);
     if (v === 'log') logView.render();
     if (v === 'spec') specView.show();
     resize();
@@ -281,7 +286,9 @@ async function start() {
     showView('schematic');
     if (part && schem.hasPart(part)) schem.select(part);
   } else if (location.hash === '#log') showView('log');
-  else if (location.hash === '#spec') showView('spec');
+  else if (location.hash.startsWith('#spec')) showView('spec');
+  else if (location.hash === '#telemetry') showView('telemetry');
+  else showView(home);
 
   // ── controls ──────────────────────────────────────────────────────────────
   /** The timeframe's length. A preset button sets it; dragging a timeframe handle on the timeline makes it custom. */
@@ -851,7 +858,7 @@ async function start() {
     if (sp >= 0) $('kpi-vib').textContent = v.spectrum && !absent.has(sp) && (firing || r.peak.amplitude > 0.05) ? nf(r.peak.hz, 0) : '—';
     $('tp-reduced').textContent = `${NUM_CH} ch × ${windowN.toLocaleString('en-US')}`;
     specCanvas.parentElement!.classList.toggle('na', !v.spectrum);
-    $('schem-when').textContent = `· ${v.live ? 'live' : `at T+ ${clock(endT)} on the timeline`} · select any part or sensor to inspect it`;
+    $('schem-when').textContent = `· ${v.live ? 'live' : `T+ ${clock(endT)}`}`;
     $('spec-peak').textContent = sp < 0
       ? ''
       : absent.has(sp)

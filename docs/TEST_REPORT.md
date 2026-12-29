@@ -1,7 +1,7 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-29T08:40:06.983Z
+- Date: 2026-12-29T08:58:29.846Z
 - Result: **160 / 160 tests passed** (1128 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
@@ -1083,10 +1083,10 @@ _HotFire must work with any data source, and the Game Master must be replaceable
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| files found | true | 62 | — | PASS |
+| files found | true | 63 | — | PASS |
 | imports that cross between HotFire and the Game Master (shared may import only shared) | none | none | exact | PASS |
 
-> Read 62 files (39 HotFire, 10 Game Master, 13 shared) and 194 relative imports.
+> Read 63 files (40 HotFire, 10 Game Master, 13 shared) and 199 relative imports.
 
 ## 11 · Timeline: the whole run as block summaries, and scrubbing back through it
 
@@ -1824,7 +1824,7 @@ Subject: `src/shared/spec/schematic.ts, src/hotfire/schematic/drawio.ts`
 
 ### ✅ Both example specs carry a schematic that validates and draws every one of their sensors
 
-_The schematic moved from code into the engine spec. Each shipped example must pass validation and put a bubble with a live-value label on the drawing for every measured channel, or the Engine schematic tab would hide a reading._
+_The schematic moved from code into the engine spec. Each shipped example must pass validation and put a bubble with a live-value label on the drawing for every measured channel, or the Schematic tab would hide a reading._
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
@@ -2070,12 +2070,12 @@ _The detector runs once per 100 ms monitor window on the main thread. All of a w
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| the solid motor: under 2 ms per window | true | 0.067 ms | — | PASS |
-| the biprop: under 2 ms per window | true | 0.321 ms | — | PASS |
+| the solid motor: under 2 ms per window | true | 0.066 ms | — | PASS |
+| the biprop: under 2 ms per window | true | 0.319 ms | — | PASS |
 
-> 0.067 ms per window for 13 rules and 11 channels
+> 0.066 ms per window for 13 rules and 11 channels
 
-> 0.321 ms per window for the biprop's 83 rules and 19 channels
+> 0.319 ms per window for the biprop's 83 rules and 19 channels
 
 ## 18 · Game Master simulation from an engine spec
 
@@ -2222,12 +2222,12 @@ _The Game Master runs in a worker and streams live. A second of the solid motor 
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| under 100 ms per simulated second | true | 8.8 ms | — | PASS |
-| the biprop: under 300 ms per simulated second | true | 69.6 ms | — | PASS |
+| under 100 ms per simulated second | true | 8.6 ms | — | PASS |
+| the biprop: under 300 ms per simulated second | true | 68.1 ms | — | PASS |
 
-> 8.8 ms of work per simulated second
+> 8.6 ms of work per simulated second
 
-> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 69.6 ms of work per simulated second
+> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 68.1 ms of work per simulated second
 
 ## 19 · Failure library editor: rules, modes and Lua as blocks
 

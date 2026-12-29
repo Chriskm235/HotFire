@@ -6,6 +6,7 @@
  */
 import { rankCandidates, type Anomaly, type Candidate, type Severity } from './detect/detector';
 import { causeName } from './run-log';
+import { help } from './help';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
@@ -110,9 +111,9 @@ export class AnomalyInspector {
         <button type="button" data-goto-sample="${a.start + 1}" title="Move the timeline to where it started">Go to T+ ${this.host.clock(a.start / rate)}</button>
         <button type="button" data-show-part="${a.comp}">Show on schematic</button>
       </div>
-      <h3>Failures that could explain it <span class="muted">· ${counts.map(([v, n]) => `${n} ${VERDICT_LABEL[v].toLowerCase()}`).join(' · ')}</span></h3>
+      <h3>Failures that could explain it ${help('Each cause is re-tested against the other channels on every update, as the stand changes state. A ruled-out cause stays ruled out; one left standing alone becomes likely.')} <span class="muted">· ${counts.map(([v, n]) => `${n} ${VERDICT_LABEL[v].toLowerCase()}`).join(' · ')}</span></h3>
       <ol class="causes">${ranked.map((c) => this.cause(c, rate)).join('')}</ol>
-      <p class="muted small">Each cause is re-tested against the other channels on every update, as the stand changes state. A ruled-out cause stays ruled out; one left standing alone becomes likely.</p>
+      
     </article>`;
   }
 

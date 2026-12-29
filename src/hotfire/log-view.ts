@@ -84,7 +84,7 @@ export class LogView {
           .reverse()
           .map((e) => this.row(e, rate))
           .join('')
-      : `<tr class="empty"><td colspan="4" class="muted">${this.log.entries.length ? 'No entries of this kind yet.' : 'Nothing logged yet. State changes, firing milestones, anomalies and their diagnoses appear here as the run goes.'}</td></tr>`;
+      : `<tr class="empty"><td colspan="4" class="muted">${this.log.entries.length ? 'No entries of this kind yet.' : 'Nothing logged yet.'}</td></tr>`;
   }
 
   private row(e: LogEntry, rate: number): string {

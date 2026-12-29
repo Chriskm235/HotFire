@@ -74,7 +74,7 @@ const HAND_DRAWN = `<?xml version="1.0" encoding="UTF-8"?>
 export const schematicSpecSuite = suite('16 · Engine spec schematics and draw.io', 'src/shared/spec/schematic.ts, src/hotfire/schematic/drawio.ts', [
   test(
     'Both example specs carry a schematic that validates and draws every one of their sensors',
-    'The schematic moved from code into the engine spec. Each shipped example must pass validation and put a bubble with a live-value label on the drawing for every measured channel, or the Engine schematic tab would hide a reading.',
+    'The schematic moved from code into the engine spec. Each shipped example must pass validation and put a bubble with a live-value label on the drawing for every measured channel, or the Schematic tab would hide a reading.',
     async (t) => {
       for (const set of [BIPROP, SOLID]) {
         const def = set.spec.schematic!;

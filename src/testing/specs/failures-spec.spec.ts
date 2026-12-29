@@ -167,7 +167,7 @@ export const failuresSpecSuite = suite('17 · Engine spec failure library and Lu
       feed(det2, at2, 2, () => REST, ev);
       t.equal('burnout with the fire command still on: anomalies', det2.anomalies.map((a) => a.rule).join(', ') || 'none', 'none');
       t.equal('milestones', ms.join(' | '), 'IGN-CMD on: firing | Steady firing: PC 780 psia, LC-F 2600 N, F (lbf) 585 lbf | IGN-CMD off: firing lasted 4.00 s, peak PC 788 psia');
-      // the spec's own wording, as the Engine spec tab writes it
+      // the spec's own wording, as the Edit tab writes it
       const worded = clone(SOLID_SPEC);
       worded.failures!.episodes = { on: 'Igniter fired', off: 'Igniter safed', steady: ['F_LBF', 'PC'] };
       const det3 = await make(worded);
