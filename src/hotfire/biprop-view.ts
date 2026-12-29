@@ -1,17 +1,17 @@
 /**
- * The engine schematic and the failure detector are still written for the example biprop
- * thruster: they address its 19 channels by fixed index (shared/channels.ts CH). This view
- * lets them run on any spec that measures the same sensors, by id: an edited biprop with new
+ * The failure detector is still written for the example biprop thruster: it addresses its
+ * 19 channels by fixed index (shared/channels.ts CH). This view lets it run on any spec that
+ * measures the same sensors, by id: an edited biprop with new
  * redlines or names, extra sensors, or sensors in another order.
  *
- * Readouts are re-indexed into the biprop's layout; a biprop channel the spec does not have
+ * Statistics are re-indexed into the biprop's layout; a biprop channel the spec does not have
  * (a derived channel left out, say) is reported absent, as when a source does not send it.
- * A spec without the biprop's 16 sensors gets neither view (`usable` is false).
+ * A spec without the biprop's 16 sensors gets no detector (`usable` is false). The schematic
+ * needs none of this: it draws from the spec's own schematic, by channel id.
  */
 import { BIPROP, NUM_CH as BIPROP_CH } from '../shared/channels';
 import type { ChannelSet } from '../shared/spec/channel-set';
 import type { WindowStats } from './gpu/kernels/finalize';
-import type { Readout } from './gpu/engine';
 
 const BLANK: WindowStats = {
   n: 0,
@@ -53,11 +53,6 @@ export class BipropView {
   stats(list: WindowStats[]): WindowStats[] {
     if (this.identity) return list;
     return Array.from(this.map, (k) => (k >= 0 ? list[k] : { ...BLANK, windowSeconds: list[0]?.windowSeconds ?? 0 }));
-  }
-
-  readout(r: Readout): Readout {
-    if (this.identity) return r;
-    return { ...r, window: this.stats(r.window), now: this.stats(r.now) };
   }
 
   /** Biprop channels absent: not in the spec, or (by the active spec's index) not sent by the source. */

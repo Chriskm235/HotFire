@@ -13,5 +13,6 @@ import { consoleSuite } from './specs/console.spec';
 import { standSuite } from './specs/stand.spec';
 import { detectSuite } from './specs/detect.spec';
 import { engineSpecSuite } from './specs/engine-spec.spec';
+import { schematicSpecSuite } from './specs/schematic-spec.spec';
 
-export const ALL_SUITES = [calibrateSuite, derivedSuite, statsSuite, decimateSuite, fftSuite, finalizeSuite, pipelineSuite, faultsSuite, schematicSuite, ingestSuite, timelineSuite, consoleSuite, standSuite, detectSuite, engineSpecSuite];
+export const ALL_SUITES = [calibrateSuite, derivedSuite, statsSuite, decimateSuite, fftSuite, finalizeSuite, pipelineSuite, faultsSuite, schematicSuite, ingestSuite, timelineSuite, consoleSuite, standSuite, detectSuite, engineSpecSuite, schematicSpecSuite];

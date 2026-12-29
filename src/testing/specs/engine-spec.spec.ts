@@ -229,6 +229,7 @@ export const engineSpecSuite = suite('15 · Engine spec: any engine, from one bu
         { id: 'D4', name: 'Division by zero is 0', unit: '', group: 'performance', expression: 'LC_F / (PC - PC)' },
       ];
       spec.headline = ['PC'];
+      delete spec.schematic; // its drawing shows the Cf and F (lbf) channels replaced here
       const c = validateSpec(spec);
       t.equal('the spec passes the checks', c.errors.join(' | ') || 'none', 'none');
       if (!c.spec) return;

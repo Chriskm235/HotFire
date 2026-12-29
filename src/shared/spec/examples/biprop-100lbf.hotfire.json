@@ -10,36 +10,12 @@
       "name": "Performance (computed per sample on GPU)",
       "color": "#e24d8b"
     },
-    {
-      "id": "pressure",
-      "name": "Pressures",
-      "color": "#338ced"
-    },
-    {
-      "id": "thrust",
-      "name": "Thrust",
-      "color": "#e76624"
-    },
-    {
-      "id": "flow",
-      "name": "Propellant flow",
-      "color": "#00a888"
-    },
-    {
-      "id": "temperature",
-      "name": "Temperatures",
-      "color": "#d28e05"
-    },
-    {
-      "id": "vibration",
-      "name": "Vibration",
-      "color": "#9887ef"
-    },
-    {
-      "id": "facility",
-      "name": "Facility",
-      "color": "#9c9c9c"
-    }
+    { "id": "pressure", "name": "Pressures", "color": "#338ced" },
+    { "id": "thrust", "name": "Thrust", "color": "#e76624" },
+    { "id": "flow", "name": "Propellant flow", "color": "#00a888" },
+    { "id": "temperature", "name": "Temperatures", "color": "#d28e05" },
+    { "id": "vibration", "name": "Vibration", "color": "#9887ef" },
+    { "id": "facility", "name": "Facility", "color": "#9c9c9c" }
   ],
   "sensors": [
     {
@@ -47,27 +23,13 @@
       "name": "Chamber pressure",
       "unit": "psia",
       "group": "pressure",
-      "redline": {
-        "hi": 160
-      },
+      "redline": { "hi": 160 },
       "expected": {
-        "firing": {
-          "value": 125,
-          "tolerance": 6
-        },
-        "off": {
-          "value": 0,
-          "tolerance": 2
-        }
+        "firing": { "value": 125, "tolerance": 6 },
+        "off": { "value": 0, "tolerance": 2 }
       },
-      "display": {
-        "decimals": 1,
-        "minHalfSpan": 2
-      },
-      "range": {
-        "lo": 0,
-        "hi": 300
-      }
+      "display": { "decimals": 1, "minHalfSpan": 2 },
+      "range": { "lo": 0, "hi": 300 }
     },
     {
       "id": "PINJ_OX",
@@ -76,23 +38,11 @@
       "unit": "psia",
       "group": "pressure",
       "expected": {
-        "firing": {
-          "value": 163,
-          "tolerance": 8
-        },
-        "off": {
-          "value": 0,
-          "tolerance": 5
-        }
+        "firing": { "value": 163, "tolerance": 8 },
+        "off": { "value": 0, "tolerance": 5 }
       },
-      "display": {
-        "decimals": 1,
-        "minHalfSpan": 2
-      },
-      "range": {
-        "lo": 0,
-        "hi": 500
-      }
+      "display": { "decimals": 1, "minHalfSpan": 2 },
+      "range": { "lo": 0, "hi": 500 }
     },
     {
       "id": "PINJ_FU",
@@ -101,275 +51,135 @@
       "unit": "psia",
       "group": "pressure",
       "expected": {
-        "firing": {
-          "value": 156,
-          "tolerance": 8
-        },
-        "off": {
-          "value": 0,
-          "tolerance": 5
-        }
+        "firing": { "value": 156, "tolerance": 8 },
+        "off": { "value": 0, "tolerance": 5 }
       },
-      "display": {
-        "decimals": 1,
-        "minHalfSpan": 2
-      },
-      "range": {
-        "lo": 0,
-        "hi": 500
-      }
+      "display": { "decimals": 1, "minHalfSpan": 2 },
+      "range": { "lo": 0, "hi": 500 }
     },
     {
       "id": "PT_OX",
       "tag": "PT-OX",
-      "aliases": [
-        "PTANK_OX"
-      ],
+      "aliases": ["PTANK_OX"],
       "name": "Ox run-tank pressure",
       "unit": "psia",
       "group": "pressure",
-      "redline": {
-        "lo": 200,
-        "hi": 300
-      },
+      "redline": { "lo": 200, "hi": 300 },
       "expected": {
-        "firing": {
-          "value": 243,
-          "tolerance": 8
-        },
-        "off": {
-          "value": 250,
-          "tolerance": 8
-        }
+        "firing": { "value": 243, "tolerance": 8 },
+        "off": { "value": 250, "tolerance": 8 }
       },
-      "display": {
-        "decimals": 1,
-        "minHalfSpan": 2
-      },
-      "range": {
-        "lo": 0,
-        "hi": 500
-      }
+      "display": { "decimals": 1, "minHalfSpan": 2 },
+      "range": { "lo": 0, "hi": 500 }
     },
     {
       "id": "PT_FU",
       "tag": "PT-FU",
-      "aliases": [
-        "PTANK_FU"
-      ],
+      "aliases": ["PTANK_FU"],
       "name": "Fuel run-tank pressure",
       "unit": "psia",
       "group": "pressure",
-      "redline": {
-        "lo": 200,
-        "hi": 300
-      },
+      "redline": { "lo": 200, "hi": 300 },
       "expected": {
-        "firing": {
-          "value": 243,
-          "tolerance": 8
-        },
-        "off": {
-          "value": 248,
-          "tolerance": 8
-        }
+        "firing": { "value": 243, "tolerance": 8 },
+        "off": { "value": 248, "tolerance": 8 }
       },
-      "display": {
-        "decimals": 1,
-        "minHalfSpan": 2
-      },
-      "range": {
-        "lo": 0,
-        "hi": 500
-      }
+      "display": { "decimals": 1, "minHalfSpan": 2 },
+      "range": { "lo": 0, "hi": 500 }
     },
     {
       "id": "FM_OX",
       "tag": "FM-OX",
-      "aliases": [
-        "MDOT_OX"
-      ],
+      "aliases": ["MDOT_OX"],
       "name": "Ox mass flow (MON-3)",
       "unit": "g/s",
       "group": "flow",
       "expected": {
-        "firing": {
-          "value": 94,
-          "tolerance": 7.5
-        },
-        "off": {
-          "value": 0,
-          "tolerance": 3
-        }
+        "firing": { "value": 94, "tolerance": 7.5 },
+        "off": { "value": 0, "tolerance": 3 }
       },
-      "display": {
-        "decimals": 1,
-        "minHalfSpan": 1
-      },
-      "range": {
-        "lo": -10,
-        "hi": 200
-      }
+      "display": { "decimals": 1, "minHalfSpan": 1 },
+      "range": { "lo": -10, "hi": 200 }
     },
     {
       "id": "FM_FU",
       "tag": "FM-FU",
-      "aliases": [
-        "MDOT_FU"
-      ],
+      "aliases": ["MDOT_FU"],
       "name": "Fuel mass flow (MMH)",
       "unit": "g/s",
       "group": "flow",
       "expected": {
-        "firing": {
-          "value": 57,
-          "tolerance": 4.5
-        },
-        "off": {
-          "value": 0,
-          "tolerance": 3
-        }
+        "firing": { "value": 57, "tolerance": 4.5 },
+        "off": { "value": 0, "tolerance": 3 }
       },
-      "display": {
-        "decimals": 1,
-        "minHalfSpan": 1
-      },
-      "range": {
-        "lo": -10,
-        "hi": 200
-      }
+      "display": { "decimals": 1, "minHalfSpan": 1 },
+      "range": { "lo": -10, "hi": 200 }
     },
     {
       "id": "LC_F",
       "tag": "LC-F",
-      "aliases": [
-        "THRUST"
-      ],
+      "aliases": ["THRUST"],
       "name": "Thrust (load cell)",
       "unit": "N",
       "group": "thrust",
       "expected": {
-        "firing": {
-          "value": 444,
-          "tolerance": 35
-        },
-        "off": {
-          "value": 0,
-          "tolerance": 5
-        }
+        "firing": { "value": 444, "tolerance": 35 },
+        "off": { "value": 0, "tolerance": 5 }
       },
-      "display": {
-        "decimals": 1,
-        "minHalfSpan": 5
-      },
-      "range": {
-        "lo": -200,
-        "hi": 1000
-      }
+      "display": { "decimals": 1, "minHalfSpan": 5 },
+      "range": { "lo": -200, "hi": 1000 }
     },
     {
       "id": "TC_WALL",
       "tag": "TC-WALL",
-      "aliases": [
-        "T_WALL"
-      ],
+      "aliases": ["T_WALL"],
       "name": "Chamber wall temperature",
       "unit": "°C",
       "group": "temperature",
-      "redline": {
-        "hi": 1000
-      },
-      "display": {
-        "decimals": 0,
-        "minHalfSpan": 2
-      },
-      "range": {
-        "lo": -50,
-        "hi": 1400
-      },
-      "calibration": {
-        "type": "quadratic"
-      }
+      "redline": { "hi": 1000 },
+      "display": { "decimals": 0, "minHalfSpan": 2 },
+      "range": { "lo": -50, "hi": 1400 },
+      "calibration": { "type": "quadratic" }
     },
     {
       "id": "TC_THR",
       "tag": "TC-THR",
-      "aliases": [
-        "T_THROAT"
-      ],
+      "aliases": ["T_THROAT"],
       "name": "Throat temperature",
       "unit": "°C",
       "group": "temperature",
-      "redline": {
-        "hi": 1250
-      },
-      "display": {
-        "decimals": 0,
-        "minHalfSpan": 2
-      },
-      "range": {
-        "lo": -50,
-        "hi": 1400
-      },
-      "calibration": {
-        "type": "quadratic"
-      }
+      "redline": { "hi": 1250 },
+      "display": { "decimals": 0, "minHalfSpan": 2 },
+      "range": { "lo": -50, "hi": 1400 },
+      "calibration": { "type": "quadratic" }
     },
     {
       "id": "TC_OXF",
       "tag": "TC-OXF",
-      "aliases": [
-        "T_OX_FEED"
-      ],
+      "aliases": ["T_OX_FEED"],
       "name": "Ox feed temperature",
       "unit": "°C",
       "group": "temperature",
       "expected": {
-        "firing": {
-          "value": 19.5,
-          "tolerance": 5
-        },
-        "off": {
-          "value": 21,
-          "tolerance": 5
-        }
+        "firing": { "value": 19.5, "tolerance": 5 },
+        "off": { "value": 21, "tolerance": 5 }
       },
-      "display": {
-        "decimals": 2,
-        "minHalfSpan": 0.5
-      },
-      "range": {
-        "lo": -50,
-        "hi": 100
-      }
+      "display": { "decimals": 2, "minHalfSpan": 0.5 },
+      "range": { "lo": -50, "hi": 100 }
     },
     {
       "id": "TC_FUF",
       "tag": "TC-FUF",
-      "aliases": [
-        "T_FU_FEED"
-      ],
+      "aliases": ["T_FU_FEED"],
       "name": "Fuel feed temperature",
       "unit": "°C",
       "group": "temperature",
       "expected": {
-        "firing": {
-          "value": 21,
-          "tolerance": 5
-        },
-        "off": {
-          "value": 22,
-          "tolerance": 5
-        }
+        "firing": { "value": 21, "tolerance": 5 },
+        "off": { "value": 22, "tolerance": 5 }
       },
-      "display": {
-        "decimals": 2,
-        "minHalfSpan": 0.5
-      },
-      "range": {
-        "lo": -50,
-        "hi": 100
-      }
+      "display": { "decimals": 2, "minHalfSpan": 0.5 },
+      "range": { "lo": -50, "hi": 100 }
     },
     {
       "id": "ACC_X",
@@ -377,24 +187,12 @@
       "name": "Injector vibration, X",
       "unit": "g",
       "group": "vibration",
-      "redline": {
-        "lo": -25,
-        "hi": 25
-      },
+      "redline": { "lo": -25, "hi": 25 },
       "expected": {
-        "off": {
-          "value": 0,
-          "tolerance": 0.5
-        }
+        "off": { "value": 0, "tolerance": 0.5 }
       },
-      "display": {
-        "decimals": 2,
-        "minHalfSpan": 1
-      },
-      "range": {
-        "lo": -100,
-        "hi": 100
-      }
+      "display": { "decimals": 2, "minHalfSpan": 1 },
+      "range": { "lo": -100, "hi": 100 }
     },
     {
       "id": "ACC_Y",
@@ -402,24 +200,12 @@
       "name": "Injector vibration, Y",
       "unit": "g",
       "group": "vibration",
-      "redline": {
-        "lo": -25,
-        "hi": 25
-      },
+      "redline": { "lo": -25, "hi": 25 },
       "expected": {
-        "off": {
-          "value": 0,
-          "tolerance": 0.5
-        }
+        "off": { "value": 0, "tolerance": 0.5 }
       },
-      "display": {
-        "decimals": 2,
-        "minHalfSpan": 1
-      },
-      "range": {
-        "lo": -100,
-        "hi": 100
-      }
+      "display": { "decimals": 2, "minHalfSpan": 1 },
+      "range": { "lo": -100, "hi": 100 }
     },
     {
       "id": "P_CELL",
@@ -427,45 +213,23 @@
       "name": "Vacuum cell pressure",
       "unit": "torr",
       "group": "facility",
-      "redline": {
-        "hi": 20
-      },
+      "redline": { "hi": 20 },
       "expected": {
-        "firing": {
-          "value": 7.3,
-          "tolerance": 2
-        },
-        "off": {
-          "value": 0.3,
-          "tolerance": 1
-        }
+        "firing": { "value": 7.3, "tolerance": 2 },
+        "off": { "value": 0.3, "tolerance": 1 }
       },
-      "display": {
-        "decimals": 2,
-        "minHalfSpan": 0.5
-      },
-      "range": {
-        "lo": 0,
-        "hi": 50
-      }
+      "display": { "decimals": 2, "minHalfSpan": 0.5 },
+      "range": { "lo": 0, "hi": 50 }
     },
     {
       "id": "FV_CMD",
       "tag": "FV-CMD",
-      "aliases": [
-        "VALVE"
-      ],
+      "aliases": ["VALVE"],
       "name": "Main valve command",
       "unit": "",
       "group": "facility",
-      "display": {
-        "decimals": 0,
-        "minHalfSpan": 0.5
-      },
-      "range": {
-        "lo": 0,
-        "hi": 1
-      }
+      "display": { "decimals": 0, "minHalfSpan": 0.5 },
+      "range": { "lo": 0, "hi": 1 }
     }
   ],
   "derived": [
@@ -475,19 +239,11 @@
       "name": "Mixture ratio (ox / fuel)",
       "unit": "",
       "group": "derived",
-      "redline": {
-        "hi": 2.1
-      },
+      "redline": { "hi": 2.1 },
       "expected": {
-        "firing": {
-          "value": 1.649,
-          "tolerance": 0.1
-        }
+        "firing": { "value": 1.649, "tolerance": 0.1 }
       },
-      "display": {
-        "decimals": 3,
-        "minHalfSpan": 0.05
-      },
+      "display": { "decimals": 3, "minHalfSpan": 0.05 },
       "expression": "FM_OX / FM_FU",
       "when": "FM_OX >= minFlow and FM_FU >= minFlow"
     },
@@ -497,15 +253,9 @@
       "unit": "s",
       "group": "derived",
       "expected": {
-        "firing": {
-          "value": 300,
-          "tolerance": 15
-        }
+        "firing": { "value": 300, "tolerance": 15 }
       },
-      "display": {
-        "decimals": 1,
-        "minHalfSpan": 5
-      },
+      "display": { "decimals": 1, "minHalfSpan": 5 },
       "expression": "LC_F / ((FM_OX + FM_FU) * 0.001 * g0)",
       "when": "FM_OX >= minFlow and FM_FU >= minFlow"
     },
@@ -516,15 +266,9 @@
       "unit": "m/s",
       "group": "derived",
       "expected": {
-        "firing": {
-          "value": 1598,
-          "tolerance": 80
-        }
+        "firing": { "value": 1598, "tolerance": 80 }
       },
-      "display": {
-        "decimals": 0,
-        "minHalfSpan": 20
-      },
+      "display": { "decimals": 0, "minHalfSpan": 20 },
       "expression": "PC * psiToPa * throatArea / ((FM_OX + FM_FU) * 0.001)",
       "when": "FM_OX >= minFlow and FM_FU >= minFlow"
     }
@@ -542,28 +286,1094 @@
       "unit": "g/s",
       "description": "Below this flow per propellant the engine counts as off and O/F, Isp and c* read 0: near zero flow they are ratios of noise"
     },
-    {
-      "id": "g0",
-      "value": 9.80665,
-      "unit": "m/s²",
-      "description": "Standard gravity"
-    },
+    { "id": "g0", "value": 9.80665, "unit": "m/s²", "description": "Standard gravity" },
     {
       "id": "psiToPa",
       "value": 6894.757293168,
       "unit": "Pa/psi",
       "description": "One psi in pascals"
+    },
+    {
+      "id": "oxNominal",
+      "value": 94,
+      "unit": "g/s",
+      "description": "Nominal oxidiser flow (the schematic animates flow as a fraction of it)"
+    },
+    { "id": "fuNominal", "value": 57, "unit": "g/s", "description": "Nominal fuel flow" },
+    {
+      "id": "pcNominal",
+      "value": 125,
+      "unit": "psia",
+      "description": "Nominal chamber pressure"
     }
   ],
-  "roles": {
-    "firingCommand": "FV_CMD",
-    "spectrum": "ACC_X"
-  },
-  "headline": [
-    "PC",
-    "LC_F",
-    "ISP",
-    "OF",
-    "CSTAR"
-  ]
+  "roles": { "firingCommand": "FV_CMD", "spectrum": "ACC_X" },
+  "headline": ["PC", "LC_F", "ISP", "OF", "CSTAR"],
+  "schematic": {
+    "width": 1200,
+    "height": 660,
+    "media": [
+      {
+        "id": "ox",
+        "name": "Oxidiser (MON-3)",
+        "kind": "plumbing",
+        "color": "#338ced",
+        "style": "pipe",
+        "flow": "FM_OX / oxNominal"
+      },
+      {
+        "id": "fu",
+        "name": "Fuel (MMH)",
+        "kind": "plumbing",
+        "color": "#e76624",
+        "style": "pipe",
+        "flow": "FM_FU / fuNominal"
+      },
+      {
+        "id": "signal",
+        "name": "Sensor signals & data",
+        "kind": "signal",
+        "color": "#00a888",
+        "style": "dotted",
+        "flow": "1"
+      },
+      {
+        "id": "he",
+        "name": "Helium pressurant",
+        "kind": "plumbing",
+        "color": "#9887ef",
+        "style": "thin-pipe",
+        "flow": "(FM_OX / oxNominal + FM_FU / fuNominal) / 2"
+      },
+      {
+        "id": "power",
+        "name": "Electrical power (28 VDC)",
+        "kind": "electrical",
+        "color": "#d28e05",
+        "style": "dashed"
+      },
+      {
+        "id": "exhaust",
+        "name": "Exhaust gas",
+        "kind": "plumbing",
+        "color": "#e24d8b",
+        "style": "band",
+        "flow": "PC / pcNominal"
+      },
+      {
+        "id": "mech",
+        "name": "Mechanical link / load path",
+        "kind": "mechanical",
+        "color": "#9c9c9c",
+        "style": "solid"
+      },
+      {
+        "id": "n2",
+        "name": "Nitrogen purge (GN₂)",
+        "kind": "plumbing",
+        "color": "#c4c4c4",
+        "style": "thin-pipe",
+        "flow": "PG_401",
+        "speed": 30
+      }
+    ],
+    "parts": [
+      {
+        "id": "he",
+        "name": "Helium pressurant supply",
+        "symbol": "bottle",
+        "x": 40,
+        "y": 215,
+        "w": 70,
+        "h": 110,
+        "label": "GHe",
+        "sublabel": "bottle",
+        "caption": "Helium supply",
+        "description": "High-pressure helium bottle. Helium fills the run tanks as propellant leaves, so the tanks stay at constant pressure.",
+        "notes": [
+          "Helium only flows while propellant flows: it replaces the volume of propellant that left the tank.",
+          "Each side has its own regulator, so a problem on one side shows on one tank pressure only.",
+          "A little helium dissolves in the propellant at tank pressure. If it comes out of solution, or ullage gas is drawn into a tank outlet, that line carries gas to the engine.",
+          "HV-101 isolates the bottle. With it closed the tanks are locked up: they lose pressure as they feed the engine."
+        ],
+        "inspect": ["PT_OX", "PT_FU"],
+        "inspectNote": "There is no sensor on the bottle. The run-tank pressures show what it delivers.",
+        "standValves": ["HV-101"],
+        "faults": ["regulator", "gas-ingestion"]
+      },
+      {
+        "id": "reg-ox",
+        "name": "Ox pressure regulator",
+        "symbol": "regulator",
+        "x": 160,
+        "y": 135,
+        "w": 30,
+        "h": 30,
+        "caption": "Regulator",
+        "captionAt": "above",
+        "description": "Drops bottle pressure to the oxidiser run-tank set point.",
+        "notes": [
+          "Holds the ox tank at 250 psia with no flow. It droops about 7 psi at full flow, so the tank reads about 243 psia while firing.",
+          "If it creeps open or droops, the tank pressure walks away from 243 psia. Flow follows √ΔP, so FM-OX, O/F and Pc move with it.",
+          "PV-201 connects it to the tank. Closed, the tank is locked up and blows down as it feeds the engine."
+        ],
+        "inspect": ["PT_OX", "FM_OX"],
+        "inspectNote": "The regulator's output is read by PT-OX on the run tank.",
+        "standValves": ["PV-201"],
+        "faults": ["regulator"]
+      },
+      {
+        "id": "reg-fu",
+        "name": "Fuel pressure regulator",
+        "symbol": "regulator",
+        "x": 160,
+        "y": 375,
+        "w": 30,
+        "h": 30,
+        "caption": "Regulator",
+        "description": "Drops bottle pressure to the fuel run-tank set point.",
+        "notes": [
+          "Holds the fuel tank at 248 psia with no flow. It droops about 5 psi at full flow, so the tank reads about 243 psia while firing.",
+          "If it creeps open or droops, the tank pressure walks away from 243 psia. Flow follows √ΔP, so FM-FU, O/F and Pc move with it.",
+          "PV-301 connects it to the tank. Closed, the tank is locked up and blows down as it feeds the engine."
+        ],
+        "inspect": ["PT_FU", "FM_FU"],
+        "inspectNote": "The regulator's output is read by PT-FU on the run tank.",
+        "standValves": ["PV-301"],
+        "faults": ["regulator"]
+      },
+      {
+        "id": "tank-ox",
+        "name": "Oxidiser run tank (MON-3)",
+        "symbol": "tank",
+        "x": 240,
+        "y": 100,
+        "w": 70,
+        "h": 100,
+        "label": "OX",
+        "sublabel": "MON-3",
+        "caption": "Ox run tank",
+        "accent": "ox",
+        "description": "Holds the MON-3 oxidiser at regulated pressure.",
+        "notes": [
+          "Tank pressure drives the whole oxidiser side. Flow ∝ √(tank pressure − chamber pressure), so every pressure and flow downstream follows it.",
+          "Redlines: 200 psia low and 300 psia high.",
+          "A feed-line leak drains the tank: it reads about 0.8 psi lower for every g/s leaking.",
+          "VV-202 vents the ullage. Open, the tank falls toward 14.7 psia and there is no pressure left to drive flow."
+        ],
+        "inspect": ["PT_OX"],
+        "standValves": ["PV-201", "VV-202"],
+        "faults": ["regulator", "leak", "gas-ingestion"]
+      },
+      {
+        "id": "tank-fu",
+        "name": "Fuel run tank (MMH)",
+        "symbol": "tank",
+        "x": 240,
+        "y": 340,
+        "w": 70,
+        "h": 100,
+        "label": "FUEL",
+        "sublabel": "MMH",
+        "caption": "Fuel run tank",
+        "captionAt": "above",
+        "accent": "fu",
+        "description": "Holds the MMH fuel at regulated pressure.",
+        "notes": [
+          "Tank pressure drives the whole fuel side. Flow ∝ √(tank pressure − chamber pressure), so every pressure and flow downstream follows it.",
+          "Redlines: 200 psia low and 300 psia high.",
+          "A feed-line leak drains the tank: it reads about 0.8 psi lower for every g/s leaking.",
+          "VV-302 vents the ullage. Open, the tank falls toward 14.7 psia and there is no pressure left to drive flow."
+        ],
+        "inspect": ["PT_FU"],
+        "standValves": ["PV-301", "VV-302"],
+        "faults": ["regulator", "leak", "gas-ingestion"]
+      },
+      {
+        "id": "feed-ox",
+        "name": "Oxidiser feed line",
+        "symbol": "region",
+        "x": 315,
+        "y": 132,
+        "w": 305,
+        "h": 36,
+        "caption": "Ox feed line · filter · flowmeter",
+        "description": "Filter, turbine flowmeter and feed thermocouple between the run tank and the main valve.",
+        "notes": [
+          "At nominal flow (94 g/s) the line loses about 80 psi between the tank and the injector manifold.",
+          "FM-OX meters everything that passes it. A leak downstream of the meter (at the manifold) still reads as normal flow, but Pc, thrust and Isp come out low for that flow.",
+          "A filter clog lowers PINJ-OX and the flow together. Cavitation makes the flow ragged and adds crackle near 5.5 kHz in the vibration spectrum.",
+          "The turbine flowmeter measures volume. Gas bubbles in the line make it read about normal while less propellant reaches the chamber, so Pc drops but the metered flow does not.",
+          "O/F is FM-OX ÷ FM-FU, so a change on either line moves it (redline 2.1)."
+        ],
+        "inspect": ["FM_OX", "TC_OXF", "PINJ_OX"],
+        "faults": ["leak", "clog", "cavitation", "gas-ingestion"]
+      },
+      {
+        "id": "feed-fu",
+        "name": "Fuel feed line",
+        "symbol": "region",
+        "x": 315,
+        "y": 372,
+        "w": 305,
+        "h": 36,
+        "caption": "Fuel feed line · filter · flowmeter",
+        "captionAt": "above",
+        "description": "Filter, turbine flowmeter and feed thermocouple between the run tank and the main valve.",
+        "notes": [
+          "At nominal flow (57 g/s) the line loses about 87 psi between the tank and the injector manifold.",
+          "FM-FU meters everything that passes it. A leak downstream of the meter (at the manifold) still reads as normal flow, but Pc, thrust and Isp come out low for that flow.",
+          "A filter clog lowers PINJ-FU and the flow together. Cavitation makes the flow ragged and adds crackle near 5.5 kHz in the vibration spectrum.",
+          "The turbine flowmeter measures volume. Gas bubbles in the line make it read about normal while less propellant reaches the chamber, so Pc drops but the metered flow does not.",
+          "O/F is FM-OX ÷ FM-FU, so a change on either line moves it (redline 2.1)."
+        ],
+        "inspect": ["FM_FU", "TC_FUF", "PINJ_FU"],
+        "faults": ["leak", "clog", "cavitation", "gas-ingestion"]
+      },
+      {
+        "id": "valve",
+        "name": "Main propellant valve",
+        "symbol": "box",
+        "x": 560,
+        "y": 255,
+        "w": 40,
+        "h": 30,
+        "sublabel": "SOL",
+        "caption": "Main valve",
+        "captionAt": "above",
+        "description": "One solenoid actuator opening the oxidiser and fuel poppets together.",
+        "notes": [
+          "FV-CMD is the command from the sequencer, not the measured poppet position. A stuck or slow valve shows as flows and Pc that do not follow FV-CMD.",
+          "Opening it starts flow on both sides, and Pc rises over a few milliseconds. Closing it quickly causes water hammer on the injector pressures."
+        ],
+        "inspect": ["FV_CMD", "FM_OX", "FM_FU", "PC"],
+        "faults": ["valve", "leak"]
+      },
+      {
+        "id": "injector",
+        "name": "Injector",
+        "symbol": "injector",
+        "x": 770,
+        "y": 225,
+        "w": 20,
+        "h": 90,
+        "caption": "Injector",
+        "description": "Two manifolds feeding rows of orifices that spray and mix the propellants in the chamber.",
+        "notes": [
+          "Injector pressure = Pc + the orifice drop: 38 psi (oxidiser) and 31 psi (fuel) at nominal flow, growing with flow².",
+          "Clogged orifices raise the manifold pressure toward tank pressure, the opposite of a filter clog.",
+          "When an injector pressure swings against Pc, the feed system and chamber are coupled (chugging).",
+          "ACC-X and ACC-Y are bolted to the injector. The spectrum on the Telemetry tab is ACC-X.",
+          "With the main valve shut and the GN₂ purge open, both manifolds read the purge pressure (35 psia on this stand) instead of about 0."
+        ],
+        "inspect": ["PINJ_OX", "PINJ_FU", "ACC_X", "ACC_Y"],
+        "faults": ["clog", "leak", "chug", "hard-start", "cavitation"]
+      },
+      {
+        "id": "chamber",
+        "name": "Combustion chamber",
+        "symbol": "chamber",
+        "x": 790,
+        "y": 230,
+        "w": 115,
+        "h": 80,
+        "label": "Chamber",
+        "heat": { "sensor": "TC_WALL", "cold": 20, "hot": 1000 },
+        "description": "MMH and MON-3 are hypergolic: they ignite on contact, with no igniter.",
+        "notes": [
+          "Pc is about 125 psia at nominal flow and is proportional to total mass flow ÷ throat area.",
+          "c* = Pc × throat area ÷ total mass flow. It measures combustion efficiency regardless of the nozzle.",
+          "Fuel film cooling keeps the wall cool. TC-WALL redline: 1000 °C. Pc redline: 160 psia."
+        ],
+        "inspect": ["PC", "TC_WALL", "OF", "CSTAR"],
+        "faults": ["hard-start", "chug", "acoustic", "no-light", "cooling-loss"]
+      },
+      {
+        "id": "nozzle",
+        "name": "Throat and nozzle",
+        "symbol": "nozzle",
+        "x": 905,
+        "y": 205,
+        "w": 95,
+        "h": 130,
+        "label": "Throat",
+        "sublabel": "+ nozzle",
+        "heat": { "sensor": "TC_THR", "cold": 20, "hot": 1250 },
+        "description": "Converging–diverging nozzle, area ratio 40, throat diameter about 18.9 mm.",
+        "notes": [
+          "Thrust = Cf × Pc × throat area, with Cf ≈ 1.84 in vacuum.",
+          "Isp = thrust ÷ (total mass flow × g₀), computed per sample on the GPU from LC-F, FM-OX and FM-FU.",
+          "If the throat erodes, Pc falls at constant flow while thrust barely moves. TC-THR redline: 1250 °C."
+        ],
+        "inspect": ["TC_THR", "PC", "LC_F", "ISP"],
+        "faults": ["throat-erosion", "cooling-loss"]
+      },
+      {
+        "id": "stand",
+        "name": "Thrust stand and load cell",
+        "symbol": "loadcell",
+        "x": 775,
+        "y": 410,
+        "w": 30,
+        "h": 20,
+        "sublabel": "LC",
+        "caption": "Thrust stand",
+        "captionAt": "right",
+        "description": "The engine hangs on a flexure mount; a load cell measures the force along the thrust axis.",
+        "notes": [
+          "The mount rings at its natural frequency after every start, stop and pulse; the load cell sees the ringing on top of the thrust.",
+          "Isp uses LC-F, so a load-cell problem shows in Isp too."
+        ],
+        "inspect": ["LC_F", "ACC_X", "ISP"],
+        "faults": ["loose-mount", "vibration"]
+      },
+      {
+        "id": "cell",
+        "name": "Vacuum cell",
+        "symbol": "enclosure",
+        "x": 665,
+        "y": 60,
+        "w": 465,
+        "h": 420,
+        "label": "VACUUM CELL",
+        "description": "Chamber evacuated to a few torr so the nozzle runs as it would in space.",
+        "notes": [
+          "Exhaust raises cell pressure while firing; the pump pulls it back down between firings.",
+          "Cell pressure above normal pushes on the 40× nozzle exit area and is subtracted from thrust.",
+          "P-CELL redline: 20 torr. Unburnt propellant (no light) or a leak inside the cell raise it."
+        ],
+        "inspect": ["P_CELL", "LC_F"],
+        "faults": ["vacuum-pump", "leak", "no-light"]
+      },
+      {
+        "id": "pump",
+        "name": "Vacuum pump",
+        "symbol": "pump",
+        "x": 1090,
+        "y": 520,
+        "w": 40,
+        "h": 40,
+        "caption": "Vacuum pump",
+        "standValve": "VP-501",
+        "description": "Removes exhaust gas from the cell continuously.",
+        "notes": [
+          "If the pump trips, P-CELL stops recovering and climbs while firing, and thrust drops with it.",
+          "VP-501 is the pumps' command. A pump that trips while commanded ON is a fault: P-CELL climbs although VP-501 reads ON."
+        ],
+        "inspect": ["P_CELL"],
+        "standValves": ["VP-501"],
+        "faults": ["vacuum-pump"]
+      },
+      {
+        "id": "power",
+        "name": "28 VDC power",
+        "symbol": "box",
+        "x": 40,
+        "y": 560,
+        "w": 110,
+        "h": 50,
+        "label": "28 VDC",
+        "sublabel": "stand power",
+        "description": "Stand power for the valve driver, the DAQ, sensor excitation and the vacuum pump.",
+        "notes": ["Pressure transducers and the load cell run on excitation from this bus through the DAQ."],
+        "inspect": ["FV_CMD"],
+        "inspectNote": "Bus voltage is not recorded on this stand; FV-CMD shows the valve driver it feeds."
+      },
+      {
+        "id": "driver",
+        "name": "Valve driver",
+        "symbol": "box",
+        "x": 540,
+        "y": 560,
+        "w": 100,
+        "h": 40,
+        "label": "Valve driver",
+        "description": "Turns the sequencer’s open/close command into solenoid current.",
+        "notes": [
+          "FV-CMD is this command, recorded by the DAQ. It says what the valve was told to do, not what it did."
+        ],
+        "inspect": ["FV_CMD"],
+        "faults": ["valve"]
+      },
+      {
+        "id": "daq",
+        "name": "DAQ and sequencer",
+        "symbol": "box",
+        "x": 300,
+        "y": 540,
+        "w": 160,
+        "h": 60,
+        "label": "DAQ · sequencer",
+        "sublabel": "16 ch · 20 kHz · 16-bit",
+        "description": "16 channels × 16-bit ADC × 20 kHz = 320,000 samples/s. The sequencer runs the test and commands the valve.",
+        "notes": [
+          "The DAQ sends raw ADC counts. Calibration to engineering units happens on the GPU.",
+          "A sensor failure changes what one channel reports, not the physics. Compare it with the channels that should agree with it.",
+          "If the source reports them, the DAQ also records the stand's discretes: the firing-control state (SAFE, ARMED, FIRING, ABORT…) and every valve and pump command. They are kept for the whole run, so the timeline shows them as they were at the playhead."
+        ],
+        "inspect": [
+          "PC",
+          "PINJ_OX",
+          "PINJ_FU",
+          "PT_OX",
+          "PT_FU",
+          "FM_OX",
+          "FM_FU",
+          "LC_F",
+          "TC_WALL",
+          "TC_THR",
+          "TC_OXF",
+          "TC_FUF",
+          "ACC_X",
+          "ACC_Y",
+          "P_CELL",
+          "FV_CMD"
+        ],
+        "compact": true,
+        "standValves": ["HV-101", "PV-201", "VV-202", "PV-301", "VV-302", "PG-401", "VP-501"],
+        "standState": true,
+        "faults": ["sensor-open", "sensor-stuck", "sensor-drift", "sensor-bias", "sensor-noise", "sensor-intermittent"]
+      },
+      {
+        "id": "purge",
+        "name": "GN₂ injector purge",
+        "symbol": "box",
+        "x": 672,
+        "y": 300,
+        "w": 36,
+        "h": 22,
+        "sublabel": "GN₂",
+        "caption": "Purge",
+        "standOnly": true,
+        "description": "Dry nitrogen blown through both injector manifolds after a firing or an abort, to clear propellant and keep the orifices dry.",
+        "notes": [
+          "PG-401 opens the purge. With the main valve shut, both injector manifolds read the purge pressure, 35 psia, instead of about 0.",
+          "The purge gas goes into the vacuum cell, so P-CELL sits a little higher while it flows.",
+          "A stand controller opens it on its own after every firing and after an abort."
+        ],
+        "inspect": ["PINJ_OX", "PINJ_FU", "P_CELL"],
+        "inspectNote": "There is no sensor on the purge line. The injector pressures read the purge pressure while it flows.",
+        "standValves": ["PG-401"]
+      },
+      {
+        "id": "gpu",
+        "name": "GPU viewer (this page)",
+        "symbol": "box",
+        "x": 175,
+        "y": 540,
+        "w": 100,
+        "h": 60,
+        "label": "GPU viewer",
+        "sublabel": "WebGPU",
+        "accent": "signal",
+        "description": "WebGPU compute shaders turn the raw counts into everything on screen.",
+        "notes": [
+          "Calibrate counts → units, derive O/F, Isp and c*, reduce the window (mean, σ, min, max, redlines), decimate for the charts, FFT ACC-X.",
+          "O/F = FM-OX ÷ FM-FU. Isp = LC-F ÷ (ṁ g₀). c* = Pc × throat area ÷ ṁ."
+        ],
+        "inspect": ["OF", "ISP", "CSTAR"],
+        "inspectNote": "These three are not sensors: the GPU derives them per sample from the raw channels."
+      },
+      {
+        "id": "hv-101",
+        "name": "HV-101 Helium isolation",
+        "symbol": "valve",
+        "x": 115,
+        "y": 263,
+        "w": 20,
+        "h": 14,
+        "captionAt": "above",
+        "partOf": "he",
+        "standValve": "HV-101",
+        "standOnly": true
+      },
+      {
+        "id": "pv-201",
+        "name": "PV-201 Ox tank pressurisation",
+        "symbol": "valve",
+        "x": 195,
+        "y": 143,
+        "w": 20,
+        "h": 14,
+        "captionAt": "above",
+        "partOf": "reg-ox",
+        "standValve": "PV-201",
+        "standOnly": true
+      },
+      {
+        "id": "vv-202",
+        "name": "VV-202 Ox tank vent",
+        "symbol": "valve",
+        "x": 222,
+        "y": 121,
+        "w": 20,
+        "h": 14,
+        "rotate": 90,
+        "captionAt": "above",
+        "partOf": "tank-ox",
+        "standValve": "VV-202",
+        "standOnly": true
+      },
+      {
+        "id": "pv-301",
+        "name": "PV-301 Fuel tank pressurisation",
+        "symbol": "valve",
+        "x": 195,
+        "y": 383,
+        "w": 20,
+        "h": 14,
+        "captionAt": "below",
+        "partOf": "reg-fu",
+        "standValve": "PV-301",
+        "standOnly": true
+      },
+      {
+        "id": "vv-302",
+        "name": "VV-302 Fuel tank vent",
+        "symbol": "valve",
+        "x": 222,
+        "y": 405,
+        "w": 20,
+        "h": 14,
+        "rotate": 90,
+        "captionAt": "below",
+        "partOf": "tank-fu",
+        "standValve": "VV-302",
+        "standOnly": true
+      },
+      {
+        "id": "pg-401",
+        "name": "PG-401 GN₂ injector purge",
+        "symbol": "valve",
+        "x": 713,
+        "y": 304,
+        "w": 20,
+        "h": 14,
+        "captionAt": "above",
+        "partOf": "purge",
+        "standValve": "PG-401",
+        "standOnly": true
+      },
+      {
+        "id": "filter-ox",
+        "name": "Ox filter",
+        "symbol": "filter",
+        "x": 348,
+        "y": 138,
+        "w": 24,
+        "h": 24,
+        "partOf": "feed-ox"
+      },
+      {
+        "id": "meter-ox",
+        "name": "Ox flowmeter",
+        "symbol": "flowmeter",
+        "x": 428,
+        "y": 141,
+        "w": 24,
+        "h": 18,
+        "partOf": "feed-ox"
+      },
+      {
+        "id": "filter-fu",
+        "name": "Fuel filter",
+        "symbol": "filter",
+        "x": 348,
+        "y": 378,
+        "w": 24,
+        "h": 24,
+        "partOf": "feed-fu"
+      },
+      {
+        "id": "meter-fu",
+        "name": "Fuel flowmeter",
+        "symbol": "flowmeter",
+        "x": 428,
+        "y": 381,
+        "w": 24,
+        "h": 18,
+        "partOf": "feed-fu"
+      },
+      {
+        "id": "tap-ox",
+        "name": "Ox feed thermocouple tap",
+        "symbol": "junction",
+        "x": 537,
+        "y": 147,
+        "w": 6,
+        "h": 6,
+        "partOf": "feed-ox"
+      },
+      {
+        "id": "tap-fu",
+        "name": "Fuel feed thermocouple tap",
+        "symbol": "junction",
+        "x": 537,
+        "y": 387,
+        "w": 6,
+        "h": 6,
+        "partOf": "feed-fu"
+      },
+      {
+        "id": "valve-ox",
+        "name": "Ox poppet",
+        "symbol": "valve",
+        "x": 625,
+        "y": 138,
+        "w": 30,
+        "h": 24,
+        "partOf": "valve",
+        "open": "FV_CMD > 0.5"
+      },
+      {
+        "id": "valve-fu",
+        "name": "Fuel poppet",
+        "symbol": "valve",
+        "x": 625,
+        "y": 378,
+        "w": 30,
+        "h": 24,
+        "partOf": "valve",
+        "open": "FV_CMD > 0.5"
+      },
+      {
+        "id": "plume",
+        "name": "Exhaust plume",
+        "symbol": "plume",
+        "x": 1000,
+        "y": 205,
+        "w": 70,
+        "h": 130,
+        "partOf": "nozzle",
+        "level": "PC / pcNominal"
+      },
+      {
+        "id": "mount",
+        "name": "Stand mount",
+        "symbol": "mount",
+        "x": 755,
+        "y": 405,
+        "w": 20,
+        "h": 30,
+        "partOf": "stand"
+      }
+    ],
+    "lines": [
+      {
+        "from": "he",
+        "medium": "he",
+        "points": [[110, 270], [140, 270]]
+      },
+      {
+        "from": "he",
+        "to": "reg-ox",
+        "medium": "he",
+        "points": [[140, 270], [140, 150], [160, 150]],
+        "flow": "FM_OX / oxNominal"
+      },
+      {
+        "from": "he",
+        "to": "reg-fu",
+        "medium": "he",
+        "points": [[140, 270], [140, 390], [160, 390]],
+        "flow": "FM_FU / fuNominal"
+      },
+      {
+        "from": "reg-ox",
+        "to": "tank-ox",
+        "medium": "he",
+        "points": [[190, 150], [240, 150]],
+        "flow": "FM_OX / oxNominal"
+      },
+      {
+        "from": "reg-fu",
+        "to": "tank-fu",
+        "medium": "he",
+        "points": [[190, 390], [240, 390]],
+        "flow": "FM_FU / fuNominal"
+      },
+      {
+        "from": "tank-ox",
+        "medium": "he",
+        "points": [[232, 150], [232, 110]],
+        "flow": "VV_202",
+        "standOnly": true
+      },
+      {
+        "from": "tank-fu",
+        "medium": "he",
+        "points": [[232, 390], [232, 430]],
+        "flow": "VV_302",
+        "standOnly": true
+      },
+      {
+        "from": "tank-ox",
+        "to": "feed-ox",
+        "medium": "ox",
+        "points": [[310, 150], [470, 150]]
+      },
+      {
+        "from": "feed-ox",
+        "to": "valve",
+        "medium": "ox",
+        "points": [[470, 150], [625, 150]]
+      },
+      {
+        "from": "tank-fu",
+        "to": "feed-fu",
+        "medium": "fu",
+        "points": [[310, 390], [470, 390]]
+      },
+      {
+        "from": "feed-fu",
+        "to": "valve",
+        "medium": "fu",
+        "points": [[470, 390], [625, 390]]
+      },
+      {
+        "from": "valve",
+        "to": "injector",
+        "medium": "ox",
+        "points": [[655, 150], [760, 150], [760, 240], [770, 240]]
+      },
+      {
+        "from": "valve",
+        "to": "injector",
+        "medium": "fu",
+        "points": [[655, 390], [760, 390], [760, 300], [770, 300]]
+      },
+      {
+        "from": "purge",
+        "medium": "n2",
+        "points": [[708, 311], [738, 311]],
+        "standOnly": true
+      },
+      {
+        "from": "purge",
+        "to": "injector",
+        "medium": "n2",
+        "points": [[738, 311], [738, 152]],
+        "standOnly": true
+      },
+      {
+        "from": "purge",
+        "to": "injector",
+        "medium": "n2",
+        "points": [[738, 311], [738, 388]],
+        "standOnly": true
+      },
+      {
+        "from": "injector",
+        "to": "chamber",
+        "medium": "ox",
+        "points": []
+      },
+      {
+        "from": "injector",
+        "to": "chamber",
+        "medium": "fu",
+        "points": []
+      },
+      {
+        "from": "chamber",
+        "to": "nozzle",
+        "medium": "exhaust",
+        "points": []
+      },
+      {
+        "from": "nozzle",
+        "to": "cell",
+        "medium": "exhaust",
+        "points": []
+      },
+      {
+        "from": "cell",
+        "to": "pump",
+        "medium": "exhaust",
+        "points": [[1070, 270], [1110, 270], [1110, 520]]
+      },
+      {
+        "from": "pump",
+        "medium": "exhaust",
+        "points": [[1130, 540], [1185, 540]]
+      },
+      {
+        "from": "chamber",
+        "to": "stand",
+        "medium": "mech",
+        "points": [[815, 310], [815, 420], [805, 420]]
+      },
+      {
+        "from": "valve",
+        "medium": "mech",
+        "points": [[600, 270], [640, 270]]
+      },
+      {
+        "from": "valve",
+        "medium": "mech",
+        "points": [[640, 162], [640, 378]]
+      },
+      {
+        "from": "power",
+        "to": "driver",
+        "medium": "power",
+        "points": [[95, 610], [95, 625], [590, 625], [590, 600]]
+      },
+      {
+        "from": "power",
+        "to": "daq",
+        "medium": "power",
+        "points": [[380, 625], [380, 600]]
+      },
+      {
+        "from": "power",
+        "medium": "power",
+        "points": [[590, 625], [1150, 625]]
+      },
+      {
+        "from": "power",
+        "to": "pump",
+        "medium": "power",
+        "points": [[1150, 625], [1150, 560]]
+      },
+      {
+        "from": "driver",
+        "to": "valve",
+        "medium": "power",
+        "points": [[580, 560], [580, 285]],
+        "flow": "FV_CMD > 0.5"
+      },
+      {
+        "from": "daq",
+        "to": "driver",
+        "medium": "signal",
+        "points": [[460, 570], [540, 570]]
+      },
+      {
+        "from": "daq",
+        "to": "gpu",
+        "medium": "signal",
+        "points": [[300, 570], [275, 570]]
+      },
+      {
+        "to": "daq",
+        "medium": "signal",
+        "points": [[1090, 30], [20, 30], [20, 510], [380, 510], [380, 540]]
+      },
+      {
+        "medium": "signal",
+        "points": [[380, 510], [960, 510]],
+        "flow": "0"
+      },
+      {
+        "from": "tank-ox",
+        "to": "daq",
+        "medium": "signal",
+        "points": [[275, 53], [275, 30]],
+        "flow": "0"
+      },
+      {
+        "from": "feed-ox",
+        "to": "daq",
+        "medium": "signal",
+        "points": [[440, 78], [440, 30]],
+        "flow": "0"
+      },
+      {
+        "from": "feed-ox",
+        "to": "daq",
+        "medium": "signal",
+        "points": [[540, 78], [540, 30]],
+        "flow": "0"
+      },
+      {
+        "from": "injector",
+        "to": "daq",
+        "medium": "signal",
+        "points": [[715, 88], [715, 30]],
+        "flow": "0"
+      },
+      {
+        "from": "injector",
+        "to": "daq",
+        "medium": "signal",
+        "points": [[780, 173], [780, 30]],
+        "flow": "0"
+      },
+      {
+        "from": "chamber",
+        "to": "daq",
+        "medium": "signal",
+        "points": [[870, 173], [870, 30]],
+        "flow": "0"
+      },
+      {
+        "from": "cell",
+        "to": "daq",
+        "medium": "signal",
+        "points": [[1090, 93], [1090, 30]],
+        "flow": "0"
+      },
+      {
+        "from": "tank-fu",
+        "to": "daq",
+        "medium": "signal",
+        "points": [[275, 487], [275, 510]],
+        "flow": "0"
+      },
+      {
+        "from": "feed-fu",
+        "to": "daq",
+        "medium": "signal",
+        "points": [[440, 462], [440, 510]],
+        "flow": "0"
+      },
+      {
+        "from": "feed-fu",
+        "to": "daq",
+        "medium": "signal",
+        "points": [[540, 462], [540, 510]],
+        "flow": "0"
+      },
+      {
+        "from": "injector",
+        "to": "daq",
+        "medium": "signal",
+        "points": [[715, 472], [715, 510]],
+        "flow": "0"
+      },
+      {
+        "from": "stand",
+        "to": "daq",
+        "medium": "signal",
+        "points": [[790, 479], [790, 510]],
+        "flow": "0"
+      },
+      {
+        "from": "chamber",
+        "to": "daq",
+        "medium": "signal",
+        "points": [[870, 382], [870, 510]],
+        "flow": "0"
+      },
+      {
+        "from": "nozzle",
+        "to": "daq",
+        "medium": "signal",
+        "points": [[960, 372], [960, 510]],
+        "flow": "0"
+      }
+    ],
+    "sensors": [
+      {
+        "sensor": "PT_OX",
+        "part": "tank-ox",
+        "x": 275,
+        "y": 70,
+        "tap": [275, 100]
+      },
+      {
+        "sensor": "FM_OX",
+        "part": "feed-ox",
+        "x": 440,
+        "y": 95,
+        "tap": [440, 140]
+      },
+      {
+        "sensor": "TC_OXF",
+        "part": "feed-ox",
+        "x": 540,
+        "y": 95,
+        "tap": [540, 150],
+        "heat": { "cold": 10, "hot": 30 }
+      },
+      {
+        "sensor": "PINJ_OX",
+        "part": "injector",
+        "x": 715,
+        "y": 105,
+        "tap": [715, 150]
+      },
+      {
+        "sensor": "ACC_X",
+        "also": "ACC_Y",
+        "part": "injector",
+        "x": 780,
+        "y": 190,
+        "label": ["ACC", "XY"],
+        "tap": [780, 225],
+        "rms": true
+      },
+      {
+        "sensor": "PC",
+        "part": "chamber",
+        "x": 870,
+        "y": 190,
+        "tap": [870, 230]
+      },
+      { "sensor": "P_CELL", "part": "cell", "x": 1090, "y": 110, "value": "below" },
+      {
+        "sensor": "PT_FU",
+        "part": "tank-fu",
+        "x": 275,
+        "y": 470,
+        "tap": [275, 440]
+      },
+      {
+        "sensor": "FM_FU",
+        "part": "feed-fu",
+        "x": 440,
+        "y": 445,
+        "tap": [440, 400]
+      },
+      {
+        "sensor": "TC_FUF",
+        "part": "feed-fu",
+        "x": 540,
+        "y": 445,
+        "tap": [540, 390],
+        "heat": { "cold": 10, "hot": 30 }
+      },
+      {
+        "sensor": "PINJ_FU",
+        "part": "injector",
+        "x": 715,
+        "y": 435,
+        "tap": [715, 390],
+        "value": "below"
+      },
+      {
+        "sensor": "LC_F",
+        "part": "stand",
+        "x": 790,
+        "y": 462,
+        "tap": [790, 430]
+      },
+      {
+        "sensor": "TC_WALL",
+        "part": "chamber",
+        "x": 870,
+        "y": 365,
+        "tap": [870, 310]
+      },
+      {
+        "sensor": "TC_THR",
+        "part": "nozzle",
+        "x": 960,
+        "y": 355,
+        "tap": [895, 284]
+      },
+      {
+        "sensor": "FV_CMD",
+        "part": "driver",
+        "x": 500,
+        "y": 570,
+        "value": "below",
+        "states": ["CLOSED", "OPEN"]
+      }
+    ],
+    "texts": [
+      { "x": 1188, "y": 528, "text": "to atm.", "size": "small", "anchor": "end" }
+    ]
+  }
 }

@@ -26,7 +26,7 @@ const example = (json: unknown, blurb: string): ExampleSpec => {
 
 export const EXAMPLES: ExampleSpec[] = [
   example(bipropJson, 'The Game Master simulates this stand, faults included. It has the full engine schematic and failure detector.'),
-  example(solidJson, 'No propellant flow: the GPU derives the thrust coefficient instead. Play its example recording to see it run.'),
+  example(solidJson, 'No propellant flow: the GPU derives the thrust coefficient instead. Its schematic shows the motor on its thrust stand. Play its example recording to see it run.'),
 ];
 
 const KEY = 'hotfire.engine-spec';

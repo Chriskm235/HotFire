@@ -6,7 +6,6 @@
  */
 import { CHANNELS } from '../shared/channels';
 import { FAILURE_MODES } from './failure-modes';
-import { COMPONENT_BY_ID, type ComponentId } from './schematic-model';
 import { rankCandidates, type Anomaly, type Candidate, type Severity } from './detect/detector';
 import { causeName } from './run-log';
 
@@ -35,7 +34,9 @@ export interface InspectorHost {
   /** Move the timeline to a stream sample. */
   goto: (sample: number) => void;
   /** Open the schematic on a part. */
-  showPart: (id: ComponentId) => void;
+  showPart: (id: string) => void;
+  /** A schematic part's name (the id when the drawing does not have it). */
+  partName: (id: string) => string;
   /** The anomaly with this id, if the detector still has it. */
   find: (id: number) => Anomaly | undefined;
 }
@@ -56,7 +57,7 @@ export class AnomalyInspector {
       const go = t.closest<HTMLElement>('[data-goto-sample]');
       if (go) host.goto(Number(go.dataset.gotoSample));
       const part = t.closest<HTMLElement>('[data-show-part]');
-      if (part) host.showPart(part.dataset.showPart as ComponentId);
+      if (part) host.showPart(part.dataset.showPart!);
     });
     addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && el.open) this.close();
@@ -106,7 +107,7 @@ export class AnomalyInspector {
       <h2>${sevIcon(sev)}<span>${esc(a.title)}</span></h2>
       <p class="anom-status">${sev === 'error' ? 'Error' : 'Warning'} · ${status}${a.worst === 'error' && sev !== 'error' ? ' · was an error' : ''}</p>
       ${a.detail ? `<p class="anom-detail mono">${esc(a.detail)}</p>` : ''}
-      <p class="anom-where">On <b>${COMPONENT_BY_ID[a.comp].name}</b> · ${a.channels.map((ch) => CHANNELS[ch].tag).join(', ')}</p>
+      <p class="anom-where">On <b>${esc(this.host.partName(a.comp))}</b> · ${a.channels.map((ch) => CHANNELS[ch].tag).join(', ')}</p>
       <div class="inline-row">
         <button type="button" data-goto-sample="${a.start + 1}" title="Move the timeline to where it started">Go to T+ ${this.host.clock(a.start / rate)}</button>
         <button type="button" data-show-part="${a.comp}">Show on schematic</button>

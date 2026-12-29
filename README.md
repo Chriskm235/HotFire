@@ -66,6 +66,7 @@ Everything HotFire knows about an engine comes from its engine spec: one JSON do
 | **Derived channels** | Quantities the GPU computes for every sample from a **Lua expression** over sensor IDs, constants and earlier derived channels, e.g. `LC_F / ((FM_OX + FM_FU) * 0.001 * g0)`, with an optional "only where" condition (`FM_OX >= minFlow and FM_FU >= minFlow`) that writes 0 instead of a ratio of noise. They carry redlines and expected readings like sensors |
 | **Constants** | Named numbers the formulas use: throat area, g0, unit conversions |
 | **Groups, roles, headline** | The chart sections and their colours; which sensor is the firing command (0/1) and which accelerometer the FFT analyses; and which channels head the Telemetry tab |
+| **Schematic** | The drawing on the [Engine schematic](#engine-schematic) tab: **parts** from a symbol library (tank, valve, regulator, pump, chamber, nozzle, solid motor, load cell, …), the **lines** between them in **media** that say what they carry (plumbing, electrical, signal or mechanical, each with its own colour and line style), a **bubble for each sensor** on the part it measures, and the inspector text for every part. Lua formulas make it live: how fast a line moves (`FM_OX / oxNominal`), when a valve is drawn open (`FV_CMD > 0.5`), how bright the plume is (`PC / pcNominal`) |
 
 ```json
 { "id": "LC_F", "tag": "LC-F", "name": "Thrust (load cell)", "unit": "N", "group": "thrust",
@@ -89,7 +90,22 @@ Everything HotFire knows about an engine comes from its engine spec: one JSON do
 
 `?engine=<example id>` runs a built-in example for one visit without saving it. A spec can have up to 64 channels; HotFire sizes its GPU buffers from the spec and asks the GPU for its largest buffers, and the timeline keeps fewer, larger history blocks when there are many channels.
 
-**Still to come.** The engine schematic and the failure detector are still written for the biprop. They run on any spec that has the biprop's sensors (an edited copy with new redlines, extra sensors or another order), and say so on other engines. The next steps move them into the spec as well: schematics drawn in an in-browser editor or imported from draw.io, with plumbing, electrical and mechanical connections and sensor placement; and failures defined by their symptoms and the tests that rule them out, in Lua or visual blocks, each with a plain-language explanation, used by both the Game Master and the detector.
+### Drawing a schematic
+
+The **Schematic** panel on the Engine spec tab edits the draft spec's drawing. Pick a symbol from the palette and drag it into place (everything snaps to a 10-unit grid; the corner handle resizes). The **Line** tool draws a line in the chosen medium: click the part it leaves, click each bend (lines stay horizontal or vertical unless you hold Shift), then click the part it reaches, or press Enter for an open end such as a vent. The **Sensor** tool places a channel's bubble where you click, on the part under it or with a stem to the nearest one; the picker lists the sensors not drawn yet first. Select anything to edit every field in the properties panel: names, labels, the inspector's text and channel list, the heat glow, the formulas, the stand valve a part shows. Media have their own table. Delete removes, the arrow keys nudge, Ctrl+Z / Ctrl+Y undo and redo, and each change re-runs the spec checks, which name any line to a missing part, unknown medium, or formula over a channel the spec does not have.
+
+![The schematic editor on the Engine spec tab: the tools and symbol palette, the biprop's drawing with the ox run tank selected, and its properties](docs/schematic-editor.png)
+
+**draw.io.** **Import draw.io…** reads a `.drawio` or `.xml` file from [draw.io / diagrams.net](https://www.drawio.com), compressed or not. **Export draw.io** writes the drawing with every spec field kept as draw.io properties (Edit Data, Ctrl+M), so it can be rearranged in draw.io and imported back unchanged; [`public/examples/solid-motor.drawio`](public/examples/solid-motor.drawio) is the solid motor's. A diagram drawn from scratch in draw.io imports by its looks, and the editor lists every guess it made:
+
+- a shape's style picks its symbol (a cylinder is a tank, a rhombus a filter, a P&ID valve a valve), and a two-line label becomes label and sub-label;
+- an edge joins the parts at its ends, in the medium nearest its colour, or in a new one; an orthogonal edge keeps its right angles;
+- a circle labelled with a channel's tag (`PT-OX`) becomes that sensor, on the part its edge leads to;
+- text becomes text, and shapes inside groups keep their place on the page.
+
+Properties added in draw.io override the guesses: `part`, `symbol`, `name`, `partOf`, `heat` (`TC_WALL 20 1000`), `open`, `level` and `standValve` on a shape; `sensor`, `part`, `rms` and `states` on a circle; `medium`, `from`, `to` and `flow` on an edge.
+
+**Still to come.** The failure detector is still written for the biprop: it runs on any spec that has the biprop's sensors and says so on other engines. The next step moves failures into the spec: each defined by its symptoms and the tests that rule it out, in Lua or visual blocks, with a plain-language explanation, used by both the Game Master and the detector.
 
 ## What HotFire computes
 
@@ -141,9 +157,9 @@ The run's history starts again when a new source (or a new sample rate) takes ov
 
 ## Engine schematic
 
-HotFire's **Engine schematic** tab is a live P&ID-style drawing of the biprop stand (a spec without the biprop's sensors shows a notice instead, until schematics join the [engine spec](#engine-specs)): helium pressurant → regulators → run tanks → feed lines (filter, flowmeter, feed thermocouple) → main valve → injector → chamber → nozzle, inside the vacuum cell with its pump, plus the thrust stand, 28 VDC power, valve driver, DAQ and this GPU viewer. Every sensor sits where it is mounted, with its live value beside it. The headline gauges (the spec's headline channels and the dominant vibration) stay on the Telemetry tab, so the drawing starts right under the top bar.
+HotFire's **Engine schematic** tab is a live P&ID-style drawing of the engine and its stand, drawn from the [engine spec](#engine-specs) (a spec with no drawing shows a notice that points to the editor). For the biprop: helium pressurant → regulators → run tanks → feed lines (filter, flowmeter, feed thermocouple) → main valve → injector → chamber → nozzle, inside the vacuum cell with its pump, plus the thrust stand, 28 VDC power, valve driver, DAQ and this GPU viewer. Every sensor sits where it is mounted, with its live value beside it. The solid motor's shows the motor on its thrust stand: forward-closure pressure, the load cell against the thrust wall, case and nozzle thermocouples, the firing box and igniter, and a plume that brightens with chamber pressure. The headline gauges (the spec's headline channels and the dominant vibration) stay on the Telemetry tab, so the drawing starts right under the top bar.
 
-- **What flows where.** Oxidiser, fuel, helium, electrical power, sensor signals, exhaust and mechanical load paths each have their own colour *and* line style (validated as a colour-blind-safe set). Dashes move at the measured flow rate, so a closed valve, a starved line or a leak flowing with the valve shut is visible at a glance.
+- **What flows where.** Oxidiser, fuel, helium, electrical power, sensor signals, exhaust and mechanical load paths each have their own colour *and* line style (validated as a colour-blind-safe set). Dashes move at the measured flow rate (each medium's flow formula in the spec), so a closed valve, a starved line or a leak flowing with the valve shut is visible at a glance.
 - **Heat.** Every part with a thermocouple glows orange with the temperature it reads, relative to the range that part is expected to see: the chamber with its wall (TC-WALL, room temperature to its 1000 °C redline), the throat and nozzle (TC-THR, room temperature to its 1250 °C redline), and the ox and fuel feed lines, whose heat fills their thermocouple bubbles (TC-OXF, TC-FUF) across the 10–30 °C propellant band, so the pipes keep their propellant colours. So a full glow on the engine means a part at its redline, and a feed thermocouple shows how warm its propellant is. The chamber lights up as its wall heats and fades as it cools after shutdown.
 - **Inspector.** Click any part or sensor and an inspector opens at the side (a slide-in drawer on narrow screens). It shows GPU strip charts and live values for every sensor on that part with μ, σ, min, max and redline status, what it is connected to (clickable), how it affects the other readings ("injector pressure = Pc + 38 psi × (flow/nominal)²"), and which failure modes can start there.
 - **Alarms.** A part or sensor over a redline turns red, and a status line names it, e.g. *Combustion chamber · O/F*.
@@ -152,9 +168,11 @@ HotFire's **Engine schematic** tab is a live P&ID-style drawing of the biprop st
 
 ![Engine schematic during a held burn, with the combustion chamber's inspector open](docs/schematic.png)
 
-**Links into HotFire.** `#schematic` opens this tab, and `#schematic/chamber` also opens that part's inspector (part ids are in [`schematic-model.ts`](src/hotfire/schematic-model.ts), e.g. `injector`, `tank-ox`, `feed-fu`, `valve`). They combine with the data-source options, e.g. `?source=ws://localhost:8080#schematic/injector`.
+![The solid motor's schematic from its spec, reviewed at T+ 3.2 s mid-burn: the igniter circuit live, the plume at full chamber pressure, the case and nozzle glowing with their thermocouples, and the motor's inspector](docs/schematic-solid.png)
 
-The drawing only places GPU readouts; its one calculation (line speed = measured flow ÷ nominal) is tested, as is the map itself: every channel drawn on the right part, every connection real, and every set point quoted in an explanation read from the shared operating point. HotFire keeps its own catalogue of failure-mode names for the inspector; a test checks it against the Game Master's library both ways.
+**Links into HotFire.** `#schematic` opens this tab, and `#schematic/chamber` also opens that part's inspector (part ids are the spec's, e.g. `injector`, `tank-ox`, `feed-fu`, `valve` on the biprop, `motor`, `nozzle`, `cell` on the solid motor). They combine with the data-source options, e.g. `?source=ws://localhost:8080#schematic/injector`.
+
+The drawing only places GPU readouts; its calculations (line speed = measured flow ÷ nominal, valve and plume state) are spec formulas and are tested, as is the map itself: every channel drawn on the right part, every connection real, and every set point quoted in an explanation read from the shared operating point. HotFire keeps its own catalogue of failure-mode names for the inspector; a test checks it against the Game Master's library both ways.
 
 ## Failure detection
 
@@ -252,7 +270,7 @@ The tests are written to be read by an engineer who does not write WebGPU. Each 
 
 Expected values are either worked out by hand in the test file or come from a deliberately simple **float64 CPU reference** ([`src/testing/reference.ts`](src/testing/reference.ts)). The tests call the **production shaders**, with no mocks, through a thin wrapper ([`src/testing/gpu-kit.ts`](src/testing/gpu-kit.ts)).
 
-125 tests and 799 checks in 15 suites ([`src/testing/specs/`](src/testing/specs)). Highlights:
+132 tests and 879 checks in 16 suites ([`src/testing/specs/`](src/testing/specs)). Highlights:
 
 - **Numerical stability.** On a 10⁶ offset with σ = 1 noise, the naive float32 formula `E[x²] − E[x]²` returns a variance of 255,852,544. The shader's shifted Welford/Chan reduction matches float64 to 8 significant digits. The test shows both numbers.
 - **Parallel edge cases.** Window lengths of 1, 255, 256, 257, 4095, 4096, 4097 and 8193 (the workgroup and chunk boundaries). Ring buffers that wrap. Empty windows. Each of 4 channels in one dispatch must see only its own data.
@@ -261,12 +279,13 @@ Expected values are either worked out by hand in the test file or come from a de
 - **FFT.** On-bin sine amplitudes in physical units (g). The Hann neighbouring-bin = ½ property. DC scaling. Every bin against a textbook O(N²) DFT.
 - **End to end.** Simulator → GPU steady-state thrust, O/F, Isp and c\* are within 1 % of ground truth, and an injected hard start trips the Pc redline at the right time. Holding pulse mode gives a valve duty cycle of exactly 1/3. Fuel starvation injected during a held burn trips the O/F redline within 50 ms and clears after 3 s.
 - **Game Master faults.** 19 of the 21 faults have a test (all but loose mount and lost film cooling). Each checks that the operator's clue really appears in the GPU's numbers, with the expected value worked out from the model's equations: e.g. a 781.25 Hz, 6 g tone gives an FFT peak of exactly 781.25 Hz at 6.00 g; a 30 % fuel clog at the filter lowers the injector pressure to Pc + 31·r², at the orifices it raises it to tank − 87·r²; throat erosion drops Pc by 1 / 1.10 while thrust stays put; 20 % helium in the ox line leaves the flowmeter reading about nominal (liquid ÷ 0.8) while Pc falls to 125 × liquid flow ÷ 151.
-- **Engine schematic.** All 16 raw channels are drawn on a part whose inspector lists them; every connection and failure-mode link points at something real; every set point, pressure drop and redline quoted in the explanations matches the shared operating point; line speed is exactly measured flow ÷ nominal, 0 for noise on a closed line, capped for a failed sensor.
+- **Engine schematic.** All 16 of the biprop's raw channels are drawn on a part whose inspector lists them; every connection and failure-mode link points at something real; every set point, pressure drop and redline quoted in the explanations matches the shared operating point; line speed is exactly measured flow ÷ nominal, 0 for noise on a closed line, capped for a failed sensor.
 - **Ingest API.** The same numbers sent as CSV, TSV, JSON columns, records, rows, NDJSON, interleaved float32, planar uint16 and hand-built WAV files give the same samples. Every Game Master recording format reads back as the data it was made from. Channel names match however they are written; gaps hold the last value; bad stream fields are refused with a message naming them; replays are paced at their sample rate and an over-full live queue drops the oldest samples and counts them. On the GPU, engineering units pass through unchanged and counts are calibrated. A last test reads every source file and fails if HotFire and the Game Master import each other.
 - **Operator console.** ARM is refused, naming what is missing, until every permissive is met, and the plumbing locks once armed. The valve opens exactly countdown × 20,000 samples after FIRE (plus any HOLD) and stays open exactly the loaded number of samples. HotFire's GPU sees Pc, thrust and O/F within 1–2 % of nominal. A 5-pulse train is 5 × 1,000 open samples, 3,000 apart. The post-fire purge reads 35 psia in both manifolds and the stand returns to SAFE after 3 s. A hard start aborts 0.5 ms after Pc first passes 160 psia, about 6 ms after T−0. No light aborts after exactly 0.35 s. A burnt-out thermocouple aborts after 100 ms, and with its redline inhibited the burn runs to the end. A vented tank falls to 14.7 + 235·e⁻⁴ psia in 6 s and refills at 60 psi/s. Losing the DAQ mid-countdown recycles it.
 - **Stand discretes.** A state change pushed between two batches of samples comes out of HotFire's queue on exactly the sample it applies from, whether the frame loop drains it in chunks of 1, 7, 300 or 4,096 samples, and still lands right after an over-full live queue drops samples. Running the Game Master through HotFire's hub, ARMED starts on the sample after the command, FIRING on the first sample FV-CMD is open, and ABORT (with the purge) on the first sample it is shut after a hard start. Bad state fields are refused with a message naming them, partial valve updates keep the rest, and the console, the drawing and the shared valve list name the same seven valves.
 - **Failure detection.** The 100 ms monitor window matches a float64 reference over its 2,000 samples, even while the view looks elsewhere. Fault-free runs raise no anomaly. Each of 27 Game Master fault cases, injected into a simulated run, opens the expected anomaly, and the detector decides that the true cause is likely, including helium slugs and a slow main valve. In a pulse train, a slow or stuck valve is told from a clog by the impulse and O/F of the pulses. Healthy runs, the slow and stuck valves and the slugs are checked again at the viewer's 16 ms update rate. A clog injected mid-run is raised within 0.5 s; later firings rule out the regulator and the main valve while the anomaly stays open. The log keeps entries in time order and names stand changes as an operator would.
 - **Engine specs.** The biprop spec reproduces the old hard-coded table exactly (19 channels: calibrations, redlines, chart scales). Both examples pass every check, and 13 kinds of broken spec are refused with a message naming the field. Formulas follow Lua precedence and semantics (`2 ^ 3 ^ 2` = 512, `-2 ^ 2` = −4, floored `%`). The shader generated from each spec, and from a test spec using every operator and function with a chain of derived channels, matches float64 on every sample (worst error about 10⁻⁷ relative). A bundle exported and imported again is identical. End to end, a solid motor CSV with its columns in another order, one named by its description, goes through the hub and the GPU engine sized from its spec, and the window means of every channel, Cf included, match a float64 reference.
+- **Schematics and draw.io.** Both example specs' drawings pass every check and draw a live-value bubble for every sensor; 13 kinds of broken drawing are refused with a message naming the item. The spec formulas reproduce the old hard-coded animation: nominal ox and fuel flow move their lines at exactly pipe speed, half flow at half speed, the purge line only while PG-401 is reported open, the main valve open while FV-CMD is high, the plume at Pc ÷ nominal. Both drawings go to draw.io and come back identical, plain or compressed as draw.io saves them, and the shipped `.drawio` example is the solid spec's drawing. A diagram drawn in draw.io with no HotFire properties imports by its looks, each guess checked: symbols, media by colour, an orthogonal elbow, a sensor circle and its tap, text, a grouped shape's position.
 - **Timeline.** Each 256-sample block summary matches a float64 reference over its samples; scrubbing back within the ring gives exactly the numbers shown live; a window rebuilt from blocks after its samples have left the ring matches the full-rate result on all 19 channels through a hard start (worst mean difference about 10⁻⁷); after the store fills and merges twice, every 1,024-sample block still matches the reference; a single 50 µs spike that left the ring long ago still shows in the chart column it belongs to, and counts as one redline exceedance, when the playhead goes back to it.
 
 The same spec files run in three places:
@@ -300,7 +319,7 @@ All calculation on the data happens on the GPU, from raw values to the exact num
 - **Scheduling**: how many samples to pull each frame, pacing replays, where the ring-buffer write head is, and which blocks to summarise or merge next.
 - **The playhead**: which sample index to look at, and the time labels that go with it (T+ seconds, the axis under the timeline).
 - **The failure detector**: comparing the GPU's finished statistics with expectations. It forms ratios such as Pc against the Pc expected for the metered flow, or thrust against Pc, checks them against margins, and judges each candidate cause. It never reads samples: everything it uses was reduced on the GPU in the 100 ms monitor window. The log is the list of what it found.
-- **Presentation**: formatting numbers as text, choosing which labels to show, the frame-rate and samples-per-second counters, and the schematic's line-animation speed (measured flow ÷ nominal, tested).
+- **Presentation**: formatting numbers as text, choosing which labels to show, the frame-rate and samples-per-second counters, and the schematic's display formulas from the spec (line speed = measured flow ÷ nominal, valve and plume state), evaluated on GPU readouts and tested.
 
 The Game Master is a data source, not part of HotFire: its simulator, faults and recording writer (which converts counts to engineering units for EU recordings) run on the CPU in its own worker, as a DAQ would.
 
@@ -344,7 +363,8 @@ tests.html                   GPU unit tests in the browser
 src/shared/                  the contract: the only code both tools import
   spec/                      engine specs: types, validate (checks and bundle files), expr (the Lua formula
                              language: parser, float64 evaluator, WGSL compiler), channel-set (the runtime
-                             channel table and the generated derived shader), examples/*.hotfire.json
+                             channel table and the generated derived shader), schematic (drawing checks,
+                             connections, display formulas), examples/*.hotfire.json
   channels.ts                the example biprop's channel set and its fixed channel indices
   operating-point.ts         the stand's nominal operating point and feed-system model
   stand.ts                   the stand's discretes: firing-control states and valve tags
@@ -355,7 +375,7 @@ src/hotfire/                 the viewer: reads data, never makes it
   main.ts                    page, frame loop, data-source panel, health and "no data" display
   active-spec.ts             which engine spec runs: ?engine=, the one saved in this browser, or the example
   spec-view.ts               Engine spec tab: editor, live checks, import and export
-  biprop-view.ts             runs the biprop's schematic and detector on any spec with its sensors
+  biprop-view.ts             runs the biprop's failure detector on any spec with its sensors
   ingest/                    transports (WebSocket, postMessage, BroadcastChannel, files),
                              adapter, decoders (CSV/TSV, JSON, NDJSON, binary, WAV),
                              channel-name matching, source hub, sample queue, window.HotFire API
@@ -363,8 +383,10 @@ src/hotfire/                 the viewer: reads data, never makes it
   gpu/kernels/*.ts           thin TypeScript wrappers that encode each kernel
   gpu/engine.ts              per-frame orchestration and readback
   gpu/charts.ts              WebGPU strip charts and spectrum
-  schematic-model.ts         engine schematic: parts, connections, sensor positions, the SVG drawing
-  schematic.ts               schematic tab and inspector (places GPU readouts on the drawing)
+  schematic.ts               schematic tab and inspector (places GPU readouts on the spec's drawing)
+  schematic/draw.ts          the spec's schematic as SVG: symbol library, lines, sensor bubbles
+  schematic/editor.ts        schematic editor on the Engine spec tab
+  schematic/drawio.ts        draw.io import and export (its own small XML reader)
   failure-modes.ts           failure-mode names the inspector shows
   stand-log.ts               the stand's discretes over the run, by sample, for the schematic's timeline
   detect/detector.ts         failure detector: anomaly rules, candidate causes and the evidence that rules them in or out
@@ -385,7 +407,7 @@ src/gamemaster/              the simulator: makes data, never displays it
   sim/console.ts             stand controller: state machine, permissives, sequencer, redline aborts
 
 examples/                    a WebSocket source (Node) and a postMessage source (page)
-public/examples/             the solid motor's example recording
+public/examples/             the solid motor's example recording and its drawing as a draw.io file
 scripts/solid-recording.mjs  writes that recording
 docs/API.md                  ingest API reference
 src/testing/                 harness, CPU reference, GPU test kit, specs
@@ -396,7 +418,7 @@ test/soak.ts                 long-run soak test (npm run soak)
 ## Possible next steps
 
 - Mixed-rate channels (e.g. 100 kHz accelerometers, 10 Hz thermocouples) with per-channel rings and time alignment.
-- Engine specs, next steps: schematics in the spec (in-browser editor, draw.io import), then failures as Lua or visual-block scripts that drive both the Game Master and the detector.
+- Engine specs, next step: failures as Lua or visual-block scripts that drive both the Game Master and the detector.
 - A source that sends its engine spec in the `stream` message.
 - TDMS and HDF5 readers, and WebTransport for lossy-link DAQ gateways.
 - GPU timestamp queries to report per-kernel cost.

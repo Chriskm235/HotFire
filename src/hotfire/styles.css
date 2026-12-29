@@ -124,38 +124,19 @@ svg.schem { width: 100%; height: auto; display: block; user-select: none; }
 .schem .pipe, .legend .pipe { fill: none; stroke-linecap: round; stroke-linejoin: round; opacity: 0.35; }
 .schem .flow, .legend .flow { fill: none; stroke-linecap: butt; stroke-linejoin: round; }
 .schem .flow.idle { opacity: 0; }
-.r-ox { stroke: #338ced; --c: #338ced; }
-.r-fu { stroke: #e76624; --c: #e76624; }
-.r-signal { stroke: #00a888; --c: #00a888; }
-.r-he { stroke: #9887ef; --c: #9887ef; }
-.r-power { stroke: #d28e05; --c: #d28e05; }
-.r-exhaust { stroke: #e24d8b; --c: #e24d8b; }
-.r-mech { stroke: #9c9c9c; --c: #9c9c9c; }
-.pipe.r-ox, .pipe.r-fu { stroke-width: 7; }
-.flow.r-ox, .flow.r-fu { stroke-width: 3; stroke-dasharray: 8 12; }
-.pipe.r-he { stroke-width: 4; }
-.flow.r-he { stroke-width: 2; stroke-dasharray: 6 14; }
-.pipe.r-power { stroke-width: 2; stroke-dasharray: 12 8; opacity: 0.5; }
-.flow.r-power { stroke-width: 2; stroke-dasharray: 12 8; }
-.pipe.r-signal { stroke-width: 1.5; stroke-dasharray: 2 4; opacity: 0.4; }
-.flow.r-signal { stroke-width: 2; stroke-dasharray: 2 8; }
-.pipe.r-exhaust { stroke-width: 14; opacity: 0.2; }
-.flow.r-exhaust { stroke-width: 6; stroke-dasharray: 10 10; opacity: 0.8; }
-.pipe.r-mech { stroke-width: 2; opacity: 0.8; }
-.flow.r-mech { display: none; }
+/* a medium's colour, width and dashes are inline (they come from the spec); a part's lines light with it */
 .legend .flow.still { stroke-dashoffset: 0; }
-.schem .wire { fill: none; stroke-width: 1.2; stroke-dasharray: 2 4; opacity: 0.35; }
-.schem .wire.bus { stroke-width: 1.5; }
-.schem .wire.lit { opacity: 1; stroke-width: 2; }
+.schem .line.lit .pipe { opacity: 0.9 !important; }
+.schem.has-selection .line.lit .flow { filter: drop-shadow(0 0 2px rgba(255, 255, 255, 0.5)); }
 
 /* parts */
 .schem .comp { cursor: pointer; outline: none; }
 .schem .comp .vessel, .schem .comp .box, .schem .comp .injector, .schem .comp .engine, .schem .comp .meter {
   fill: var(--surface-2); stroke: #6f6f6f; stroke-width: 1.5; transition: stroke 0.15s;
 }
-.schem .vessel.tank-ox { stroke: #338ced; }
-.schem .vessel.tank-fu { stroke: #e76624; }
-.schem .box.gpu { stroke: #00a888; }
+.schem .accented .vessel, .schem .accented .box, .schem .accented .engine, .schem .accented .injector, .schem .accented .meter { stroke: var(--ac); }
+.schem .grain { fill: none; stroke: #6f6f6f; stroke-width: 1.2; stroke-dasharray: 4 3; }
+.schem .spark { fill: none; stroke: #ffb15e; stroke-width: 1.6; stroke-linejoin: round; }
 .schem .engine { fill: #2a2b2d; }
 .schem .glow { fill: url(#glow-grad); opacity: 0; pointer-events: none; transition: opacity 0.15s; }
 .schem .sensor circle.s-heat { fill: url(#glow-grad); stroke: none; } /* a thermocouple's heat fill, inside its bubble */
@@ -526,3 +507,58 @@ body.reviewing .tl-time { color: var(--warning); }
 .schem-unavailable p { color: var(--text-secondary); font-size: 13px; margin-top: 8px; }
 body[data-view='spec'] .empty-state, body[data-view='spec'] .throughput { display: none; }
 body[data-view='spec'] #view-spec { margin-top: 14px; }
+
+/* schematic editor (Engine spec tab) */
+.spec-schem > p.muted { font-size: 12px; max-width: 110ch; margin: 6px 0 10px; }
+.spec-schem h3 { font-size: 12px; font-weight: 600; margin: 12px 0 6px; }
+.spec-status.note { color: var(--text-primary); background: rgba(51, 140, 237, 0.08); border: 1px solid rgba(51, 140, 237, 0.4); }
+.se-empty { padding: 18px; border: 1px dashed var(--border); border-radius: 8px; text-align: center; color: var(--text-secondary); display: grid; gap: 10px; justify-items: center; }
+.se-empty .inline-row { width: auto; }
+.se-grid { display: grid; grid-template-columns: 172px minmax(0, 1fr) 290px; gap: 12px; align-items: start; }
+@media (max-width: 1200px) { .se-grid { grid-template-columns: 172px minmax(0, 1fr); } .se-props { grid-column: 1 / -1; } }
+.se-side { display: grid; gap: 8px; }
+.se-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.se-tool { font-size: 12px; padding: 4px 6px; text-align: left; }
+.se-tool.on { border-color: var(--accent); color: var(--accent); background: rgba(51, 140, 237, 0.12); }
+.se-pick { display: grid; gap: 3px; font-size: 11px; color: var(--text-secondary); }
+.se-pick select { font-size: 12px; max-width: 100%; }
+.se-side h3 { margin: 4px 0 0; }
+.se-palette { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.se-palette button { display: grid; justify-items: center; gap: 2px; padding: 4px 2px; font-size: 10.5px; font-weight: 400; color: var(--text-secondary); }
+.se-palette button:hover { color: var(--text-primary); }
+svg.schem.se-icon { width: 30px; height: 24px; pointer-events: none; }
+.se-icon .plume, .se-svg .plume { opacity: 0.55; }
+.se-icon .hit, .se-svg .hit { stroke: #5a5b5e; stroke-width: 1; stroke-dasharray: 4 3; }
+.se-canvas { outline: none; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); padding: 6px; min-width: 0; }
+.se-canvas:focus-visible { border-color: var(--accent); }
+.se-svg { touch-action: none; margin: 0 auto; }
+.se-svg.tool-line, .se-svg.tool-sensor, .se-svg.tool-text { cursor: crosshair; }
+.se-svg.tool-select .comp, .se-svg.tool-select .sensor, .se-svg.tool-select .line { cursor: move; }
+.se-svg .line { pointer-events: stroke; }
+.se-svg .line .pipe { pointer-events: stroke; }
+.se-svg text[data-text] { pointer-events: all; cursor: move; }
+.se-svg .stand-only { opacity: 0.55; } /* drawn only when the source reports the stand: shown faded here */
+.se-paper { fill: var(--surface-1); }
+.se-grid-dot { fill: #3a3b3e; }
+.se-overlay { pointer-events: none; }
+.se-overlay .se-handle { pointer-events: all; fill: var(--accent); stroke: #fff; stroke-width: 1; cursor: nwse-resize; }
+.se-overlay .se-handle[data-handle^='pt:'], .se-overlay .se-handle[data-handle='tap'] { cursor: move; fill: #fff; stroke: var(--accent); }
+.se-sel { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.se-draft { fill: none; stroke-width: 3; stroke-dasharray: 6 5; opacity: 0.9; }
+.se-dot { fill: var(--accent); }
+.se-ghost { fill: none; stroke: var(--accent); stroke-dasharray: 3 3; }
+.se-hint { font-size: 11.5px; margin-top: 6px; min-height: 2.6em; }
+.se-props { display: grid; gap: 6px; align-content: start; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+.se-props h3 { margin: 4px 0 0; }
+.se-props p { font-size: 11.5px; }
+.se-f { display: grid; gap: 2px; font-size: 11px; color: var(--text-secondary); min-width: 0; }
+.se-f .field { font-size: 12px; padding: 3px 6px; width: 100%; min-width: 0; }
+.se-f textarea.field { resize: vertical; font-family: var(--font); }
+.se-row { display: flex; gap: 6px; }
+.se-row > * { flex: 1; }
+.se-c { font-size: 12px; color: var(--text-secondary); display: flex; gap: 6px; align-items: center; }
+.se-del { justify-self: start; margin-top: 6px; color: var(--text-secondary); }
+.se-del:hover { color: var(--critical); border-color: var(--critical); }
+.se-media { margin-top: 12px; font-size: 12px; }
+.se-media summary { cursor: pointer; font-weight: 600; margin-bottom: 6px; }
+.se-media input[type='color'] { width: 40px; height: 24px; padding: 0; border: 1px solid var(--border); background: none; }

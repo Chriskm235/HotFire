@@ -5,6 +5,7 @@
  * so a hand-edited file can be fixed in one pass.
  */
 import { ExprError, parse, references, typeOf } from './expr';
+import { validateSchematic } from './schematic';
 import { ID_PATTERN, SPEC_FORMAT, SPEC_VERSION, type EngineSpec } from './types';
 
 /** Most channels (sensors + derived) a spec may have: the GPU ring and history buffers grow with every channel. */
@@ -165,6 +166,8 @@ export function validateSpec(input: unknown): SpecCheck {
       if (!(isStr(h) && (sensors.has(h) || derived.has(h)))) err(`headline[${i}]`, `${JSON.stringify(h)} is not a sensor or derived id`);
     });
 
+  if (s.schematic !== undefined) validateSchematic(s.schematic, new Set([...sensors, ...derived]), constants, err);
+
   return errors.length ? { spec: null, errors } : { spec: { constants: [], derived: [], ...(s as object) } as unknown as EngineSpec, errors };
 }
 
@@ -181,7 +184,34 @@ export function parseBundle(text: string): SpecCheck {
 
 /** The bundle file for a spec: indented JSON, so it reads and diffs well. */
 export function serializeBundle(spec: EngineSpec): string {
-  return JSON.stringify(spec, null, 2) + '\n';
+  return prettyJson(spec) + '\n';
+}
+
+/**
+ * JSON indented by 2, with short flat pieces kept on one line: a range { "lo": 0, "hi": 300 }, a point
+ * [140, 270], a short route [[110, 270], [140, 270]]. A schematic stays readable instead of one number per line.
+ */
+export function prettyJson(value: unknown, indent = ''): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null';
+  const inner = indent + '  ';
+  const flat = (v: unknown): boolean => v === null || typeof v !== 'object' || (Array.isArray(v) && v.every((x) => x === null || typeof x !== 'object'));
+  if (Array.isArray(value)) {
+    if (value.length === 0) return '[]';
+    const items = value.map((v) => prettyJson(v, inner));
+    if (value.every(flat) && items.every((x) => !x.includes('\n'))) {
+      const line = `[${items.join(', ')}]`;
+      if (line.length + indent.length <= 110) return line;
+    }
+    return `[\n${items.map((x) => inner + x).join(',\n')}\n${indent}]`;
+  }
+  const entries = Object.entries(value as Record<string, unknown>).filter(([, v]) => v !== undefined);
+  if (entries.length === 0) return '{}';
+  const parts = entries.map(([k, v]) => `${JSON.stringify(k)}: ${prettyJson(v, inner)}`);
+  if (entries.every(([, v]) => v === null || typeof v !== 'object') && entries.length <= 6) {
+    const line = `{ ${parts.join(', ')} }`;
+    if (line.length + indent.length <= 90) return line;
+  }
+  return `{\n${parts.map((x) => inner + x).join(',\n')}\n${indent}}`;
 }
 
 /** Suggested file name for a spec's bundle. */

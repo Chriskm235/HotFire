@@ -172,7 +172,7 @@
       <div class="schem-view" id="view-schematic" role="tabpanel" aria-labelledby="tab-schematic" hidden>
         <section class="panel schem-unavailable" id="schem-unavailable" hidden>
           <h2>No schematic for this engine yet</h2>
-          <p>The schematic is drawn for the example biprop thruster, and <b id="schem-na-name"></b> does not have its sensors. Drawing any engine, with an in-browser editor and draw.io import, is the next step of the engine-spec work. Telemetry, redlines and the timeline work for this engine now.</p>
+          <p><b id="schem-na-name"></b> has no drawing in its spec. Draw one in the Engine spec tab's schematic editor, or import a draw.io diagram there. Telemetry, redlines and the timeline work for this engine now.</p>
           <p><a href="#spec" id="schem-na-spec">Open the Engine spec tab →</a></p>
         </section>
         <section class="panel schem-panel" id="schem-panel">
@@ -182,7 +182,7 @@
           </div>
           <div class="schem-alarms" id="schem-alarms" role="status" aria-live="polite"></div>
           <div class="schem-host" id="schem-host"></div>
-          <p class="schem-foot muted">Line speed follows the measured flows and Pc. A part with a thermocouple glows orange with the heat it reads, relative to its own expected range: the engine from room temperature (dark) to its redline (full). A feed line's heat shows on its thermocouple (TC-OXF, TC-FUF) across the propellant band, 10–30 °C. A part or sensor outlined in red is over a redline in the current window. If the source reports the stand's discretes, the valves are drawn filled when open, dashed when not reported, as they were at the playhead; the top bar shows the firing-control state. Every value is a GPU readout, the same numbers as the Telemetry tab.</p>
+          <p class="schem-foot muted">The drawing comes from the engine spec, and so does what moves on it: each line's speed follows its flow formula over the latest readings (measured flow, chamber pressure, a command), a part with a temperature sensor glows orange across its own expected range, and valves and plumes follow their own formulas. A part or sensor outlined in red is over a redline in the current window. If the source reports the stand's discretes, stand valves are drawn filled when open, dashed when not reported, as they were at the playhead; the top bar shows the firing-control state. Every value is a GPU readout, the same numbers as the Telemetry tab.</p>
         </section>
         <aside class="panel inspector" id="inspector" aria-label="Component inspector" hidden></aside>
       </div>

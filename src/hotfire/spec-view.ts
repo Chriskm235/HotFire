@@ -8,6 +8,7 @@
 import { EXAMPLES, clearSavedSpec, saveSpec, type ActiveSpec } from './active-spec';
 import type { EngineSpec } from '../shared/spec/types';
 import { bundleFileName, serializeBundle, validateSpec } from '../shared/spec/validate';
+import { SchematicEditor } from './schematic/editor';
 
 export interface SpecViewOptions {
   /** Example recordings by spec id (a URL the viewer can replay). */
@@ -54,6 +55,13 @@ export class SpecView {
   private rendered = false;
   private edited = false;
   private readonly running: EngineSpec;
+  private readonly schem = new SchematicEditor({
+    draft: () => this.draft,
+    changed: () => {
+      this.edited = true;
+      this.updateStatus();
+    },
+  });
 
   constructor(
     private readonly host: HTMLElement,
@@ -91,7 +99,7 @@ export class SpecView {
           </div>
         </div>
         ${a.problem ? `<p class="spec-problem">⚠ ${esc(a.problem)}</p>` : ''}
-        <p class="muted">An engine spec describes one engine and its stand: the sensors (a unique ID, unit, range, calibration, redlines and the reading expected while firing), the channels the GPU derives from them with a formula, the constants those formulas use, and which channels head the Telemetry tab. It travels as one <code>.hotfire.json</code> bundle file. The schematic and the failure library join the same file in the next steps of this work.</p>
+        <p class="muted">An engine spec describes one engine and its stand: the sensors (a unique ID, unit, range, calibration, redlines and the reading expected while firing), the channels the GPU derives from them with a formula, the constants those formulas use, and which channels head the Telemetry tab. It also holds the engine's schematic: parts, how they connect, and where each sensor sits. It travels as one <code>.hotfire.json</code> bundle file. The failure library joins the same file in the next step of this work.</p>
         <div class="spec-examples">${EXAMPLES.map((ex) => this.exampleCard(ex.spec, ex.blurb)).join('')}</div>
       </section>
       <section class="panel spec-edit">
@@ -104,7 +112,9 @@ export class SpecView {
         </div>
         <div class="spec-status" id="spec-status" role="status" aria-live="polite"></div>
         ${this.editor()}
-      </section>`;
+      </section>
+      <section class="panel spec-schem" id="spec-schem" aria-label="Schematic editor"></section>`;
+    this.schem.mount(this.host.querySelector<HTMLElement>('#spec-schem')!);
     this.updateStatus();
     window.scrollTo({ top: scroll });
   }

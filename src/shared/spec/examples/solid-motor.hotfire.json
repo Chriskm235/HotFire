@@ -1,11 +1,79 @@
 {
+  "constants": [
+    {
+      "id": "throatArea",
+      "value": 0.00034,
+      "unit": "m²",
+      "description": "Nozzle throat area (Dt ≈ 20.8 mm)"
+    },
+    {
+      "id": "minPc",
+      "value": 50,
+      "unit": "psia",
+      "description": "Below this chamber pressure the motor counts as not burning and Cf reads 0"
+    },
+    {
+      "id": "psiToPa",
+      "value": 6894.757293168,
+      "unit": "Pa/psi",
+      "description": "One psi in pascals"
+    },
+    {
+      "id": "kPaToPsi",
+      "value": 0.1450377377,
+      "unit": "psi/kPa",
+      "description": "One kilopascal in psi"
+    },
+    {
+      "id": "lbfPerN",
+      "value": 0.2248089431,
+      "unit": "lbf/N",
+      "description": "One newton in pounds-force"
+    },
+    {
+      "id": "pcNominal",
+      "value": 780,
+      "unit": "psia",
+      "description": "Chamber pressure in the steady part of the burn: full plume brightness on the schematic."
+    }
+  ],
+  "derived": [
+    {
+      "id": "CF",
+      "tag": "Cf",
+      "name": "Thrust coefficient",
+      "unit": "",
+      "group": "performance",
+      "expression": "LC_F / ((PC - P_AMB * kPaToPsi) * psiToPa * throatArea)",
+      "when": "PC >= minPc",
+      "redline": { "hi": 2 },
+      "expected": {
+        "firing": { "value": 1.45, "tolerance": 0.12 }
+      },
+      "display": { "decimals": 3, "minHalfSpan": 0.02 },
+      "description": "Cf = F / (Pc,gauge · At). A falling Cf with steady Pc points at the nozzle (erosion, a cracked insert); a jump points at the load cell."
+    },
+    {
+      "id": "F_LBF",
+      "tag": "F (lbf)",
+      "name": "Thrust in pounds-force",
+      "unit": "lbf",
+      "group": "performance",
+      "expression": "LC_F * lbfPerN",
+      "display": { "decimals": 0, "minHalfSpan": 5 }
+    }
+  ],
   "format": "hotfire-engine-spec",
   "version": 1,
   "id": "solid-98mm",
   "name": "98 mm solid rocket motor (static fire)",
   "description": "A 98 mm ammonium-perchlorate composite motor fired horizontally on a thrust stand at sea level: one chamber pressure transducer at the forward closure, a load cell, thermocouples on the case and the nozzle housing, two accelerometers on the forward closure, and the igniter command. No propellant flow to meter, so the GPU derives the thrust coefficient instead of Isp.",
   "groups": [
-    { "id": "performance", "name": "Performance (computed per sample on GPU)", "color": "#e24d8b" },
+    {
+      "id": "performance",
+      "name": "Performance (computed per sample on GPU)",
+      "color": "#e24d8b"
+    },
     { "id": "pressure", "name": "Pressures", "color": "#338ced" },
     { "id": "thrust", "name": "Thrust", "color": "#e76624" },
     { "id": "temperature", "name": "Temperatures", "color": "#d28e05" },
@@ -20,7 +88,10 @@
       "group": "pressure",
       "range": { "lo": 0, "hi": 2000 },
       "redline": { "hi": 1150 },
-      "expected": { "firing": { "value": 780, "tolerance": 120 }, "off": { "value": 14.7, "tolerance": 3 } },
+      "expected": {
+        "firing": { "value": 780, "tolerance": 120 },
+        "off": { "value": 14.7, "tolerance": 3 }
+      },
       "display": { "decimals": 0, "minHalfSpan": 10 }
     },
     {
@@ -31,7 +102,10 @@
       "unit": "N",
       "group": "thrust",
       "range": { "lo": -500, "hi": 6000 },
-      "expected": { "firing": { "value": 2600, "tolerance": 450 }, "off": { "value": 0, "tolerance": 20 } },
+      "expected": {
+        "firing": { "value": 2600, "tolerance": 450 },
+        "off": { "value": 0, "tolerance": 20 }
+      },
       "display": { "decimals": 0, "minHalfSpan": 20 }
     },
     {
@@ -43,7 +117,9 @@
       "range": { "lo": -50, "hi": 600 },
       "calibration": { "type": "quadratic" },
       "redline": { "hi": 200 },
-      "expected": { "off": { "value": 22, "tolerance": 10 } },
+      "expected": {
+        "off": { "value": 22, "tolerance": 10 }
+      },
       "display": { "decimals": 1, "minHalfSpan": 2 }
     },
     {
@@ -55,7 +131,9 @@
       "range": { "lo": -50, "hi": 600 },
       "calibration": { "type": "quadratic" },
       "redline": { "hi": 250 },
-      "expected": { "off": { "value": 22, "tolerance": 10 } },
+      "expected": {
+        "off": { "value": 22, "tolerance": 10 }
+      },
       "display": { "decimals": 1, "minHalfSpan": 2 }
     },
     {
@@ -67,7 +145,9 @@
       "range": { "lo": -50, "hi": 1400 },
       "calibration": { "type": "quadratic" },
       "redline": { "hi": 900 },
-      "expected": { "off": { "value": 22, "tolerance": 10 } },
+      "expected": {
+        "off": { "value": 22, "tolerance": 10 }
+      },
       "display": { "decimals": 0, "minHalfSpan": 2 }
     },
     {
@@ -78,7 +158,9 @@
       "group": "vibration",
       "range": { "lo": -200, "hi": 200 },
       "redline": { "lo": -80, "hi": 80 },
-      "expected": { "off": { "value": 0, "tolerance": 0.5 } },
+      "expected": {
+        "off": { "value": 0, "tolerance": 0.5 }
+      },
       "display": { "decimals": 2, "minHalfSpan": 1 }
     },
     {
@@ -89,7 +171,9 @@
       "group": "vibration",
       "range": { "lo": -200, "hi": 200 },
       "redline": { "lo": -80, "hi": 80 },
-      "expected": { "off": { "value": 0, "tolerance": 0.5 } },
+      "expected": {
+        "off": { "value": 0, "tolerance": 0.5 }
+      },
       "display": { "decimals": 2, "minHalfSpan": 1 }
     },
     {
@@ -99,7 +183,10 @@
       "unit": "kPa",
       "group": "facility",
       "range": { "lo": 80, "hi": 110 },
-      "expected": { "off": { "value": 101.3, "tolerance": 3 }, "firing": { "value": 101.3, "tolerance": 3 } },
+      "expected": {
+        "off": { "value": 101.3, "tolerance": 3 },
+        "firing": { "value": 101.3, "tolerance": 3 }
+      },
       "display": { "decimals": 2, "minHalfSpan": 0.2 }
     },
     {
@@ -113,37 +200,338 @@
       "display": { "decimals": 0, "minHalfSpan": 0.5 }
     }
   ],
-  "derived": [
-    {
-      "id": "CF",
-      "tag": "Cf",
-      "name": "Thrust coefficient",
-      "unit": "",
-      "group": "performance",
-      "expression": "LC_F / ((PC - P_AMB * kPaToPsi) * psiToPa * throatArea)",
-      "when": "PC >= minPc",
-      "redline": { "hi": 2.0 },
-      "expected": { "firing": { "value": 1.45, "tolerance": 0.12 } },
-      "display": { "decimals": 3, "minHalfSpan": 0.02 },
-      "description": "Cf = F / (Pc,gauge · At). A falling Cf with steady Pc points at the nozzle (erosion, a cracked insert); a jump points at the load cell."
-    },
-    {
-      "id": "F_LBF",
-      "tag": "F (lbf)",
-      "name": "Thrust in pounds-force",
-      "unit": "lbf",
-      "group": "performance",
-      "expression": "LC_F * lbfPerN",
-      "display": { "decimals": 0, "minHalfSpan": 5 }
-    }
-  ],
-  "constants": [
-    { "id": "throatArea", "value": 0.00034, "unit": "m²", "description": "Nozzle throat area (Dt ≈ 20.8 mm)" },
-    { "id": "minPc", "value": 50, "unit": "psia", "description": "Below this chamber pressure the motor counts as not burning and Cf reads 0" },
-    { "id": "psiToPa", "value": 6894.757293168, "unit": "Pa/psi", "description": "One psi in pascals" },
-    { "id": "kPaToPsi", "value": 0.1450377377, "unit": "psi/kPa", "description": "One kilopascal in psi" },
-    { "id": "lbfPerN", "value": 0.2248089431, "unit": "lbf/N", "description": "One newton in pounds-force" }
-  ],
   "roles": { "firingCommand": "IGN_CMD", "spectrum": "ACC_RAD" },
-  "headline": ["PC", "LC_F", "F_LBF", "CF", "TC_NOZ"]
+  "headline": ["PC", "LC_F", "F_LBF", "CF", "TC_NOZ"],
+  "schematic": {
+    "width": 1000,
+    "height": 380,
+    "media": [
+      {
+        "id": "power",
+        "name": "Electrical power (28 VDC)",
+        "kind": "electrical",
+        "color": "#d28e05",
+        "style": "dashed"
+      },
+      {
+        "id": "fire",
+        "name": "Igniter circuit",
+        "kind": "electrical",
+        "color": "#e76624",
+        "style": "dashed",
+        "flow": "IGN_CMD > 0.5"
+      },
+      {
+        "id": "signal",
+        "name": "Sensor signals & data",
+        "kind": "signal",
+        "color": "#00a888",
+        "style": "dotted",
+        "flow": "1"
+      },
+      {
+        "id": "exhaust",
+        "name": "Combustion gas",
+        "kind": "plumbing",
+        "color": "#e24d8b",
+        "style": "band",
+        "flow": "PC / pcNominal"
+      },
+      {
+        "id": "mech",
+        "name": "Mechanical link / load path",
+        "kind": "mechanical",
+        "color": "#9c9c9c",
+        "style": "solid"
+      }
+    ],
+    "parts": [
+      {
+        "id": "bay",
+        "name": "Test bay",
+        "symbol": "enclosure",
+        "x": 20,
+        "y": 100,
+        "w": 960,
+        "h": 260,
+        "label": "TEST BAY",
+        "description": "The bay the motor fires in, open to the atmosphere at the nozzle end.",
+        "notes": [
+          "P-AMB reads the bay’s ambient pressure. The thrust coefficient uses it: Cf = F / (Pc · At) is only meaningful against the ambient the nozzle exhausts into."
+        ],
+        "inspect": ["P_AMB"]
+      },
+      {
+        "id": "power",
+        "name": "Stand power (28 VDC)",
+        "symbol": "box",
+        "x": 40,
+        "y": 30,
+        "w": 110,
+        "h": 40,
+        "label": "28 VDC",
+        "sublabel": "stand power",
+        "description": "The stand’s 28 V supply for the firing box and the DAQ."
+      },
+      {
+        "id": "firing",
+        "name": "Firing box",
+        "symbol": "box",
+        "x": 200,
+        "y": 30,
+        "w": 130,
+        "h": 40,
+        "label": "Firing box",
+        "sublabel": "arm · fire",
+        "description": "Arms the igniter circuit and fires it on command. IGN-CMD is its fire output, read back by the DAQ.",
+        "notes": [
+          "IGN-CMD going high is T-0 for the burn. The motor lights a few tenths of a second later, when the igniter’s charge has pressurised the grain.",
+          "IGN-CMD high with no rise in PC is a hang-fire: keep the bay closed."
+        ],
+        "inspect": ["IGN_CMD"]
+      },
+      {
+        "id": "igniter",
+        "name": "Igniter",
+        "symbol": "igniter",
+        "x": 236,
+        "y": 140,
+        "w": 56,
+        "h": 28,
+        "caption": "Igniter",
+        "captionAt": "left",
+        "description": "A pyrotechnic igniter through the forward closure. It lights the whole grain surface at once.",
+        "notes": ["No sensor of its own: the chamber-pressure rise after IGN-CMD shows that it worked."],
+        "inspect": ["IGN_CMD", "PC"],
+        "inspectNote": "The igniter is seen through its command and the chamber pressure it raises."
+      },
+      {
+        "id": "motor",
+        "name": "98 mm motor (AP / HTPB)",
+        "symbol": "motor",
+        "x": 230,
+        "y": 190,
+        "w": 400,
+        "h": 80,
+        "label": "98 mm motor",
+        "sublabel": "AP / HTPB",
+        "heat": { "sensor": "TC_AFT", "cold": 20, "hot": 250 },
+        "description": "The motor case, with the propellant grain inside, closed at the forward end. Chamber pressure is measured through the forward closure.",
+        "notes": [
+          "Chamber pressure rises to about 780 psia and stays roughly level while the grain burns, then tails off at burnout. PC redline: 1150 psia.",
+          "The case heats from the inside as the liner and insulation char: TC-FWD and TC-AFT climb through the burn and keep climbing after it (heat soak). TC-AFT redline: 250 °C.",
+          "ACC-AX and ACC-RAD on the forward closure: combustion instability shows as a narrow line in ACC-RAD’s spectrum."
+        ],
+        "inspect": ["PC", "TC_FWD", "TC_AFT", "ACC_AX", "ACC_RAD"]
+      },
+      {
+        "id": "nozzle",
+        "name": "Nozzle",
+        "symbol": "nozzle",
+        "x": 630,
+        "y": 190,
+        "w": 90,
+        "h": 80,
+        "label": "Nozzle",
+        "heat": { "sensor": "TC_NOZ", "cold": 20, "hot": 900 },
+        "description": "A graphite throat in a steel housing. It turns chamber pressure into thrust.",
+        "notes": [
+          "Cf = F / (Pc · At): the thrust coefficient, computed per sample on the GPU. It should sit near 1.4–1.6 while firing; a drop means throat erosion or a leak.",
+          "TC-NOZ on the housing. TC-NOZ redline: 900 °C."
+        ],
+        "inspect": ["TC_NOZ", "CF", "PC"]
+      },
+      {
+        "id": "plume",
+        "name": "Plume",
+        "symbol": "plume",
+        "x": 720,
+        "y": 180,
+        "w": 220,
+        "h": 100,
+        "partOf": "nozzle",
+        "level": "PC / pcNominal"
+      },
+      {
+        "id": "cell",
+        "name": "Load cell",
+        "symbol": "loadcell",
+        "x": 150,
+        "y": 210,
+        "w": 50,
+        "h": 40,
+        "label": "LC",
+        "description": "A compression load cell between the motor’s forward closure and the thrust wall.",
+        "notes": [
+          "The motor pushes forward, so thrust loads the cell in compression. F (lbf) is the same reading in pounds-force, converted on the GPU."
+        ],
+        "inspect": ["LC_F", "F_LBF"]
+      },
+      {
+        "id": "stand",
+        "name": "Thrust wall",
+        "symbol": "mount",
+        "x": 110,
+        "y": 180,
+        "w": 24,
+        "h": 100,
+        "caption": "Thrust wall",
+        "description": "The fixed wall the load cell reacts against.",
+        "notes": [
+          "Everything the load cell reads goes into this wall. A soft or loose mount shows as ringing in LC-F and ACC-AX at ignition."
+        ],
+        "inspect": ["LC_F", "ACC_AX"],
+        "inspectNote": "The wall has no sensor of its own; the load path is read by the load cell and the axial accelerometer."
+      },
+      {
+        "id": "daq",
+        "name": "DAQ",
+        "symbol": "box",
+        "x": 420,
+        "y": 30,
+        "w": 170,
+        "h": 40,
+        "label": "DAQ",
+        "sublabel": "9 ch · 1 kHz",
+        "compact": true,
+        "description": "Samples every sensor at 1 kHz and streams the counts to the viewer.",
+        "inspect": ["PC", "LC_F", "TC_FWD", "TC_AFT", "TC_NOZ", "ACC_AX", "ACC_RAD", "P_AMB", "IGN_CMD"]
+      },
+      {
+        "id": "gpu",
+        "name": "GPU viewer",
+        "symbol": "box",
+        "x": 680,
+        "y": 30,
+        "w": 140,
+        "h": 40,
+        "label": "GPU viewer",
+        "sublabel": "WebGPU",
+        "accent": "signal",
+        "description": "HotFire: calibrates, derives Cf and F (lbf), and reduces every channel on the GPU.",
+        "inspect": ["CF", "F_LBF"]
+      }
+    ],
+    "lines": [
+      {
+        "from": "power",
+        "to": "firing",
+        "medium": "power",
+        "points": [[150, 50], [200, 50]]
+      },
+      {
+        "from": "firing",
+        "to": "igniter",
+        "medium": "fire",
+        "points": [[264, 70], [264, 140]]
+      },
+      {
+        "from": "igniter",
+        "to": "motor",
+        "medium": "fire",
+        "points": [[264, 168], [264, 190]]
+      },
+      {
+        "from": "firing",
+        "to": "daq",
+        "medium": "signal",
+        "points": [[330, 50], [420, 50]]
+      },
+      {
+        "from": "bay",
+        "to": "daq",
+        "medium": "signal",
+        "points": [[505, 100], [505, 70]]
+      },
+      {
+        "from": "daq",
+        "to": "gpu",
+        "medium": "signal",
+        "points": [[590, 50], [680, 50]]
+      },
+      {
+        "from": "motor",
+        "to": "nozzle",
+        "medium": "exhaust",
+        "points": []
+      },
+      {
+        "from": "motor",
+        "to": "cell",
+        "medium": "mech",
+        "points": [[230, 230], [200, 230]]
+      },
+      {
+        "from": "cell",
+        "to": "stand",
+        "medium": "mech",
+        "points": [[150, 230], [134, 230]]
+      }
+    ],
+    "sensors": [
+      {
+        "sensor": "IGN_CMD",
+        "part": "firing",
+        "x": 375,
+        "y": 50,
+        "label": ["IGN", "CMD"],
+        "value": "below",
+        "states": ["SAFE", "FIRE"]
+      },
+      {
+        "sensor": "PC",
+        "part": "motor",
+        "x": 340,
+        "y": 150,
+        "tap": [340, 190]
+      },
+      {
+        "sensor": "ACC_AX",
+        "also": "ACC_RAD",
+        "part": "motor",
+        "x": 480,
+        "y": 150,
+        "tap": [480, 190],
+        "label": ["ACC", "AX/RD"],
+        "rms": true
+      },
+      {
+        "sensor": "TC_FWD",
+        "part": "motor",
+        "x": 290,
+        "y": 315,
+        "tap": [290, 270],
+        "value": "below",
+        "heat": { "cold": 20, "hot": 200 }
+      },
+      {
+        "sensor": "TC_AFT",
+        "part": "motor",
+        "x": 560,
+        "y": 315,
+        "tap": [560, 270],
+        "value": "below"
+      },
+      {
+        "sensor": "TC_NOZ",
+        "part": "nozzle",
+        "x": 680,
+        "y": 315,
+        "tap": [680, 262],
+        "value": "below"
+      },
+      {
+        "sensor": "LC_F",
+        "part": "cell",
+        "x": 175,
+        "y": 315,
+        "tap": [175, 250],
+        "value": "below"
+      },
+      { "sensor": "P_AMB", "part": "bay", "x": 900, "y": 140, "value": "below" }
+    ],
+    "texts": [
+      { "x": 930, "y": 300, "text": "to atm.", "size": "small" }
+    ]
+  }
 }

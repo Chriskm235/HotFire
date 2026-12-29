@@ -1,10 +1,10 @@
 import { suite, test } from '../harness';
-import { ADC_MAX, CH, NUM_RAW } from '../../shared/channels';
+import { ADC_MAX, BIPROP, CH, NUM_RAW } from '../../shared/channels';
 import { STAND_VALVES, type StandSnapshot } from '../../shared/stand';
 import { SampleQueue } from '../../hotfire/ingest/sample-queue';
 import { SourceHub } from '../../hotfire/ingest/hub';
 import { StandLog } from '../../hotfire/stand-log';
-import { STAND_VALVE_MARKS, COMPONENTS, schematicSvg } from '../../hotfire/schematic-model';
+import { schematicSvg } from '../../hotfire/schematic/draw';
 import { HotFireSimulator } from '../../gamemaster/sim/hotfire';
 import { DEFAULT_SEQUENCE, VALVES } from '../../gamemaster/sim/console';
 import { defaultSpec } from '../../gamemaster/sim/faults';
@@ -178,17 +178,18 @@ export const standSuite = suite('13 · Stand discretes: arm state and valves, sa
     async (t) => {
       const shared = STAND_VALVES.map((v) => v.tag).sort();
       t.equal('Game Master console valves = the shared list', VALVES.map((v) => v.tag).sort().join(', '), shared.join(', '));
-      const svg = schematicSvg();
+      const def = BIPROP.spec.schematic!;
+      const svg = schematicSvg(def, (id) => id);
       for (const tag of shared) {
         const n = svg.split(`data-valve="${tag}"`).length - 1;
         t.equal(`${tag} drawn once`, n, 1);
       }
-      t.equal('valve marks naming unknown tags', STAND_VALVE_MARKS.filter((m) => !shared.includes(m.tag)).map((m) => m.tag).join(', ') || 'none', 'none');
-      const listed = new Set(COMPONENTS.flatMap((c) => c.valves ?? []));
+      t.equal('parts drawn as an unknown stand valve', def.parts.filter((p) => p.standValve && !shared.includes(p.standValve)).map((p) => p.standValve).join(', ') || 'none', 'none');
+      const listed = new Set(def.parts.flatMap((p) => p.standValves ?? []));
       t.equal('shared valves no part lists', shared.filter((tag) => !listed.has(tag)).join(', ') || 'none', 'none');
       t.equal('parts listing a valve that does not exist', [...listed].filter((tag) => !shared.includes(tag)).join(', ') || 'none', 'none');
-      t.isTrue('the DAQ and sequencer part shows the firing-control state', COMPONENTS.find((c) => c.id === 'daq')!.standState === true, 'daq');
-      t.isTrue('new stand drawing is hidden for sources without discretes (class stand-only)', svg.includes('class="stand-only svalve" data-valve="PG-401"'), 'PG-401 markup');
+      t.isTrue('the DAQ and sequencer part shows the firing-control state', def.parts.find((p) => p.id === 'daq')!.standState === true, 'daq');
+      t.isTrue('new stand drawing is hidden for sources without discretes (class stand-only)', /<g class="comp stand-only svalve" data-comp="[^"]+" data-part="pg-401" data-valve="PG-401"/.test(svg), 'PG-401 markup');
     },
   ),
 ]);

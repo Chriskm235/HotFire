@@ -17,15 +17,17 @@
  * No signal processing happens here: every number comes from the GPU. The detector
  * only compares them (and takes the difference of two GPU means to get a slope).
  */
-import { CH, CHANNELS, NUM_RAW } from '../../shared/channels';
+import { BIPROP, CH, CHANNELS, NUM_RAW } from '../../shared/channels';
 import { NOMINAL } from '../../shared/operating-point';
 import { FAILURE_MODES, type FailureModeId } from '../failure-modes';
-import { SENSOR_MARKS, type ComponentId } from '../schematic-model';
 import type { WindowStats } from '../gpu/kernels/finalize';
 import {
   BANDS, COUPLED, KNOWN_RESONANCES_HZ, MAINS_HZ, NOMINAL_FLOW, NOMINAL_OF, RAILS, SETTLED_AFTER_S, STEADY_AFTER_S,
   TANK, THRUST_PER_PSIA, TYPICAL_SIGMA,
 } from './expectations';
+
+/** A part of the example biprop's schematic (the detector is written for that engine). */
+export type ComponentId = string;
 
 export type Severity = 'warning' | 'error';
 export type Verdict = 'likely' | 'possible' | 'ruled-out';
@@ -189,7 +191,9 @@ const pct = (r: number) => `${Math.round(r * 100)} %`;
 /** The part a channel's sensor is drawn on. */
 export function compOf(ch: number): ComponentId {
   if (ch === CH.VALVE) return 'valve';
-  return SENSOR_MARKS.find((m) => m.ch === ch || m.also === ch)?.comp ?? 'daq';
+  const id = CHANNELS[ch].id;
+  const m = BIPROP.spec.schematic?.sensors.find((k) => k.sensor === id || k.also === id);
+  return (m && (BIPROP.spec.schematic!.parts.find((p) => p.id === m.part)?.partOf ?? m.part)) ?? 'daq';
 }
 const SIDES = [
   { side: 0 as const, name: 'Ox', fm: CH.MDOT_OX, pt: CH.PTANK_OX, pinj: CH.PINJ_OX, nominal: NOMINAL.ox_gps, feed: 'feed-ox' as ComponentId, tank: 'tank-ox' as ComponentId },

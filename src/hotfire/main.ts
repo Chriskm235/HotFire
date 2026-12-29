@@ -17,7 +17,7 @@ import { DTYPES, type DType } from '../shared/ingest-protocol';
 import { Schematic } from './schematic';
 import { StandLog } from './stand-log';
 import { renderStandBadge } from './stand-badge';
-import { COMPONENT_BY_ID, type ComponentId } from './schematic-model';
+import { BIPROP } from '../shared/channels';
 import { nf, hexToRgb } from './format';
 import { FailureDetector, type Anomaly } from './detect/detector';
 import { RunLog, detectorEntry, standChanges } from './run-log';
@@ -167,9 +167,9 @@ async function start() {
   $('hiw-fft').hidden = set.spectrum < 0;
 
   // Engine schematic tab: live drawing + inspector with GPU strip charts.
-  const schem = new Schematic($('schem-host'), $('schem-legend'), $('inspector'), $('schem-alarms'), {
-    colorOf: (ch) => (bip.toActive(ch) >= 0 ? set.groupOf(bip.toActive(ch)).color : '#9c9c9c'),
-    channelOf: (ch) => bip.toActive(ch),
+  const schem = new Schematic($('schem-host'), $('schem-legend'), $('inspector'), $('schem-alarms'), set, {
+    // the detector numbers channels the biprop's way
+    anomalyChannels: (a) => a.channels.map((ch) => BIPROP.channels[ch].id),
     onLayout: () => {
       renderer.prune(); // free the GPU contexts of the inspector charts it just replaced
       resize();
@@ -193,6 +193,7 @@ async function start() {
       showView('schematic');
       schem.select(id);
     },
+    partName: (id) => schem.partName(id),
     find: (id) => detector.anomalies.find((a) => a.id === id),
   });
   const logView = new LogView($('log-body'), $('log-filter'), $('log-summary'), runLog, {
@@ -228,8 +229,8 @@ async function start() {
   resize();
 
   // ── view tabs ─────────────────────────────────────────────────────────────
-  // A spec without the biprop's sensors has no schematic yet (phase 2 of the engine-spec work draws any engine).
-  if (!bip.usable) {
+  // A spec without a schematic gets a pointer to the editor instead.
+  if (!schem.def) {
     $('schem-panel').hidden = true;
     $('schem-unavailable').hidden = false;
     $('schem-na-name').textContent = set.spec.name;
@@ -254,7 +255,7 @@ async function start() {
     $('kpis').hidden = v !== 'telemetry';
     document.body.dataset.view = v; // the spec tab is about the engine, not the data: no source banner or throughput
     if (focus) tabs[v].focus();
-    schem.visible = v === 'schematic' && bip.usable;
+    schem.visible = v === 'schematic' && !!schem.def;
     history.replaceState(null, '', v === 'telemetry' ? location.pathname + location.search : `#${v}`);
     if (v === 'log') logView.render();
     if (v === 'spec') specView.show();
@@ -278,7 +279,7 @@ async function start() {
   if (location.hash.startsWith('#schematic')) {
     const part = location.hash.split('/')[1];
     showView('schematic');
-    if (part && part in COMPONENT_BY_ID) schem.select(part as ComponentId);
+    if (part && schem.hasPart(part)) schem.select(part);
   } else if (location.hash === '#log') showView('log');
   else if (location.hash === '#spec') showView('spec');
 
@@ -743,7 +744,7 @@ async function start() {
     // An old window has no full-rate samples left to transform: draw no bins (an empty chart), not a stale spectrum.
     const bins = engine.currentView.spectrum ? FFT_SIZE / 2 + 1 : 0;
     if (view === 'telemetry' && set.spectrum >= 0) renderer.drawSpectrum(enc, specCanvas, engine.fft.amp, bins, [-80, 20], specColor);
-    if (hub.active && bip.usable) schem.tick(dt);
+    if (hub.active) schem.tick(dt);
     ctx.submit(enc);
     engine.afterSubmit().catch((e) => console.error(e));
 
@@ -905,7 +906,7 @@ async function start() {
     const since = standLog.standSince(at);
     const stand = { reported: standLog.reported, state: standLog.stateAt(at), forSeconds: since === null ? null : (r.view.end - since) / engine.sampleRate };
     renderStandBadge(standBadge, stand, v.live);
-    if (bip.usable) schem.update(bip.readout(r), stand);
+    schem.update(r, stand);
     showAnomalies(detector.activeAt(at), v.live, endT);
   }
 

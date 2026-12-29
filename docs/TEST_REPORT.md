@@ -1,8 +1,8 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-29T02:17:58.009Z
-- Result: **125 / 125 tests passed** (799 individual checks)
+- Date: 2026-12-29T03:01:45.757Z
+- Result: **132 / 132 tests passed** (879 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
 
@@ -765,7 +765,7 @@ _Normal cell pressure while firing is 0.3 + 7 × flow/151 torr. Back-pressure ab
 
 ## 9 · Engine schematic: sensor map and flow display
 
-Subject: `src/hotfire/schematic-model.ts`
+Subject: `src/shared/spec/examples/biprop-100lbf.hotfire.json (schematic)`
 
 ### ✅ Every raw DAQ channel is drawn, on a part that lists it
 
@@ -788,20 +788,20 @@ _O/F, Isp and c* are not sensors; the inspector must still show them where they 
 | O/F is shown on at least one part | true | chamber, gpu | — | PASS |
 | ISP is shown on at least one part | true | nozzle, stand, gpu | — | PASS |
 | C* is shown on at least one part | true | chamber, gpu | — | PASS |
-| O/F is shown on the chamber | true | true | — | PASS |
-| Isp is shown on the nozzle | true | true | — | PASS |
+| O/F is shown on the chamber | true | PC, TC_WALL, OF, CSTAR | — | PASS |
+| Isp is shown on the nozzle | true | TC_THR, PC, LC_F, ISP | — | PASS |
 
 ### ✅ Every part is drawn and clickable, and every connection is real
 
-_A part in the model with no shape on the drawing could never be inspected; a connection to a part that does not exist would be a dead link in the inspector._
+_A part with no shape on the drawing could never be inspected; a connection to a part that does not exist would be a dead link in the inspector._
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
 | parts with no clickable shape | none | none | exact | PASS |
-| connections from unknown parts | none | none | exact | PASS |
+| lines to unknown parts | none | none | exact | PASS |
 | parts connected to nothing | none | none | exact | PASS |
 | oxidiser path: helium → regulator → tank → feed line → valve → injector → chamber | true | true | — | PASS |
-| outputs are inputs reversed: the valve feeds the injector with ox and fuel | true | [{"to":"injector","via":"ox"},{"to":"injector","via":"fu"}] | — | PASS |
+| the valve feeds the injector with ox and fuel | fu, ox | fu, ox | exact | PASS |
 
 ### ✅ HotFire’s failure modes and the Game Master’s faults are the same list, and every one shows up at a part
 
@@ -816,7 +816,7 @@ _The inspector tells the operator which failures can start at a part. HotFire ke
 
 ### ✅ Explanations quote the stand’s design numbers
 
-_The inspector text states set points and pressure drops. If the stand’s design numbers change and the text does not, the explanation would teach the wrong thing; this test reads the constants from the shared operating point that the simulator is also built on._
+_The inspector text states set points and pressure drops. If the stand’s design numbers change and the spec’s text does not, the explanation would teach the wrong thing; this test reads the constants from the shared operating point that the simulator is also built on._
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
@@ -855,6 +855,9 @@ _Line speed is the one number the schematic computes itself. It must be proporti
 | open-circuit sensor at full scale (200 g/s) → capped at 1.5 | 1.5 | 1.5 | exact | PASS |
 | NaN → 0 | 0 | 0 | exact | PASS |
 | +∞ → 0 | 0 | 0 | exact | PASS |
+| the spec’s oxNominal constant is the stand’s nominal ox flow | 94 | 94 | exact | PASS |
+| the spec’s fuNominal constant is the stand’s nominal fuel flow | 57 | 57 | exact | PASS |
+| the spec’s pcNominal constant is the stand’s nominal Pc | 125 | 125 | exact | PASS |
 
 ### ✅ Every part with a thermocouple glows with its heat, relative to its own expected range
 
@@ -865,12 +868,12 @@ _The orange glow tells the operator how hot a part is for that part, at a glance
 | temperature sensors on the drawing | TC-OXF on feed-ox, TC-FUF on feed-fu, TC-WALL on chamber, TC-THR on nozzle | TC-OXF on feed-ox, TC-FUF on feed-fu, TC-WALL on chamber, TC-THR on nozzle | exact | PASS |
 | of those, parts with no glow driven by their sensor | none | none | exact | PASS |
 | glows missing from the drawing | none | none | exact | PASS |
-| a feed line's heat shows on its thermocouple's bubble, not the pipe | TC-OXF → its bubble, TC-FUF → its bubble | TC-OXF → its bubble, TC-FUF → its bubble | exact | PASS |
+| a feed line's heat shows on its thermocouple's bubble, not the pipe | TC-OXF on feed-ox, TC-FUF on feed-fu | TC-OXF on feed-ox, TC-FUF on feed-fu | exact | PASS |
 | each heat fill is drawn inside its own sensor bubble | true | true | — | PASS |
 | chamber range: room temperature to the TC-WALL redline | TC-WALL 20–1000 °C | TC-WALL 20–1000 °C | exact | PASS |
 | nozzle range: room temperature to the TC-THR redline | TC-THR 20–1250 °C | TC-THR 20–1250 °C | exact | PASS |
-| ox feed range: the propellant band | TC-OXF 10–30 °C | TC-OXF 10–30 °C | exact | PASS |
-| fuel feed range: the propellant band | TC-FUF 10–30 °C | TC-FUF 10–30 °C | exact | PASS |
+| ox feed range: the propellant band | 10–30 °C | 10–30 °C | exact | PASS |
+| fuel feed range: the propellant band | 10–30 °C | 10–30 °C | exact | PASS |
 | chamber at room temperature, 20 °C → dark | 0 | 0 | exact | PASS |
 | chamber wall in a steady burn, 960 °C → 0.85 × 940/980 = 0.8153 | 0.81530612 | 0.81530612 | ± 1.0000e-12 | PASS |
 | chamber wall at its 1000 °C redline → full, 0.85 | 0.85 | 0.85 | exact | PASS |
@@ -1081,10 +1084,10 @@ _HotFire must work with any data source, and the Game Master must be replaceable
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| files found | true | 50 | — | PASS |
+| files found | true | 53 | — | PASS |
 | imports that cross between HotFire and the Game Master (shared may import only shared) | none | none | exact | PASS |
 
-> Read 50 files (32 HotFire, 10 Game Master, 8 shared) and 166 relative imports.
+> Read 53 files (34 HotFire, 10 Game Master, 9 shared) and 171 relative imports.
 
 ## 11 · Timeline: the whole run as block summaries, and scrubbing back through it
 
@@ -1434,7 +1437,7 @@ _The Game Master’s console, HotFire’s schematic and the shared valve list mu
 | VP-501 drawn once | 1 | 1 | exact | PASS |
 | VV-202 drawn once | 1 | 1 | exact | PASS |
 | VV-302 drawn once | 1 | 1 | exact | PASS |
-| valve marks naming unknown tags | none | none | exact | PASS |
+| parts drawn as an unknown stand valve | none | none | exact | PASS |
 | shared valves no part lists | none | none | exact | PASS |
 | parts listing a valve that does not exist | none | none | exact | PASS |
 | the DAQ and sequencer part shows the firing-control state | true | daq | — | PASS |
@@ -1688,8 +1691,8 @@ _An imported bundle can come from anywhere. A bad one must be refused whole, wit
 | solid motor example: problems | none | none | exact | PASS |
 | wrong format tag: refused, message mentions "format" | true | not a HotFire engine spec (its "format" must be "hotfire-engine-spec") | — | PASS |
 | newer version: refused, message mentions "version" | true | spec version 99 is not supported (this HotFire reads version 1) | — | PASS |
-| sensor id with a dash: refused, message mentions "sensors[3]" | true | sensors[3] (PT-OX): id "PT-OX" must start with a letter and use only letters, digits and _ (it is a name in formulas and scripts) | — | PASS |
-| two sensors with one id: refused, message mentions "PC" | true | sensors[1] (PC): id "PC" is already used by sensor sensors[0] (PC) | — | PASS |
+| sensor id with a dash: refused, message mentions "sensors[3]" | true | sensors[3] (PT-OX): id "PT-OX" must start with a letter and use only letters, digits and _ (it is a name in formulas and scripts) | schematic.parts[0] (he): inspect: "PT_OX" is not a channel id | schematic.parts[1] (reg-ox): inspect: "PT_OX" is not a channel id | schematic.parts[3] (tank-ox): inspect: "PT_OX" is not a channel id | schematic.parts[16] (daq): inspect: "PT_OX" is not a channel id | schematic.sensors[0] (PT_OX): sensor "PT_OX" is not a channel id | — | PASS |
+| two sensors with one id: refused, message mentions "PC" | true | sensors[1] (PC): id "PC" is already used by sensor sensors[0] (PC) | schematic.parts[5] (feed-ox): inspect: "PINJ_OX" is not a channel id | schematic.parts[8] (injector): inspect: "PINJ_OX" is not a channel id | schematic.parts[16] (daq): inspect: "PINJ_OX" is not a channel id | schematic.parts[17] (purge): inspect: "PINJ_OX" is not a channel id | schematic.sensors[3] (PINJ_OX): sensor "PINJ_OX" is not a channel id | — | PASS |
 | range with lo above hi: refused, message mentions "range" | true | sensors[0] (PC): range.lo must be below range.hi | — | PASS |
 | group that does not exist: refused, message mentions "nowhere" | true | sensors[0] (PC): group "nowhere" is not one of the spec's groups (derived, pressure, thrust, flow, temperature, vibration, facility) | — | PASS |
 | formula naming an unknown id: refused, message mentions "FUEL" | true | derived[0] (OF): expression uses "FUEL", which is not a sensor, a constant or an earlier derived channel | — | PASS |
@@ -1815,3 +1818,135 @@ _The whole pipeline (column matching, calibration, the generated derived shader,
 | channels the engine reduced | 11 | 11 | exact | PASS |
 
 > Cf over the firing window: 1.4496 (nominal 1.45).
+
+## 16 · Engine spec schematics and draw.io
+
+Subject: `src/shared/spec/schematic.ts, src/hotfire/schematic/drawio.ts`
+
+### ✅ Both example specs carry a schematic that validates and draws every one of their sensors
+
+_The schematic moved from code into the engine spec. Each shipped example must pass validation and put a bubble with a live-value label on the drawing for every measured channel, or the Engine schematic tab would hide a reading._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| 100 lbf MMH/MON-3 bipropellant thruster: validation errors | none | none | exact | PASS |
+| 100 lbf MMH/MON-3 bipropellant thruster: sensors with no bubble | none | none | exact | PASS |
+| 100 lbf MMH/MON-3 bipropellant thruster: bubbles with no live value | none | none | exact | PASS |
+| 100 lbf MMH/MON-3 bipropellant thruster: derived channels no part shows | none | none | exact | PASS |
+| 98 mm solid rocket motor (static fire): validation errors | none | none | exact | PASS |
+| 98 mm solid rocket motor (static fire): sensors with no bubble | none | none | exact | PASS |
+| 98 mm solid rocket motor (static fire): bubbles with no live value | none | none | exact | PASS |
+| 98 mm solid rocket motor (static fire): derived channels no part shows | none | none | exact | PASS |
+| solid motor: the plume belongs to the nozzle | nozzle | nozzle | exact | PASS |
+| solid motor: Cf is shown on the nozzle | nozzle | nozzle | exact | PASS |
+| solid motor: the load path, motor → load cell → thrust wall | motor (mech), stand (mech) | motor (mech), stand (mech) | exact | PASS |
+
+### ✅ Validation names what is wrong in a schematic, and where
+
+_A schematic typed by hand or imported from draw.io is checked before it is used: a line to a part that does not exist, a medium that is not defined, a formula over an unknown channel, a sensor that is not in the spec. Each message names the item so the user can find it._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| a line to a part that does not exist → “nowhere” | true | schematic.lines[0]: to "nowhere" is not a part id | — | PASS |
+| a line in an undefined medium → “plasma” | true | schematic.lines[0]: medium "plasma" is not a medium id | — | PASS |
+| a line with one point → “schematic.lines[0]” | true | schematic.lines[0]: a drawn line needs at least two points (or none, for a connection that is not drawn) | — | PASS |
+| two parts with one id → “duplicate part id "he"” | true | schematic.parts[35] (he): duplicate part id "he" | — | PASS |
+| a symbol that is not in the library → “teapot” | true | schematic.parts[0] (he): symbol "teapot" is not one of tank, bottle, regulator, valve, filter, flowmeter, pump, injector, chamber, nozzle, plume, motor, igniter, loadcell, mount, box, enclosure, region, junction | — | PASS |
+| a part turned 45° → “rotate” | true | schematic.parts[0] (he): rotate must be 0, 90, 180 or 270 | — | PASS |
+| a shape that belongs to a shape → “is itself part of another part” | true | schematic.parts[33] (plume): partOf "valve-ox" is itself part of another part; name that one | — | PASS |
+| a flow formula over an unknown channel → “"FM_XX"” | true | schematic.media[0] (ox): flow uses "FM_XX", which is not a channel, a constant or a stand valve (e.g. PG_401) | — | PASS |
+| an open formula that is not a condition or number → “schematic.parts” | true | schematic.parts[31] (valve-ox): open "FV_CMD >": the formula ends too soon (at character 9) | — | PASS |
+| a sensor that is not in the spec → “PT_NOPE” | true | schematic.sensors[0] (PT_NOPE): sensor "PT_NOPE" is not a channel id | — | PASS |
+| a sensor on a part that does not exist → “ghost” | true | schematic.sensors[0] (PT_OX): part "ghost" is not a part id | — | PASS |
+| a colour that is not #rrggbb → “color must be #rrggbb” | true | schematic.media[0] (ox): color must be #rrggbb | — | PASS |
+| a stand valve that the stand does not have → “XV-999” | true | schematic.parts[13] (pump): standValve "XV-999" is not a stand valve (HV-101, PV-201, VV-202, PV-301, VV-302, PG-401, VP-501) | — | PASS |
+| the shipped biprop schematic: no errors | none | none | exact | PASS |
+| validateSpec reports schematic errors with the rest of the spec | true | schematic.lines[0]: to "nowhere" is not a part id | — | PASS |
+
+### ✅ The display formulas reproduce the old drawing: flow speeds, valve state, plume brightness
+
+_The live drawing used to compute its animation in code; now each line, valve and plume has a formula in the spec. At the stand’s nominal point the biprop’s propellant lines must run at nominal speed, the main valve must show open while FV-CMD is high, the plume must be full at nominal Pc, and the purge line must move only while the stand reports PG-401 open._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| oxidiser lines at nominal ox flow: pipe speed 70 | 70 | 70 | exact | PASS |
+| fuel lines at nominal fuel flow: pipe speed 70 | 70 | 70 | exact | PASS |
+| purge line with PG-401 closed: still | 0 | 0 | exact | PASS |
+| purge line with PG-401 open: 30 | 30 | 30 | exact | PASS |
+| ox lines at half ox flow: half speed | 35 | 35 | exact | PASS |
+| valve-ox with FV-CMD = 1 | true | true | exact | PASS |
+| valve-ox with FV-CMD = 0 | false | false | exact | PASS |
+| a part with no open formula | null | null | exact | PASS |
+| plume at nominal Pc | 1 | 1 | ± 1.0000e-12 | PASS |
+| plume at 62.5 psia: half | 0.5 | 0.5 | ± 1.0000e-12 | PASS |
+| plume above nominal: capped at 1 | 1 | 1 | ± 1.0000e-12 | PASS |
+| plume at NaN Pc (channel missing): dark | 0 | 0 | ± 1.0000e-12 | PASS |
+| solid: igniter circuit still while IGN-CMD is low | 0 | 0 | exact | PASS |
+| solid: igniter circuit moves while IGN-CMD is high (dashed: 45) | 45 | 45 | exact | PASS |
+
+### ✅ The inspector’s connections and channel lists come from the drawing’s lines and sensors
+
+_Clicking a part lists what feeds it and what it feeds, by medium. Those lists are read off the spec’s lines (including connections that are not drawn, such as injector → chamber), with shapes folded into the part they belong to._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| chamber inputs (not drawn: the injector face is the chamber head) | injector (ox, fu) | injector (ox, fu) | exact | PASS |
+| injector outputs: propellant to the chamber, its PINJ wires to the DAQ | chamber (ox, fu), daq (signal) | chamber (ox, fu), daq (signal) | exact | PASS |
+| tank-ox inputs | reg-ox (he) | reg-ox (he) | exact | PASS |
+| the valve’s two poppets fold into the valve: its inputs | feed-ox (ox), feed-fu (fu), driver (power) | feed-ox (ox), feed-fu (fu), driver (power) | exact | PASS |
+| channels the chamber inspector shows | PC, TC_WALL, OF, CSTAR | PC, TC_WALL, OF, CSTAR | exact | PASS |
+| where a P-CELL redline shows | cell | cell | exact | PASS |
+| where an O/F redline shows (no bubble: the first part that lists it, as on the old drawing) | chamber | chamber | exact | PASS |
+
+### ✅ A minimal XML reader that handles what draw.io writes
+
+_HotFire reads draw.io files without a library, in the browser and in Node. It must decode entities (including &#10; line breaks inside labels), skip comments and the prolog, and refuse a broken file with a message rather than import half of it._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| root element | a | a | exact | PASS |
+| attribute with &amp; | 1 & 2 | 1 & 2 | exact | PASS |
+| single-quoted attribute with &#10; and &#x41; | 
+zA | 
+zA | exact | PASS |
+| children (self-closing and with text) | b,c | b,c | exact | PASS |
+| text with an entity and CDATA | t < u<raw> | t < u<raw> | exact | PASS |
+| an unclosed element is refused | true | </a> does not close <b> | — | PASS |
+| a truncated file is refused | true | unclosed <b> | — | PASS |
+
+### ✅ A schematic goes out to draw.io and comes back unchanged, plain or compressed
+
+_Export writes every spec field as draw.io properties, so a drawing can be edited in draw.io and imported again without losing sensors, formulas or inspector text. draw.io saves pages compressed by default (deflate + base64), so both forms must read back to the same schematic._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| 100 lbf MMH/MON-3 bipropellant thruster: plain round trip, first difference | none | none | exact | PASS |
+| 100 lbf MMH/MON-3 bipropellant thruster: compressed round trip | identical | identical | exact | PASS |
+| 98 mm solid rocket motor (static fire): plain round trip, first difference | none | none | exact | PASS |
+| 98 mm solid rocket motor (static fire): compressed round trip | identical | identical | exact | PASS |
+| public/examples/solid-motor.drawio is the solid spec’s drawing | identical | identical | exact | PASS |
+
+### ✅ A diagram drawn in draw.io with no HotFire properties imports by its looks
+
+_Someone may draw their stand in draw.io from scratch. Shapes become parts with a symbol guessed from their style, edges become lines between the parts they join with the medium nearest their colour (or a new one), an elbow edge keeps its elbow, a circle labelled with a channel tag becomes that sensor tapped into the part it is joined to, text becomes text, and shapes inside a group keep their place on the page._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| parts and symbols | ox-mon-3:tank, part-v:valve, daq:box | ox-mon-3:tank, part-v:valve, daq:box | exact | PASS |
+| a two-line label: label and sublabel | OX / MON-3 | OX / MON-3 | exact | PASS |
+| moved so the drawing (with room for the PT-OX bubble at its top left) starts at (20, 20): the tank, from (100, 100) | 93, 83 | 93, 83 | exact | PASS |
+| a shape in a group keeps its page position (group at 500, 300 + 10, 20 inside it, then moved by −7, −17) | 503, 303 | 503, 303 | exact | PASS |
+| lines | 2 | 2 | exact | PASS |
+| the blue edge joins tank → valve | ox-mon-3 → part-v | ox-mon-3 → part-v | exact | PASS |
+| …in the oxidiser medium (nearest colour to #3399ee) | ox | ox | exact | PASS |
+| …in right angles, as draw.io routes it: out of the tank’s right side, along, down into the valve’s top | [[153,133],[313,133],[313,223]] | [[153,133],[313,133],[313,223]] | exact | PASS |
+| the magenta dashed edge makes a new medium | line-ff00ff-dashed (electrical, dashed) | line-ff00ff-dashed (electrical, dashed) | exact | PASS |
+| …from the valve to open air | part-v → — | part-v → — | exact | PASS |
+| …a straight edge, leaving the valve’s right side | [[333,233],[413,233]] | [[333,233],[413,233]] | exact | PASS |
+| the circle “PT-OX” is sensor PT_OX on the tank it is joined to | PT_OX on ox-mon-3 | PT_OX on ox-mon-3 | exact | PASS |
+| …its edge is the tap, ending on the tank’s outline | [40,40,[93,99.4]] | [40,40,[93,99.4]] | exact | PASS |
+| text | [{"x":423,"y":237,"text":"to vent","size":"small","anchor":"start"}] | [{"x":423,"y":237,"text":"to vent","size":"small","anchor":"start"}] | exact | PASS |
+| only the media in use are kept | ox, line-ff00ff-dashed | ox, line-ff00ff-dashed | exact | PASS |
+| validation of the import | none | none | exact | PASS |
+| the import explains its guesses | true | ox-mon-3: drawn as a tank (from its draw.io style). | part-v: drawn as a valve (from its draw.io style). | The circle “PT-OX” is sensor PT_OX. | New medium “line-ff00ff-dashed” for #ff00ff dashed lines: name it and set its kind in the media table. | — | PASS |
+| page names | Cold flow | Cold flow | exact | PASS |

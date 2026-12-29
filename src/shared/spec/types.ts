@@ -5,10 +5,10 @@
  * It is the contract between the viewer and any data source, like the ingest protocol:
  * HotFire reads it, the Game Master simulates from it, and neither imports the other.
  *
- * Phase 1 covers the measured sensors, the quantities derived from them on the GPU, the
- * engine constants those formulas use, and how the telemetry is grouped and headlined.
- * Later phases add the schematic and the failure library (symptoms and the tests that
- * rule each failure in or out) to the same document.
+ * It covers the measured sensors, the quantities derived from them on the GPU, the engine
+ * constants those formulas use, how the telemetry is grouped and headlined, and the schematic:
+ * the parts, what connects them, and where each sensor sits. A later phase adds the failure
+ * library (symptoms and the tests that rule each failure in or out) to the same document.
  */
 
 /** The `format` field every spec file carries, so a wrong file is refused with a clear message. */
@@ -38,6 +38,8 @@ export interface EngineSpec {
   roles: Roles;
   /** The headline gauges on the Telemetry tab, in order (sensor or derived ids). */
   headline: string[];
+  /** The engine and stand drawing. Optional: without one the Engine schematic tab says so. */
+  schematic?: SchematicDef;
 }
 
 export interface GroupDef {
@@ -118,4 +120,149 @@ export interface Roles {
   firingCommand?: string;
   /** The accelerometer the GPU's FFT analyses for the vibration spectrum. Optional. */
   spectrum?: string;
+}
+
+// ── schematic ────────────────────────────────────────────────────────────────
+
+/**
+ * The drawing of the engine and its stand, in drawing units (the viewBox is 0 0 width height).
+ * Parts are drawn from a library of P&ID-style symbols; lines carry a medium between parts;
+ * sensors are bubbles placed on the part they measure. Formulas here are Lua expressions like
+ * the derived channels', over the channel ids (their latest value), the constants, and the
+ * stand's reported valves (tag with '-' as '_', 1 when open: "PG_401").
+ */
+export interface SchematicDef {
+  width: number;
+  height: number;
+  /** What lines carry, in legend order. */
+  media: MediumDef[];
+  parts: PartDef[];
+  lines: LineDef[];
+  sensors: SensorMarkDef[];
+  /** Free text on the drawing (notes, "to atm."). */
+  texts?: TextDef[];
+}
+
+/** How a line connects two parts: a fluid line, power, a data or sensor signal, or a mechanical load path. */
+export type MediumKind = 'plumbing' | 'electrical' | 'signal' | 'mechanical';
+
+/** Line looks, so colour is never the only cue. */
+export const LINE_STYLES = ['pipe', 'thin-pipe', 'band', 'dashed', 'dotted', 'solid'] as const;
+export type LineStyle = (typeof LINE_STYLES)[number];
+
+export interface MediumDef {
+  id: string;
+  /** Legend text, e.g. "Oxidiser (MON-3)". */
+  name: string;
+  kind: MediumKind;
+  /** #rrggbb */
+  color: string;
+  style: LineStyle;
+  /**
+   * How fast its lines animate, as a fraction of nominal (0 stops, at most 1.5), e.g. "FM_OX / oxNominal",
+   * or a condition (true = nominal). Omitted: plumbing and mechanical lines stand still, electrical and
+   * signal lines run at half speed. A line may override it.
+   */
+  flow?: string;
+  /** Drawing units per second at nominal (default by style). */
+  speed?: number;
+}
+
+/** The symbol library parts are drawn from. Each fills its box (x, y, w, h), turned by `rotate`. */
+export const SYMBOLS = [
+  'tank', 'bottle', 'regulator', 'valve', 'filter', 'flowmeter', 'pump', 'injector', 'chamber', 'nozzle', 'plume',
+  'motor', 'igniter', 'loadcell', 'mount', 'box', 'enclosure', 'region', 'junction',
+] as const;
+export type SymbolKind = (typeof SYMBOLS)[number];
+
+export interface PartDef {
+  /** Unique part id, e.g. "tank-ox". */
+  id: string;
+  /** Inspector title, e.g. "Oxidiser run tank (MON-3)". */
+  name: string;
+  symbol: SymbolKind;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Degrees clockwise about the box centre. */
+  rotate?: 0 | 90 | 180 | 270;
+  /** Text inside the symbol (large), and a smaller line under it. */
+  label?: string;
+  sublabel?: string;
+  /** Caption beside the symbol, and where (default below). */
+  caption?: string;
+  captionAt?: 'above' | 'below' | 'left' | 'right';
+  /** Outline in a medium's colour (a tank of oxidiser), by medium id. */
+  accent?: string;
+  /** This shape belongs to another part: clicking it opens that part, and it lights with it (a valve's two poppets). */
+  partOf?: string;
+  /** Inspector: what the part is (one or two sentences). */
+  description?: string;
+  /** Inspector: how the part affects, and is seen in, the readings. */
+  notes?: string[];
+  /** Inspector: channels to show, most direct first. Default: the sensors placed on it. */
+  inspect?: string[];
+  /** Said above the inspector's sensors when none of them sits on the part itself. */
+  inspectNote?: string;
+  /** Inspector shows its channels as a compact table (a DAQ with every channel). */
+  compact?: boolean;
+  /** Glows orange with a temperature sensor's reading: dark at `cold`, full at `hot`. */
+  heat?: { sensor: string; cold: number; hot: number };
+  /** Valve symbols: drawn open (filled) while this condition holds, e.g. "FV_CMD > 0.5". */
+  open?: string;
+  /** Plume and glow symbols: brightness 0–1, e.g. "PC / pcNominal". */
+  level?: string;
+  /** A stand valve or pump reported in the source's discretes, shown on this part (filled when open). */
+  standValve?: string;
+  /** Inspector: stand valves to list with their state, and whether to show the firing-control state. */
+  standValves?: string[];
+  standState?: boolean;
+  /** Drawn only when the source reports the stand's discretes (purge and vent plumbing). */
+  standOnly?: boolean;
+  /** Failure ids that start or show up at this part (HotFire's catalogue, until failures join the spec). */
+  faults?: string[];
+}
+
+export interface LineDef {
+  /** Where it comes from and goes to (part ids). Either may be left out: a line to atmosphere. */
+  from?: string;
+  to?: string;
+  medium: string;
+  /** The route, at least two points. Empty: a connection the inspector lists but the drawing does not show. */
+  points: Array<[number, number]>;
+  /** Overrides the medium's flow formula for this line. */
+  flow?: string;
+  standOnly?: boolean;
+}
+
+export interface SensorMarkDef {
+  /** Sensor (or derived channel) id. */
+  sensor: string;
+  /** A second channel in the same bubble (ACC_Y beside ACC_X): it alarms and inspects with it. */
+  also?: string;
+  /** The part it measures. */
+  part: string;
+  x: number;
+  y: number;
+  /** Text in the bubble, one or two lines. Default: the tag, split at its first '-'. */
+  label?: string[];
+  /** Point on the part the bubble is tapped into (a stem is drawn to it). */
+  tap?: [number, number];
+  /** Where the live value goes (default right). */
+  value?: 'right' | 'below' | 'left' | 'above';
+  /** Show σ of the last 50 ms instead of the mean: vibration, whose mean is ~0. */
+  rms?: boolean;
+  /** A 0/1 command shown as words: [below 0.5, above], e.g. ["CLOSED", "OPEN"]. */
+  states?: [string, string];
+  /** Its reading fills the bubble with heat: dark at `cold`, full at `hot`. */
+  heat?: { cold: number; hot: number };
+}
+
+export interface TextDef {
+  x: number;
+  y: number;
+  text: string;
+  size?: 'small' | 'normal' | 'caps';
+  anchor?: 'start' | 'middle' | 'end';
 }
