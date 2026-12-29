@@ -12,6 +12,10 @@ import { LuaSyntaxError, parseLua, type Expr, type Stat } from '../../hotfire/bl
 import { BlockBuilder, type BlockJson, type WorkspaceJson } from '../../hotfire/blocks/to-blocks';
 import { workspaceToLua } from '../../hotfire/blocks/to-lua';
 import { scriptsOf } from '../../hotfire/blocks/scripts-panel';
+import * as lib from '../../hotfire/blocks/library-edit';
+import { checkFailures } from '../../hotfire/detect/lua-host';
+import { ChannelSet } from '../../shared/spec/channel-set';
+import type { EngineSpec } from '../../shared/spec/types';
 import { validateSpec } from '../../shared/spec/validate';
 import bipropJson from '../../shared/spec/examples/biprop-100lbf.hotfire.json';
 import solidJson from '../../shared/spec/examples/solid-motor.hotfire.json';
@@ -94,7 +98,10 @@ async function luaCompileError(lua: string): Promise<string | null> {
   }
 }
 
-export const blocksSuite = suite('19 · Block editor: Lua shown as blocks and written back', 'src/hotfire/blocks/lua-parse.ts, to-blocks.ts, to-lua.ts', [
+const fresh = (): EngineSpec => JSON.parse(JSON.stringify(bipropJson)) as EngineSpec;
+const problems = (spec: EngineSpec) => validateSpec(spec).errors.join(' | ') || 'none';
+
+export const blocksSuite = suite('19 · Failure library editor: rules, modes and Lua as blocks', 'src/hotfire/blocks/lua-parse.ts, to-blocks.ts, to-lua.ts, library-edit.ts', [
   test(
     'Every Lua script of both example specs, shown as blocks and written back, means exactly what it did',
     'The block editor rewrites a script from its blocks whenever they change. If the trip through blocks lost a parenthesis or a comment, editing one number could silently change what a failure rule decides. Every script the examples hold must come back with the same syntax tree, the same comments, and compile in real Lua.',
@@ -246,6 +253,89 @@ export const blocksSuite = suite('19 · Block editor: Lua shown as blocks and wr
         const line = lua ? /^script:(\d+):/.exec(lua)?.[1] : null;
         t.equal(`${src.replace(/\n/g, '⏎')}  (Lua: ${lua ?? 'compiles'})`, ours, line ? `line ${line}` : 'accepted');
       }
+    },
+  ),
+  test(
+    'Renaming a failure mode renames it in every rule, quick anomaly and schematic part that names it',
+    'A failure mode is named from three other places. If renaming it on the page left one of them behind, the spec would fail its checks, or worse, a part would stop linking to its failure.',
+    async (t) => {
+      const spec = fresh();
+      const m = spec.failures!.modes.find((x) => x.id === 'clog')!;
+      const before = lib.modeUses(spec, 'clog');
+      t.note(`clog is named by rules ${before.rules.join(', ')}, the quick anomaly ${before.presets.join(', ')} and parts ${before.parts.join(', ')}.`);
+      m.id = 'filter-clog';
+      const n = lib.renameMode(spec, 'clog', 'filter-clog');
+      const after = lib.modeUses(spec, 'filter-clog');
+      t.equal('places renamed', n, (spec.failures!.rules.flatMap((r) => r.candidates).filter((c) => c.mode === 'filter-clog').length) + before.presets.length + before.parts.length);
+      t.equal('rules, presets and parts that name the new id', `${after.rules.join(', ')}; ${after.presets.join(', ')}; ${after.parts.join(', ')}`, `${before.rules.join(', ')}; ${before.presets.join(', ')}; ${before.parts.join(', ')}`);
+      t.equal('the old id is named nowhere', String(JSON.stringify(spec).includes('"clog"')), 'false');
+      t.equal('the spec passes every check', problems(spec), 'none');
+    },
+  ),
+  test(
+    'Deleting a failure mode removes every mention of it, and says what went',
+    'Deleting a cause must not leave a rule pointing at nothing. Its candidates, the quick anomalies that inject it and the parts that link to it go with it, and the page lists each one.',
+    async (t) => {
+      const spec = fresh();
+      const i = spec.failures!.modes.findIndex((x) => x.id === 'clog');
+      const removed = lib.deleteMode(spec, i);
+      t.note(`Removed with it: ${removed.join('; ')}.`);
+      t.equal('what went with it', removed.length, 2 + 1 + 3);
+      t.equal('the id is named nowhere', String(JSON.stringify(spec).includes('"clog"')), 'false');
+      t.equal('the spec passes every check', problems(spec), 'none');
+    },
+  ),
+  test(
+    'Rules added, given a cause, duplicated, moved and deleted on the page keep the spec valid, or name what is missing',
+    'A new rule starts as one that never fires (return 0) on one sensor. Each further step must leave either a valid spec or exactly the one problem the person has to fix, and an each rule duplicated must get ids of its own.',
+    async (t) => {
+      const spec = fresh();
+      const n0 = spec.failures!.rules.length;
+      const i = lib.addRule(spec);
+      t.equal('a new rule: problems', problems(spec), 'none');
+      t.equal('… its id, channel and check', `${spec.failures!.rules[i].id} on ${spec.failures!.rules[i].channels.join(', ')}: ${spec.failures!.rules[i].check}`, 'new-rule on PC: return 0');
+      lib.addCandidate(spec, spec.failures!.rules[i]);
+      t.equal('a candidate with no because yet', problems(spec), `failures.rules[${i}] (new-rule).candidates[0]: needs a because: how this failure would cause the anomaly`);
+      spec.failures!.rules[i].candidates[0].because = 'it reads wrong';
+      t.equal('… once it says why', problems(spec), 'none');
+      const pinned = spec.failures!.rules.findIndex((r) => r.id === 'pinned:{ch}');
+      const copy = lib.duplicateRule(spec, pinned);
+      t.equal('a duplicated each rule: its id and place', `${spec.failures!.rules[copy].id} at ${copy}`, `pinned:copy:{ch} at ${pinned + 1}`);
+      t.equal('… problems', problems(spec), 'none');
+      const errs = await checkFailures(new ChannelSet(validateSpec(spec).spec!), validateSpec(spec).spec!.failures!);
+      t.equal('… and its Lua compiles with the rest', errs.join(' | ') || 'none', 'none');
+      const moved = lib.moveRule(spec, copy, -1);
+      t.equal('moved up one', `${spec.failures!.rules[moved].id} at ${moved}, ${spec.failures!.rules[moved + 1].id} after it`, `pinned:copy:{ch} at ${pinned}, pinned:{ch} after it`);
+      lib.deleteRule(spec, moved);
+      lib.deleteRule(spec, spec.failures!.rules.length - 1);
+      t.equal('both deleted: the rules are as they were', spec.failures!.rules.map((r) => r.id).join(','), fresh().failures!.rules.map((r) => r.id).join(','));
+      t.equal('… count', spec.failures!.rules.length, n0);
+    },
+  ),
+  test(
+    'A failure mode added on the page asks for exactly what it lacks, and each kind of knob starts valid',
+    'The page fills in what it can and leaves the words to the person: a new mode needs its summary, and once the Game Master can inject it, its clues. A knob switched between number, choice and sensor gets the fields that type needs, already valid.',
+    async (t) => {
+      const spec = fresh();
+      const i = lib.addMode(spec);
+      const m = spec.failures!.modes[i];
+      t.equal('a new mode: problems', problems(spec), `failures.modes[${i}] (new-failure): needs a summary: what it is and how it shows`);
+      m.summary = 'Something new.';
+      lib.addSymptoms(m);
+      t.equal('… with symptoms', problems(spec), `failures.modes[${i}] (new-failure).symptoms: needs clues: what an operator should be able to spot`);
+      m.symptoms!.clues = 'Watch PC.';
+      t.equal('… with clues', problems(spec), 'none');
+      lib.addParam(spec, m);
+      lib.addParam(spec, m);
+      t.equal('two knobs added: their keys', m.symptoms!.params!.map((p) => p.key).join(', '), 'amount, amount_2');
+      for (const type of ['number', 'choice', 'channel'] as const) {
+        m.symptoms!.params![1] = lib.paramOfType(m.symptoms!.params![1], type, spec);
+        t.equal(`the second knob as a ${type}: problems`, problems(spec), 'none');
+      }
+      t.equal('choice options as text and back', lib.optionsText(lib.parseOptions('ox: Oxidiser, fu: Fuel, both')), 'ox: Oxidiser, fu: Fuel, both');
+      const removed = lib.removeSymptoms(spec, spec.failures!.modes.find((x) => x.id === 'hard-start')!);
+      t.equal('no longer simulating hard-start also removes its quick anomaly', removed.join('; '), 'the quick anomaly Hard start');
+      t.equal('… problems', problems(spec), 'none');
     },
   ),
 ]);

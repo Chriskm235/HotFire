@@ -1,8 +1,8 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-29T06:41:04.465Z
-- Result: **153 / 153 tests passed** (1070 individual checks)
+- Date: 2026-12-29T06:55:04.511Z
+- Result: **157 / 157 tests passed** (1097 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
 
@@ -1083,10 +1083,10 @@ _HotFire must work with any data source, and the Game Master must be replaceable
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| files found | true | 61 | — | PASS |
+| files found | true | 62 | — | PASS |
 | imports that cross between HotFire and the Game Master (shared may import only shared) | none | none | exact | PASS |
 
-> Read 61 files (38 HotFire, 10 Game Master, 13 shared) and 191 relative imports.
+> Read 62 files (39 HotFire, 10 Game Master, 13 shared) and 193 relative imports.
 
 ## 11 · Timeline: the whole run as block summaries, and scrubbing back through it
 
@@ -2070,11 +2070,11 @@ _The detector runs once per 100 ms monitor window on the main thread. All of a w
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
 | the solid motor: under 2 ms per window | true | 0.079 ms | — | PASS |
-| the biprop: under 2 ms per window | true | 0.370 ms | — | PASS |
+| the biprop: under 2 ms per window | true | 0.378 ms | — | PASS |
 
 > 0.079 ms per window for 13 rules and 11 channels
 
-> 0.370 ms per window for the biprop's 83 rules and 19 channels
+> 0.378 ms per window for the biprop's 83 rules and 19 channels
 
 ## 18 · Game Master simulation from an engine spec
 
@@ -2221,16 +2221,16 @@ _The Game Master runs in a worker and streams live. A second of the solid motor 
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| under 100 ms per simulated second | true | 9.9 ms | — | PASS |
-| the biprop: under 300 ms per simulated second | true | 71.2 ms | — | PASS |
+| under 100 ms per simulated second | true | 9.8 ms | — | PASS |
+| the biprop: under 300 ms per simulated second | true | 73.8 ms | — | PASS |
 
-> 9.9 ms of work per simulated second
+> 9.8 ms of work per simulated second
 
-> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 71.2 ms of work per simulated second
+> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 73.8 ms of work per simulated second
 
-## 19 · Block editor: Lua shown as blocks and written back
+## 19 · Failure library editor: rules, modes and Lua as blocks
 
-Subject: `src/hotfire/blocks/lua-parse.ts, to-blocks.ts, to-lua.ts`
+Subject: `src/hotfire/blocks/lua-parse.ts, to-blocks.ts, to-lua.ts, library-edit.ts`
 
 ### ✅ Every Lua script of both example specs, shown as blocks and written back, means exactly what it did
 
@@ -2344,3 +2344,62 @@ _A script with a syntax error cannot be shown as blocks; the editor keeps it in 
 | local function (a) end  (Lua: script:1: <name> expected near '(') | line 1 | line 1 | exact | PASS |
 | x = 3..4  (Lua: script:1: malformed number near '3..4') | line 1 | line 1 | exact | PASS |
 | x = '\q'  (Lua: script:1: invalid escape sequence near ''\q') | line 1 | line 1 | exact | PASS |
+
+### ✅ Renaming a failure mode renames it in every rule, quick anomaly and schematic part that names it
+
+_A failure mode is named from three other places. If renaming it on the page left one of them behind, the spec would fail its checks, or worse, a part would stop linking to its failure._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| places renamed | 6 | 6 | exact | PASS |
+| rules, presets and parts that name the new id | flow-low:{ch}, pulse-short; fuel-starvation; feed-ox, feed-fu, injector | flow-low:{ch}, pulse-short; fuel-starvation; feed-ox, feed-fu, injector | exact | PASS |
+| the old id is named nowhere | false | false | exact | PASS |
+| the spec passes every check | none | none | exact | PASS |
+
+> clog is named by rules flow-low:{ch}, pulse-short, the quick anomaly fuel-starvation and parts feed-ox, feed-fu, injector.
+
+### ✅ Deleting a failure mode removes every mention of it, and says what went
+
+_Deleting a cause must not leave a rule pointing at nothing. Its candidates, the quick anomalies that inject it and the parts that link to it go with it, and the page lists each one._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| what went with it | 6 | 6 | exact | PASS |
+| the id is named nowhere | false | false | exact | PASS |
+| the spec passes every check | none | none | exact | PASS |
+
+> Removed with it: its candidate in rule flow-low:{ch}; its candidate in rule pulse-short; the quick anomaly Fuel starvation; its link from part feed-ox; its link from part feed-fu; its link from part injector.
+
+### ✅ Rules added, given a cause, duplicated, moved and deleted on the page keep the spec valid, or name what is missing
+
+_A new rule starts as one that never fires (return 0) on one sensor. Each further step must leave either a valid spec or exactly the one problem the person has to fix, and an each rule duplicated must get ids of its own._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| a new rule: problems | none | none | exact | PASS |
+| … its id, channel and check | new-rule on PC: return 0 | new-rule on PC: return 0 | exact | PASS |
+| a candidate with no because yet | failures.rules[27] (new-rule).candidates[0]: needs a because: how this failure would cause the anomaly | failures.rules[27] (new-rule).candidates[0]: needs a because: how this failure would cause the anomaly | exact | PASS |
+| … once it says why | none | none | exact | PASS |
+| a duplicated each rule: its id and place | pinned:copy:{ch} at 1 | pinned:copy:{ch} at 1 | exact | PASS |
+| … problems | none | none | exact | PASS |
+| … and its Lua compiles with the rest | none | none | exact | PASS |
+| moved up one | pinned:copy:{ch} at 0, pinned:{ch} after it | pinned:copy:{ch} at 0, pinned:{ch} after it | exact | PASS |
+| both deleted: the rules are as they were | pinned:{ch},glitch:{ch},frozen:{ch},noisy:{ch},noisy:{ch},noisy:{ch},noisy:{ch},noisy:{ch},pc-low,thrust-low,thrust-high,flow-low:{ch},flow-high:{ch},tank-high:{ch},tank-low:{ch},flow-shut:{ch},burning-shut,temp-high:{ch},no-heating,cell-high,cell-rising,thrust-ringing,vib-tone,hard-start,slow-cutoff,pulse-short,pc-dropout | pinned:{ch},glitch:{ch},frozen:{ch},noisy:{ch},noisy:{ch},noisy:{ch},noisy:{ch},noisy:{ch},pc-low,thrust-low,thrust-high,flow-low:{ch},flow-high:{ch},tank-high:{ch},tank-low:{ch},flow-shut:{ch},burning-shut,temp-high:{ch},no-heating,cell-high,cell-rising,thrust-ringing,vib-tone,hard-start,slow-cutoff,pulse-short,pc-dropout | exact | PASS |
+| … count | 27 | 27 | exact | PASS |
+
+### ✅ A failure mode added on the page asks for exactly what it lacks, and each kind of knob starts valid
+
+_The page fills in what it can and leaves the words to the person: a new mode needs its summary, and once the Game Master can inject it, its clues. A knob switched between number, choice and sensor gets the fields that type needs, already valid._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| a new mode: problems | failures.modes[21] (new-failure): needs a summary: what it is and how it shows | failures.modes[21] (new-failure): needs a summary: what it is and how it shows | exact | PASS |
+| … with symptoms | failures.modes[21] (new-failure).symptoms: needs clues: what an operator should be able to spot | failures.modes[21] (new-failure).symptoms: needs clues: what an operator should be able to spot | exact | PASS |
+| … with clues | none | none | exact | PASS |
+| two knobs added: their keys | amount, amount_2 | amount, amount_2 | exact | PASS |
+| the second knob as a number: problems | none | none | exact | PASS |
+| the second knob as a choice: problems | none | none | exact | PASS |
+| the second knob as a channel: problems | none | none | exact | PASS |
+| choice options as text and back | ox: Oxidiser, fu: Fuel, both | ox: Oxidiser, fu: Fuel, both | exact | PASS |
+| no longer simulating hard-start also removes its quick anomaly | the quick anomaly Hard start | the quick anomaly Hard start | exact | PASS |
+| … problems | none | none | exact | PASS |

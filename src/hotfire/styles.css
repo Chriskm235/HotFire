@@ -596,3 +596,30 @@ svg.schem.se-icon { width: 30px; height: 24px; pointer-events: none; }
 .scripts-blocks[hidden], .scripts-lua[hidden] { display: none; }
 .scripts-blocks .blocklyToolboxDiv { border-right: 1px solid var(--border); }
 .scripts-blocks .blocklyTreeLabel { font: 12px var(--font); }
+.scripts-items h4 { display: flex; align-items: center; justify-content: space-between; }
+.scripts-items button.sub { padding-left: 20px; color: var(--text-secondary); }
+.scripts-items button.sub.on { color: var(--text-primary); }
+.scripts-items button.sub.empty { color: var(--text-tertiary); }
+.scripts-items .lib-add { display: inline; width: auto; font: 600 10px var(--font); letter-spacing: 0; text-transform: none; padding: 1px 6px; border: 1px solid var(--border); color: var(--accent); }
+.scripts-items .lib-none { font-size: 11px; margin: 2px 6px 6px; }
+.scripts-editor { display: grid; gap: 6px; }
+.scripts-editor[hidden] { display: none; }
+.lib-form { display: grid; gap: 8px; padding-bottom: 4px; }
+.lib-form h3 { font-size: 12px; font-weight: 600; margin: 8px 0 0; }
+.lib-form h4 { font-size: 11px; font-weight: 600; margin: 4px 0 0; color: var(--text-secondary); }
+.lib-row { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: end; }
+.lf { display: grid; gap: 2px; font-size: 11px; color: var(--text-secondary); }
+.lf .field { font-size: 12px; padding: 3px 6px; width: 100%; box-sizing: border-box; }
+.lf textarea.field { resize: vertical; font-family: var(--font); min-height: 2.6em; }
+.lf.mono .field { font-family: var(--mono); }
+.lf.w-s { width: 6.5em; } .lf.w-m { width: 12em; } .lf.w-l { width: 19em; } .lf.grow { flex: 1; min-width: 16em; } .lf.full { width: 100%; }
+.lf-check { font-size: 12px; color: var(--text-secondary); display: flex; gap: 5px; align-items: center; padding-bottom: 5px; }
+.lib-actions { margin-top: 6px; align-items: center; }
+.lib-actions .grow { flex: 1; }
+.lib-uses { font-size: 12px; margin: 0; }
+.lib-danger:hover, .lib-danger.armed { color: var(--critical); border-color: var(--critical); }
+.lib-danger.armed { background: rgba(220, 60, 61, 0.12); }
+.lib-back { margin-right: 8px; padding: 1px 8px; font-size: 11px; }
+.lib-note { font-size: 12px; color: var(--text-primary); background: rgba(51, 140, 237, 0.08); border: 1px solid rgba(51, 140, 237, 0.4); border-radius: 6px; padding: 5px 9px; margin: 0 0 4px; }
+.lf.mono { font-family: var(--font); }
+.scripts-head > .lib-form { flex: 1 1 100%; }
