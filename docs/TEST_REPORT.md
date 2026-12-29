@@ -1,8 +1,8 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-29T01:59:49.471Z
-- Result: **125 / 125 tests passed** (795 individual checks)
+- Date: 2026-12-29T02:17:58.009Z
+- Result: **125 / 125 tests passed** (799 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
 
@@ -1733,6 +1733,10 @@ _Derived channels are written as Lua expressions, so a formula must mean what it
 | not (a == 3) or c ~= 2: type | boolean | boolean | exact | PASS |
 | 1e3 * 2.5e-1 | 250 | 250 | ± 1.0000e-12 | PASS |
 | 1e3 * 2.5e-1: type | number | number | exact | PASS |
+| a / (c - c) | 0 | 0 | ± 1.0000e-12 | PASS |
+| a / (c - c): type | number | number | exact | PASS |
+| a % 0 | 0 | 0 | ± 1.0000e-12 | PASS |
+| a % 0: type | number | number | exact | PASS |
 | math.pi | 3.1415927 | 3.1415927 | ± 0 | PASS |
 | "a &&& b" is refused | true | "&" is not Lua: use not, and, or | — | PASS |
 | "a -- a comment" is refused | true | comments are not allowed in a formula | — | PASS |
@@ -1776,7 +1780,7 @@ _Engineers will write their own formulas. Every operator the formula language ha
 | D2 on the GPU vs float64 (1,024 values) | CPU float64 reference | worst error 1.4659e-4 at [560] | ± 0.03928434 | PASS |
 | D3 on the GPU vs float64 (1,024 values) | CPU float64 reference | worst error 2.0026e-4 at [193] | ± 0.01717002 | PASS |
 | D4 on the GPU vs float64 (1,024 values) | CPU float64 reference | worst error 0 at [0] | ± 1.0000e-5 | PASS |
-| a division by zero (±∞ or NaN) is written as 0 | true | checked every sample | — | PASS |
+| a division by zero is exactly 0 on every sample | true | checked every sample | — | PASS |
 
 ### ✅ A bundle file round-trips: export, then import, gives the same spec and the same channels
 

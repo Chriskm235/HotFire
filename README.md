@@ -74,7 +74,7 @@ Everything HotFire knows about an engine comes from its engine spec: one JSON do
   "expression": "LC_F / ((FM_OX + FM_FU) * 0.001 * g0)", "when": "FM_OX >= minFlow and FM_FU >= minFlow" }
 ```
 
-**Formulas are compiled to WGSL.** HotFire parses each expression (Lua 5.4 syntax and precedence: `+ − * / % ^`, comparisons, `and or not`, `math.sqrt`, `abs`, `exp`, `log`, `floor`, `ceil`, `min`, `max`, `pi`), checks its type and every name in it, and generates the derived-channel compute shader from the spec. A result that is ±∞ or NaN is written as 0. The tests check the generated shader against a float64 evaluation of the same formulas.
+**Formulas are compiled to WGSL.** HotFire parses each expression (Lua 5.4 syntax and precedence: `+ − * / % ^`, comparisons, `and or not`, `math.sqrt`, `abs`, `exp`, `log`, `floor`, `ceil`, `min`, `max`, `pi`), checks its type and every name in it, and generates the derived-channel compute shader from the spec. Division (and `%`) by zero gives 0, defined that way on both the GPU and the CPU because WGSL leaves it to the GPU; any other ±∞ or NaN result is written as 0. The tests check the generated shader against a float64 evaluation of the same formulas.
 
 **The Engine spec tab** shows the spec running now, as editable tables. Every edit re-runs the same checks a bundle gets on import, and lists any problem by field (*derived[0] (OF): expression "FM_OX / / FM_FU": unexpected "/" (at character 9)*). **Apply and reload** keeps the spec in this browser and restarts HotFire on it; **Export bundle** downloads it; **Import bundle** loads one into the editor, problems and all, so they can be fixed there. `#spec` opens the tab.
 
@@ -252,7 +252,7 @@ The tests are written to be read by an engineer who does not write WebGPU. Each 
 
 Expected values are either worked out by hand in the test file or come from a deliberately simple **float64 CPU reference** ([`src/testing/reference.ts`](src/testing/reference.ts)). The tests call the **production shaders**, with no mocks, through a thin wrapper ([`src/testing/gpu-kit.ts`](src/testing/gpu-kit.ts)).
 
-125 tests and 795 checks in 15 suites ([`src/testing/specs/`](src/testing/specs)). Highlights:
+125 tests and 799 checks in 15 suites ([`src/testing/specs/`](src/testing/specs)). Highlights:
 
 - **Numerical stability.** On a 10⁶ offset with σ = 1 noise, the naive float32 formula `E[x²] − E[x]²` returns a variance of 255,852,544. The shader's shifted Welford/Chan reduction matches float64 to 8 significant digits. The test shows both numbers.
 - **Parallel edge cases.** Window lengths of 1, 255, 256, 257, 4095, 4096, 4097 and 8193 (the workgroup and chunk boundaries). Ring buffers that wrap. Empty windows. Each of 4 channels in one dispatch must see only its own data.

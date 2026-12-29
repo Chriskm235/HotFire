@@ -227,6 +227,18 @@ fn at(ch : u32, i : u32) -> u32 {
   return ch * (p.capMask + 1u) + ((p.head + i) & p.capMask);
 }
 
+/** a / b, and 0 for b = 0: WGSL leaves float division by zero to the GPU (lavapipe gives tiny denormals, not ∞). */
+fn hf_div(a : f32, b : f32) -> f32 {
+  if (b == 0.0) { return 0.0; }
+  return a / b;
+}
+
+/** Lua's floored a % b, and 0 for b = 0. */
+fn hf_mod(a : f32, b : f32) -> f32 {
+  if (b == 0.0) { return 0.0; }
+  return a - b * floor(a / b);
+}
+
 /** x, or 0 if x is ±∞ or NaN (checked on the bits: compilers may assume floats are finite). */
 fn finite(x : f32) -> f32 {
   if ((bitcast<u32>(x) & 0x7f800000u) == 0x7f800000u) { return 0.0; }

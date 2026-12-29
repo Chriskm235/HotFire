@@ -263,8 +263,9 @@ export function evaluate(n: Node, env: (id: string) => number): number | boolean
         case '+': return a + b;
         case '-': return a - b;
         case '*': return a * b;
-        case '/': return a / b;
-        case '%': return a - Math.floor(a / b) * b;
+        // division by zero is 0 (WGSL leaves it to the GPU, so both sides define it the same way)
+        case '/': return b === 0 ? 0 : a / b;
+        case '%': return b === 0 ? 0 : a - Math.floor(a / b) * b;
         case '^': return a ** b;
         case '<': return a < b;
         case '<=': return a <= b;
@@ -312,7 +313,8 @@ export function toWgsl(n: Node, name: (id: string) => string): string {
         case 'and': return `(${a} && ${b})`;
         case 'or': return `(${a} || ${b})`;
         case '~=': return `(${a} != ${b})`;
-        case '%': return `(${a} - ${b} * floor(${a} / ${b}))`;
+        case '/': return `hf_div(${a}, ${b})`;
+        case '%': return `hf_mod(${a}, ${b})`;
         case '^':
           // small whole powers multiply out (WGSL's pow is undefined for a negative base)
           if (n.b.k === 'num' && Number.isInteger(n.b.v) && n.b.v >= 1 && n.b.v <= 4) return `(${Array(n.b.v).fill(a).join(' * ')})`;

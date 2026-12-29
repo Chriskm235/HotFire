@@ -146,6 +146,8 @@ export const engineSpecSuite = suite('15 · Engine spec: any engine, from one bu
         ['a > c and b < 0', true],
         ['not (a == 3) or c ~= 2', false],
         ['1e3 * 2.5e-1', 250],
+        ['a / (c - c)', 0],
+        ['a % 0', 0],
       ];
       for (const [src, want] of cases) {
         const n = parse(src);
@@ -240,7 +242,7 @@ export const engineSpecSuite = suite('15 · Engine spec: any engine, from one bu
         return v;
       });
       const { gpu } = await checkDerived(t, set, rows, 1e-5);
-      t.isTrue('a division by zero (±∞ or NaN) is written as 0', gpu[set.index('D4')].every((v) => v === 0), 'checked every sample');
+      t.isTrue('a division by zero is exactly 0 on every sample', gpu[set.index('D4')].every((v) => v === 0), 'checked every sample');
     },
   ),
 
