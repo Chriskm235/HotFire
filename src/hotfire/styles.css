@@ -623,3 +623,6 @@ svg.schem.se-icon { width: 30px; height: 24px; pointer-events: none; }
 .lib-note { font-size: 12px; color: var(--text-primary); background: rgba(51, 140, 237, 0.08); border: 1px solid rgba(51, 140, 237, 0.4); border-radius: 6px; padding: 5px 9px; margin: 0 0 4px; }
 .lf.mono { font-family: var(--font); }
 .scripts-head > .lib-form { flex: 1 1 100%; }
+.lib-card { border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px 8px; display: grid; gap: 6px; }
+.lib-tools { margin-left: auto; display: flex; gap: 4px; padding-bottom: 1px; }
+.lib-label { font-size: 11px; color: var(--text-tertiary); width: 4.5em; padding-bottom: 6px; }

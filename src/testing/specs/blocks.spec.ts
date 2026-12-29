@@ -14,6 +14,7 @@ import { workspaceToLua } from '../../hotfire/blocks/to-lua';
 import { scriptsOf } from '../../hotfire/blocks/scripts-panel';
 import * as lib from '../../hotfire/blocks/library-edit';
 import { checkFailures } from '../../hotfire/detect/lua-host';
+import { checkSimulation } from '../../gamemaster/sim/spec-sim';
 import { ChannelSet } from '../../shared/spec/channel-set';
 import type { EngineSpec } from '../../shared/spec/types';
 import { validateSpec } from '../../shared/spec/validate';
@@ -336,6 +337,63 @@ export const blocksSuite = suite('19 · Failure library editor: rules, modes and
       const removed = lib.removeSymptoms(spec, spec.failures!.modes.find((x) => x.id === 'hard-start')!);
       t.equal('no longer simulating hard-start also removes its quick anomaly', removed.join('; '), 'the quick anomaly Hard start');
       t.equal('… problems', problems(spec), 'none');
+    },
+  ),
+  test(
+    'Phases added, moved and deleted on the page keep the test sequence valid, and a phase named in Lua is found',
+    'A spec with no simulation gets a minimal one the Game Master can run. A new phase starts as one second of no firing with an id of its own. Renaming a phase does not reach into Lua, so the page names every script that still quotes the old id.',
+    async (t) => {
+      const bare = fresh();
+      delete bare.simulation;
+      delete bare.failures;
+      lib.startSimulation(bare);
+      t.equal('a simulation started from nothing: problems', problems(bare), 'none');
+      t.equal('… and the Game Master runs it', (await checkSimulation(validateSpec(bare).spec!)).join(' | ') || 'none', 'none');
+      const spec = fresh();
+      const ids = () => spec.simulation!.phases.map((p) => p.id).join(',');
+      const i = lib.addPhase(spec);
+      const p = spec.simulation!.phases[i];
+      t.equal('a new phase', `${p.id} "${p.name}" ${p.seconds} s, command ${p.command}`, 'phase "PHASE" 1 s, command 0');
+      t.equal('… problems', problems(spec), 'none');
+      t.equal('a second one gets its own id', spec.simulation!.phases[lib.addPhase(spec)].id, 'phase_2');
+      const j = lib.movePhase(spec, i, -1);
+      t.equal('moved up one', ids(), 'prefire,burn,coast,pulse,phase,purge,phase_2');
+      t.equal('moved past the top stays at the top', lib.movePhase(spec, j, -99) + ' ' + ids(), '0 phase,prefire,burn,coast,pulse,purge,phase_2');
+      spec.simulation!.phases.splice(0, 1);
+      spec.simulation!.phases.pop();
+      t.equal('both deleted: the phases are as they were', ids(), fresh().simulation!.phases.map((x) => x.id).join(','));
+      t.equal('the biprop names no phase id in its Lua', spec.simulation!.phases.map((x) => lib.phaseMentions(spec, x.id).length).join(','), '0,0,0,0,0');
+      spec.simulation!.model = spec.simulation!.model.replace('function step()', "function step()\n  if phase == 'burn' then end");
+      t.equal('… one that does is found', lib.phaseMentions(spec, 'burn').join('; '), 'the model');
+      t.equal('… and only by its whole id', lib.phaseMentions(spec, 'bur').join('; ') || 'none', 'none');
+      t.equal('the edited spec still runs', (await checkSimulation(validateSpec(spec).spec!)).join(' | ') || 'none', 'none');
+    },
+  ),
+  test(
+    'Quick anomalies added, pointed at another mode, moved and deleted on the page keep the spec valid',
+    'A new quick anomaly injects the first simulated failure mode that has none yet. Pointing one at another mode drops the knob values that mode does not have, so the spec never names a knob that does not exist.',
+    async (t) => {
+      const spec = fresh();
+      const ids = () => (spec.simulation!.presets ?? []).map((p) => `${p.id}:${p.mode}`).join(',');
+      const i = lib.addPreset(spec);
+      t.equal('a new quick anomaly', ids(), 'hard-start:hard-start,fuel-starvation:clog,sensor-open:sensor-open');
+      t.equal('… its button', spec.simulation!.presets![i].label, spec.failures!.modes.find((m) => m.id === 'sensor-open')!.name);
+      t.equal('… problems', problems(spec), 'none');
+      const fs = spec.simulation!.presets!.findIndex((p) => p.id === 'fuel-starvation');
+      const keep = Object.keys(spec.simulation!.presets![fs].params!).filter((k) => spec.failures!.modes.find((m) => m.id === 'leak')!.symptoms!.params!.some((q) => q.key === k));
+      lib.setPresetMode(spec, fs, 'leak');
+      t.equal('clog → leak keeps only the knobs a leak has', Object.keys(spec.simulation!.presets![fs].params ?? {}).join(',') || 'none', keep.join(',') || 'none');
+      t.equal('… problems', problems(spec), 'none');
+      lib.setPresetMode(spec, fs, 'hard-start');
+      t.equal('… → hard-start: no knob of the clog is left', JSON.stringify(spec.simulation!.presets![fs].params ?? {}), '{}');
+      t.equal('… problems', problems(spec), 'none');
+      t.equal('moved to the top', lib.movePreset(spec, i, -5) + ' ' + ids(), '0 sensor-open:sensor-open,hard-start:hard-start,fuel-starvation:hard-start');
+      t.equal('… and the Game Master runs it', (await checkSimulation(validateSpec(spec).spec!)).join(' | ') || 'none', 'none');
+      for (let k = spec.simulation!.presets!.length - 1; k >= 0; k--) lib.deletePreset(spec, k);
+      t.equal('all deleted: the spec has no presets list', String('presets' in spec.simulation!), 'false');
+      t.equal('… problems', problems(spec), 'none');
+      delete spec.failures;
+      t.equal('with nothing to inject, none is added', lib.addPreset(spec), -1);
     },
   ),
 ]);

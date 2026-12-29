@@ -1,8 +1,8 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-29T06:55:04.511Z
-- Result: **157 / 157 tests passed** (1097 individual checks)
+- Date: 2026-12-29T08:30:30.893Z
+- Result: **159 / 159 tests passed** (1121 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
 
@@ -2069,12 +2069,12 @@ _The detector runs once per 100 ms monitor window on the main thread. All of a w
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| the solid motor: under 2 ms per window | true | 0.079 ms | — | PASS |
-| the biprop: under 2 ms per window | true | 0.378 ms | — | PASS |
+| the solid motor: under 2 ms per window | true | 0.078 ms | — | PASS |
+| the biprop: under 2 ms per window | true | 0.355 ms | — | PASS |
 
-> 0.079 ms per window for 13 rules and 11 channels
+> 0.078 ms per window for 13 rules and 11 channels
 
-> 0.378 ms per window for the biprop's 83 rules and 19 channels
+> 0.355 ms per window for the biprop's 83 rules and 19 channels
 
 ## 18 · Game Master simulation from an engine spec
 
@@ -2221,12 +2221,12 @@ _The Game Master runs in a worker and streams live. A second of the solid motor 
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| under 100 ms per simulated second | true | 9.8 ms | — | PASS |
-| the biprop: under 300 ms per simulated second | true | 73.8 ms | — | PASS |
+| under 100 ms per simulated second | true | 10.3 ms | — | PASS |
+| the biprop: under 300 ms per simulated second | true | 72.6 ms | — | PASS |
 
-> 9.8 ms of work per simulated second
+> 10.3 ms of work per simulated second
 
-> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 73.8 ms of work per simulated second
+> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 72.6 ms of work per simulated second
 
 ## 19 · Failure library editor: rules, modes and Lua as blocks
 
@@ -2403,3 +2403,41 @@ _The page fills in what it can and leaves the words to the person: a new mode ne
 | choice options as text and back | ox: Oxidiser, fu: Fuel, both | ox: Oxidiser, fu: Fuel, both | exact | PASS |
 | no longer simulating hard-start also removes its quick anomaly | the quick anomaly Hard start | the quick anomaly Hard start | exact | PASS |
 | … problems | none | none | exact | PASS |
+
+### ✅ Phases added, moved and deleted on the page keep the test sequence valid, and a phase named in Lua is found
+
+_A spec with no simulation gets a minimal one the Game Master can run. A new phase starts as one second of no firing with an id of its own. Renaming a phase does not reach into Lua, so the page names every script that still quotes the old id._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| a simulation started from nothing: problems | none | none | exact | PASS |
+| … and the Game Master runs it | none | none | exact | PASS |
+| a new phase | phase "PHASE" 1 s, command 0 | phase "PHASE" 1 s, command 0 | exact | PASS |
+| … problems | none | none | exact | PASS |
+| a second one gets its own id | phase_2 | phase_2 | exact | PASS |
+| moved up one | prefire,burn,coast,pulse,phase,purge,phase_2 | prefire,burn,coast,pulse,phase,purge,phase_2 | exact | PASS |
+| moved past the top stays at the top | 0 phase,prefire,burn,coast,pulse,purge,phase_2 | 0 phase,prefire,burn,coast,pulse,purge,phase_2 | exact | PASS |
+| both deleted: the phases are as they were | prefire,burn,coast,pulse,purge | prefire,burn,coast,pulse,purge | exact | PASS |
+| the biprop names no phase id in its Lua | 0,0,0,0,0 | 0,0,0,0,0 | exact | PASS |
+| … one that does is found | the model | the model | exact | PASS |
+| … and only by its whole id | none | none | exact | PASS |
+| the edited spec still runs | none | none | exact | PASS |
+
+### ✅ Quick anomalies added, pointed at another mode, moved and deleted on the page keep the spec valid
+
+_A new quick anomaly injects the first simulated failure mode that has none yet. Pointing one at another mode drops the knob values that mode does not have, so the spec never names a knob that does not exist._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| a new quick anomaly | hard-start:hard-start,fuel-starvation:clog,sensor-open:sensor-open | hard-start:hard-start,fuel-starvation:clog,sensor-open:sensor-open | exact | PASS |
+| … its button | Sensor open circuit | Sensor open circuit | exact | PASS |
+| … problems | none | none | exact | PASS |
+| clog → leak keeps only the knobs a leak has | side,location | side,location | exact | PASS |
+| … problems | none | none | exact | PASS |
+| … → hard-start: no knob of the clog is left | {} | {} | exact | PASS |
+| … problems | none | none | exact | PASS |
+| moved to the top | 0 sensor-open:sensor-open,hard-start:hard-start,fuel-starvation:hard-start | 0 sensor-open:sensor-open,hard-start:hard-start,fuel-starvation:hard-start | exact | PASS |
+| … and the Game Master runs it | none | none | exact | PASS |
+| all deleted: the spec has no presets list | false | false | exact | PASS |
+| … problems | none | none | exact | PASS |
+| with nothing to inject, none is added | -1 | -1 | exact | PASS |

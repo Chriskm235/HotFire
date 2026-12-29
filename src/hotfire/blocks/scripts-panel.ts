@@ -105,11 +105,7 @@ interface Entry {
 
 function entriesOf(spec: EngineSpec): Entry[] {
   const out: Entry[] = [];
-  const f = spec.failures;
-  if (!f) {
-    if (spec.simulation) out.push({ key: 'simulation.model', label: 'Model', group: 'Simulation (Game Master)', sub: false, find: 'model' });
-    return out;
-  }
+  const f = spec.failures ?? { modes: [], rules: [] };
   f.modes.forEach((m, i) => {
     out.push({ key: `mode:${i}`, label: m.id, group: 'Failure modes', sub: false, find: `${m.id} ${m.name}` });
     if (m.symptoms)
@@ -121,12 +117,18 @@ function entriesOf(spec: EngineSpec): Entry[] {
     out.push({ key: `failures.rules.${i}.check`, label: 'check', group: 'Rules', sub: true, find: `${r.id} ${r.title} check` });
     r.candidates.forEach((c, j) => out.push({ key: `failures.rules.${i}.candidates.${j}.test`, label: `test: ${c.mode}`, group: 'Rules', sub: true, find: `${r.id} ${r.title} test ${c.mode}` }));
   });
-  out.push({ key: 'failures.library', label: 'Shared library', group: 'Shared code', sub: false, find: 'shared library' });
-  if (spec.simulation) out.push({ key: 'simulation.model', label: 'Model', group: 'Simulation (Game Master)', sub: false, find: 'model' });
+  if (spec.failures) out.push({ key: 'failures.library', label: 'Shared library', group: 'Shared code', sub: false, find: 'shared library' });
+  if (spec.simulation) {
+    const g = 'Simulation (Game Master)';
+    out.push({ key: 'sim:sequence', label: 'Test sequence', group: g, sub: false, find: 'test sequence phases rates console' });
+    out.push({ key: 'sim:presets', label: 'Quick anomalies', group: g, sub: false, find: 'quick anomalies presets' });
+    out.push({ key: 'simulation.model', label: 'Model', group: g, sub: false, find: 'model' });
+  }
   return out;
 }
 
-type Kind = 'str' | 'opt' | 'num' | 'list' | 'optlist' | 'bool' | 'options' | 'json';
+type Kind = 'str' | 'opt' | 'num' | 'list' | 'optlist' | 'bool' | 'notfalse' | 'tri' | 'options' | 'json';
+const SIM = 'Simulation (Game Master)';
 
 export class ScriptsPanel {
   private host: HTMLElement | null = null;
@@ -150,16 +152,9 @@ export class ScriptsPanel {
     const entries = entriesOf(d);
     if (!entries.some((e) => e.key === this.selected)) this.selected = entries[0]?.key ?? '';
     host.innerHTML = `
-      <h2>Failure library and scripts <span class="muted">· failure modes, rules and their Lua, as blocks or as Lua</span></h2>
+      <h2>Failure library, simulation and scripts <span class="muted">· failure modes, rules, the Game Master's test sequence and quick anomalies, and their Lua as blocks or as Lua</span></h2>
       <p class="muted">A <b>failure mode</b> is a possible cause; a <b>rule</b> is an anomaly the detector looks for, with the causes that could explain it. Every check, test, symptom and model is Lua (<a href="https://github.com/Chriskm235/HotFire/blob/main/docs/FAILURES.md" target="_blank" rel="noopener">failure library</a>, <a href="https://github.com/Chriskm235/HotFire/blob/main/docs/SIMULATION.md" target="_blank" rel="noopener">simulation</a>). The block view is made from that Lua each time a script is opened and writes Lua back as you edit, so the bundle file stays plain Lua. Moving blocks around or only looking changes nothing.</p>
-      ${
-        d.failures
-          ? ''
-          : `<div class="se-empty"><p>This spec has no failure library yet: HotFire checks its redlines but runs no detector.</p><button type="button" data-do="start-library">Start a failure library</button></div>`
-      }
-      ${
-        entries.length
-          ? `<div class="scripts">
+      <div class="scripts">
         <nav class="scripts-list" aria-label="Failure modes, rules and scripts">
           <input class="field scripts-filter" type="search" placeholder="Filter" aria-label="Filter the list" value="${esc(this.filter)}" />
           <div class="scripts-items"></div>
@@ -176,11 +171,8 @@ export class ScriptsPanel {
             <textarea class="scripts-lua" spellcheck="false" aria-label="Lua"></textarea>
           </div>
         </div>
-      </div>`
-          : ''
-      }`;
+      </div>`;
     host.addEventListener('click', this.onClick);
-    if (!entries.length) return;
     host.querySelector('.scripts-filter')!.addEventListener('input', (e) => {
       this.filter = (e.target as HTMLInputElement).value;
       this.drawList();
@@ -218,22 +210,28 @@ export class ScriptsPanel {
     const add: Record<string, string> = {
       'Failure modes': `<button type="button" class="lib-add" data-do="add-mode" title="Add a failure mode">+ mode</button>`,
       Rules: `<button type="button" class="lib-add" data-do="add-rule" title="Add a rule">+ rule</button>`,
+      [SIM]: d.simulation ? '' : `<button type="button" class="lib-add" data-do="start-sim" title="Give this engine a Game Master simulation">+ start</button>`,
     };
     let group = '';
     let html = '';
-    const groups = d.failures ? ['Failure modes', 'Rules'] : [];
+    const groups = ['Failure modes', 'Rules', SIM];
     for (const e of entriesOf(d)) {
       if (q && !e.find.toLowerCase().includes(q)) continue;
       if (e.group !== group) {
         group = e.group;
         html += `<h4>${esc(group)}${add[group] ?? ''}</h4>`;
       }
-      const isScript = !/^(mode|rule):/.test(e.key);
+      const isScript = !/^(mode|rule|sim):/.test(e.key);
       const empty = isScript && !this.text(e.key).trim();
       html += `<button type="button" class="${e.key === this.selected ? 'on' : ''}${empty ? ' empty' : ''}${e.sub ? ' sub' : ''}" data-key="${esc(e.key)}" title="${esc(e.label)}${empty ? ' (none yet)' : ''}">${esc(e.label)}</button>`;
     }
     // a group with nothing in it still offers its + button
-    for (const g of groups) if (!html.includes(`<h4>${esc(g)}`) && !q) html += `<h4>${esc(g)}${add[g]}</h4><p class="muted lib-none">None yet.</p>`;
+    const none: Record<string, string> = {
+      'Failure modes': d.failures ? 'None yet.' : 'No failure library yet: HotFire checks the redlines but runs no detector.',
+      Rules: 'None yet.',
+      [SIM]: 'None: the Game Master cannot run this engine.',
+    };
+    for (const g of groups) if (!html.includes(`<h4>${esc(g)}`) && !q) html += `<h4>${esc(g)}${add[g]}</h4><p class="muted lib-none">${none[g]}</p>`;
     list.innerHTML = html || '<p class="muted">Nothing matches.</p>';
   }
 
@@ -248,10 +246,17 @@ export class ScriptsPanel {
     const editor = h.querySelector<HTMLElement>('.scripts-editor')!;
     const d = this.spec.draft();
     const m = /^(mode|rule):(\d+)$/.exec(key);
-    if (m) {
+    if (m || key.startsWith('sim:') || key === '') {
       editor.hidden = true;
-      const i = Number(m[2]);
-      head.innerHTML = m[1] === 'mode' ? this.modeForm(d, i) : this.ruleForm(d, i);
+      head.innerHTML = m
+        ? m[1] === 'mode'
+          ? this.modeForm(d, Number(m[2]))
+          : this.ruleForm(d, Number(m[2]))
+        : key === 'sim:sequence'
+          ? this.sequenceForm(d)
+          : key === 'sim:presets'
+            ? this.presetsForm(d)
+            : '<p class="muted">Add a failure mode or a rule to start a failure library, or start a Game Master simulation.</p>';
       return;
     }
     editor.hidden = false;
@@ -284,8 +289,104 @@ export class ScriptsPanel {
       .join('')}</select></label>`;
   }
 
-  private check(path: string, label: string): string {
-    return `<label class="lf-check"><input type="checkbox" data-f="${esc(path)}" data-kind="bool"${getPath(this.spec.draft(), path) === true ? ' checked' : ''} /> ${esc(label)}</label>`;
+  /** A box: `bool` is ticked when true (absent = false); `notfalse` is ticked unless false (absent = true). */
+  private check(path: string, label: string, kind: 'bool' | 'notfalse' = 'bool'): string {
+    const v = getPath(this.spec.draft(), path);
+    const on = kind === 'bool' ? v === true : v !== false;
+    return `<label class="lf-check"><input type="checkbox" data-f="${esc(path)}" data-kind="${kind}"${on ? ' checked' : ''} /> ${esc(label)}</label>`;
+  }
+
+  private sequenceForm(d: EngineSpec): string {
+    const sim = d.simulation!;
+    const total = sim.phases.reduce((a, p) => a + (Number(p.seconds) || 0), 0);
+    const rows = sim.phases
+      .map((p, i) => {
+        const at = `simulation.phases.${i}`;
+        const uses = lib.phaseMentions(d, p.id);
+        return `<div class="lib-card">
+          <div class="lib-row">
+            ${this.input(`${at}.id`, 'str', 'ID', { cls: 'w-m mono', old: p.id })}
+            ${this.input(`${at}.name`, 'str', 'Status text', { cls: 'grow' })}
+            ${this.input(`${at}.label`, 'opt', 'Menu name', { cls: 'w-l', placeholder: 'the status text' })}
+            ${this.input(`${at}.seconds`, 'num', 'seconds', { cls: 'w-s' })}
+            ${this.select(`${at}.command`, 'num', 'Firing command', [['0', '0 · off'], ['1', '1 · on']])}
+            <label class="lf-check"><input type="checkbox" data-do="pulse" data-i="${i}"${p.pulse ? ' checked' : ''} /> pulsed</label>
+            ${p.pulse ? this.input(`${at}.pulse.on`, 'num', 'on, s', { cls: 'w-s' }) + this.input(`${at}.pulse.off`, 'num', 'off, s', { cls: 'w-s' }) : ''}
+            ${this.check(`${at}.hold`, 'can be held', 'notfalse')}
+            <span class="lib-tools">
+              <button type="button" data-do="up-phase" data-i="${i}"${i === 0 ? ' disabled' : ''} aria-label="Move up">↑</button>
+              <button type="button" data-do="down-phase" data-i="${i}"${i === sim.phases.length - 1 ? ' disabled' : ''} aria-label="Move down">↓</button>
+              <button type="button" class="row-del" data-do="del-phase" data-i="${i}"${sim.phases.length === 1 ? ' disabled title="The sequence needs a phase"' : ''} aria-label="Remove phase ${esc(p.id)}" title="Remove">✕</button>
+            </span>
+          </div>
+          ${uses.length ? `<p class="muted lib-uses">Named in Lua by ${esc(uses.join(', '))}: renaming the phase does not change the scripts.</p>` : ''}
+        </div>`;
+      })
+      .join('');
+    return `
+      <div class="lib-form">
+        <div class="scripts-title"><b>Test sequence</b> <code>simulation</code></div>
+        <p class="muted lib-uses">The Game Master loops through these phases, or holds the stand in one. The model reads the phase as <code>phase</code> and <code>tPhase</code>, and the firing command as <code>command</code>.</p>
+        <div class="lib-row">
+          ${this.input('simulation.sampleRate', 'num', 'Samples per second', { cls: 'w-m' })}
+          ${this.input('simulation.modelRate', 'num', 'Model steps per second', { cls: 'w-m', placeholder: '1000' })}
+          ${this.check('simulation.console', 'offer the operator console (the biprop stand’s sensors)')}
+        </div>
+        <h3>Phases <span class="muted">· one pass is ${esc(String(Math.round(total * 1000) / 1000))} s</span></h3>
+        ${rows}
+        <div class="inline-row lib-actions"><button type="button" data-do="add-phase">+ Add phase</button><button type="button" data-key="simulation.model">Edit the model</button></div>
+      </div>`;
+  }
+
+  private presetsForm(d: EngineSpec): string {
+    const presets = d.simulation!.presets ?? [];
+    const modes = lib.injectable(d);
+    const modeOpts: Array<[string, string]> = modes.map((m) => [m.id, `${m.id} · ${m.name}`]);
+    const sensors: Array<[string, string]> = [['', '(its default)'], ...d.sensors.map((x): [string, string] => [x.id, x.id])];
+    const cards = presets
+      .map((p, i) => {
+        const at = `simulation.presets.${i}`;
+        const m = d.failures?.modes.find((x) => x.id === p.mode);
+        const knobs = (m?.symptoms?.params ?? [])
+          .map((q) => {
+            const pa = `${at}.params.${q.key}`;
+            if (q.type === 'number') return this.input(pa, 'num', `${q.label}${q.unit ? `, ${q.unit}` : ''}`, { cls: 'w-m', placeholder: `${q.default} (default)` });
+            if (q.type === 'choice') return this.select(pa, 'opt', q.label, [['', `(its default: ${q.default})`], ...q.options.map((o): [string, string] => [o.value, o.label])], 'w-m');
+            return this.select(pa, 'opt', q.label, sensors, 'w-m');
+          })
+          .join('');
+        const t = m?.symptoms?.timing ?? {};
+        const def = (v: unknown, unit = 's') => (v === undefined ? 'its own' : `its own: ${String(v)} ${unit}`);
+        return `<div class="lib-card">
+          <div class="lib-row">
+            ${this.input(`${at}.id`, 'str', 'ID', { cls: 'w-m mono' })}
+            ${this.input(`${at}.label`, 'str', 'Button', { cls: 'w-m' })}
+            ${this.input(`${at}.title`, 'opt', 'Tooltip: what it does', { cls: 'grow' })}
+            ${this.select(`${at}.mode`, 'str', 'Injects', modeOpts, 'w-l')}
+            <span class="lib-tools">
+              <button type="button" data-do="up-preset" data-i="${i}"${i === 0 ? ' disabled' : ''} aria-label="Move up">↑</button>
+              <button type="button" data-do="down-preset" data-i="${i}"${i === presets.length - 1 ? ' disabled' : ''} aria-label="Move down">↓</button>
+              <button type="button" class="row-del" data-do="del-preset" data-i="${i}" aria-label="Remove ${esc(p.label)}" title="Remove">✕</button>
+            </span>
+          </div>
+          ${knobs ? `<div class="lib-row"><span class="lib-label">Knobs</span>${knobs}</div>` : ''}
+          <div class="lib-row"><span class="lib-label">Timing</span>
+            ${this.select(`${at}.timing.start`, 'opt', 'Starts', [['', `its own (${t.start ?? 'now'})`], ['now', 'now'], ['next-ignition', 'at the next ignition'], ['firing', 'whenever firing']])}
+            ${this.input(`${at}.timing.delayS`, 'num', 'delay, s', { cls: 'w-s', placeholder: def(t.delayS) })}
+            ${this.input(`${at}.timing.rampS`, 'num', 'ramp, s', { cls: 'w-s', placeholder: def(t.rampS) })}
+            ${this.input(`${at}.timing.durationS`, 'num', 'lasts, s', { cls: 'w-s', placeholder: def(t.durationS) })}
+            ${this.select(`${at}.timing.endAtShutdown`, 'tri', 'Ends at shutdown', [['', `its own (${t.endAtShutdown ? 'yes' : 'no'})`], ['true', 'yes'], ['false', 'no']])}
+          </div>
+        </div>`;
+      })
+      .join('');
+    return `
+      <div class="lib-form">
+        <div class="scripts-title"><b>Quick anomalies</b> <code>simulation.presets</code></div>
+        <p class="muted lib-uses">One-click buttons on the Game Master's failure tab: each injects one failure mode with its knobs and timing set. An empty field keeps the mode's own value.</p>
+        ${cards || '<p class="muted">None yet.</p>'}
+        <div class="inline-row lib-actions"><button type="button" data-do="add-preset"${modes.length ? '' : ' disabled title="No failure mode has symptoms yet: give one symptoms first"'}>+ Add quick anomaly</button></div>
+      </div>`;
   }
 
   private danger(act: string, label: string, i: number | string = ''): string {
@@ -412,6 +513,8 @@ export class ScriptsPanel {
   // ── form edits ────────────────────────────────────────────────────────────
   private parse(kind: Kind, el: HTMLInputElement): unknown {
     if (kind === 'bool') return el.checked ? true : undefined;
+    if (kind === 'notfalse') return el.checked ? undefined : false;
+    if (kind === 'tri') return el.value === '' ? undefined : el.value === 'true';
     const t = el.value.trim();
     switch (kind) {
       case 'str':
@@ -456,11 +559,24 @@ export class ScriptsPanel {
       const params = d.failures!.modes[Number(pm[1])].symptoms!.params!;
       const j = Number(pm[2]);
       params[j] = lib.paramOfType(params[j], el.value as 'number' | 'choice' | 'channel', d);
-    } else if (!(committed && isText)) setPath(d as unknown as Obj, path, this.parse(kind, el));
+    } else if (/^simulation\.presets\.\d+\.mode$/.test(path)) lib.setPresetMode(d, Number(path.split('.')[2]), el.value);
+    else if (!(committed && isText)) setPath(d as unknown as Obj, path, this.parse(kind, el));
     // a failure mode renamed: rename it wherever it is named, once the edit is done
     if (committed && el.dataset.old !== undefined && /^failures\.modes\.\d+\.id$/.test(path)) {
       lib.renameMode(d, el.dataset.old, el.value.trim());
       el.dataset.old = el.value.trim();
+    }
+    // a phase renamed: Lua that tests for the old name is not rewritten, so say where it is
+    if (committed && el.dataset.old !== undefined && /^simulation\.phases\.\d+\.id$/.test(path)) {
+      const old = el.dataset.old;
+      el.dataset.old = el.value.trim();
+      const left = old && old !== el.value.trim() ? lib.phaseMentions(d, old) : [];
+      if (left.length) {
+        this.spec.changed();
+        this.open(this.selected);
+        this.host?.querySelector('.scripts-head')?.insertAdjacentHTML('afterbegin', `<p class="lib-note" role="status">${esc(`${left.join(', ')} still test${left.length === 1 ? 's' : ''} for the phase "${old}": change ${left.length === 1 ? 'it' : 'them'} to "${el.value.trim()}" too.`)}</p>`);
+        return;
+      }
     }
     this.spec.changed();
     if (/\.(id|mode)$/.test(path)) this.drawList();
@@ -478,7 +594,7 @@ export class ScriptsPanel {
     const d = this.spec.draft();
     const i = Number(b.dataset.i);
     const act = b.dataset.do!;
-    if (act.startsWith('del-') && act !== 'del-cand' && act !== 'del-param') {
+    if (act.startsWith('del-') && !['del-cand', 'del-param', 'del-phase', 'del-preset'].includes(act)) {
       const key = `${act}:${b.dataset.i ?? ''}`;
       if (this.armed !== key) {
         // a delete takes a second click
@@ -499,6 +615,36 @@ export class ScriptsPanel {
       case 'start-library':
         lib.ensureLibrary(d);
         go = `mode:${lib.addMode(d)}`;
+        break;
+      case 'start-sim':
+        lib.startSimulation(d);
+        go = 'sim:sequence';
+        break;
+      case 'add-phase':
+        lib.addPhase(d);
+        break;
+      case 'up-phase':
+      case 'down-phase':
+        lib.movePhase(d, i, act === 'up-phase' ? -1 : 1);
+        break;
+      case 'del-phase':
+        d.simulation!.phases.splice(i, 1);
+        break;
+      case 'pulse': {
+        const ph = d.simulation!.phases[i];
+        if (ph.pulse) delete ph.pulse;
+        else ph.pulse = { on: 0.05, off: 0.1 };
+        break;
+      }
+      case 'add-preset':
+        lib.addPreset(d);
+        break;
+      case 'up-preset':
+      case 'down-preset':
+        lib.movePreset(d, i, act === 'up-preset' ? -1 : 1);
+        break;
+      case 'del-preset':
+        lib.deletePreset(d, i);
         break;
       case 'add-mode':
         go = `mode:${lib.addMode(d)}`;

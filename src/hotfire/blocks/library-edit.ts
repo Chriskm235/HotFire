@@ -174,3 +174,79 @@ export function parseOptions(text: string): Array<{ value: string; label: string
       return k < 0 ? { value: x, label: x } : { value: x.slice(0, k).trim(), label: x.slice(k + 1).trim() };
     });
 }
+
+// ── the simulation: phases and quick anomalies ────────────────────────────────
+
+/** Give a spec a minimal Game Master simulation: one idle phase and a model that sets nothing yet. */
+export function startSimulation(spec: EngineSpec): void {
+  spec.simulation ??= {
+    sampleRate: 1000,
+    modelRate: 1000,
+    phases: [{ id: 'idle', name: 'IDLE · stand safe', seconds: 5, command: 0 }],
+    model: "function step()\n  -- set what each sensor reads this step: out(id, value, noise)\nend",
+  };
+}
+
+export function addPhase(spec: EngineSpec): number {
+  const sim = spec.simulation!;
+  const id = freshId('phase', sim.phases.map((p) => p.id)).replace(/-/g, '_');
+  sim.phases.push({ id, name: id.toUpperCase(), seconds: 1, command: 0 });
+  return sim.phases.length - 1;
+}
+
+export function movePhase(spec: EngineSpec, i: number, d: number): number {
+  const phases = spec.simulation!.phases;
+  const j = Math.max(0, Math.min(phases.length - 1, i + d));
+  const [p] = phases.splice(i, 1);
+  phases.splice(j, 0, p);
+  return j;
+}
+
+/** Scripts that name a phase id in quotes (`phase == 'burn'`): renaming the phase does not reach into Lua. */
+export function phaseMentions(spec: EngineSpec, id: string): string[] {
+  const re = new RegExp(`(['"])${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\1`);
+  const out: string[] = [];
+  if (spec.simulation && re.test(spec.simulation.model)) out.push('the model');
+  for (const m of spec.failures?.modes ?? []) for (const k of ['physics', 'sensors'] as const) if (m.symptoms?.[k] && re.test(m.symptoms[k]!)) out.push(`${m.id} ${k}`);
+  return out;
+}
+
+/** The failure modes a quick anomaly can inject: those with symptoms. */
+export const injectable = (spec: EngineSpec) => (spec.failures?.modes ?? []).filter((m) => m.symptoms);
+
+/** A new quick anomaly for the first injectable mode not yet used, or -1 if there is none to inject. */
+export function addPreset(spec: EngineSpec): number {
+  const modes = injectable(spec);
+  if (!modes.length || !spec.simulation) return -1;
+  const sim = spec.simulation;
+  sim.presets ??= [];
+  const used = new Set(sim.presets.map((p) => p.mode));
+  const m = modes.find((x) => !used.has(x.id)) ?? modes[0];
+  sim.presets.push({ id: freshId(m.id, sim.presets.map((p) => p.id)), label: m.name, mode: m.id });
+  return sim.presets.length - 1;
+}
+
+/** Point a quick anomaly at another mode, dropping the knob values that mode does not have. */
+export function setPresetMode(spec: EngineSpec, i: number, mode: string): void {
+  const p = spec.simulation!.presets![i];
+  p.mode = mode;
+  const keys = new Set((spec.failures?.modes.find((m) => m.id === mode)?.symptoms?.params ?? []).map((q) => q.key));
+  if (p.params) {
+    for (const k of Object.keys(p.params)) if (!keys.has(k)) delete p.params[k];
+    if (!Object.keys(p.params).length) delete p.params;
+  }
+}
+
+export function movePreset(spec: EngineSpec, i: number, d: number): number {
+  const list = spec.simulation!.presets!;
+  const j = Math.max(0, Math.min(list.length - 1, i + d));
+  const [p] = list.splice(i, 1);
+  list.splice(j, 0, p);
+  return j;
+}
+
+export function deletePreset(spec: EngineSpec, i: number): void {
+  const sim = spec.simulation!;
+  sim.presets!.splice(i, 1);
+  if (!sim.presets!.length) delete sim.presets;
+}
