@@ -4,6 +4,8 @@ An engine spec's `simulation` section lets the Game Master simulate that engine:
 
 The 98 mm solid motor example ([`solid-motor.hotfire.json`](../src/shared/spec/examples/solid-motor.hotfire.json)) is simulated this way, with symptoms for all nine of its failure modes. To run it, open the Game Master with `?engine=solid-98mm` (or make the solid motor the running spec in HotFire's Engine spec tab): [Game Master](https://chriskm235.github.io/HotFire/gamemaster.html?engine=solid-98mm). The 100 lbf biprop example ([`biprop-100lbf.hotfire.json`](../src/shared/spec/examples/biprop-100lbf.hotfire.json)) is the larger example: a 4 kHz model of the thruster, its feed system and the vacuum stand, symptoms for all 21 failure modes, two presets and the operator console. A spec with no `simulation` section gets the biprop's.
 
+The model and the symptom scripts can be edited as blocks or as Lua on HotFire's Engine spec tab; the spec always stores the Lua.
+
 ## How the samples are made
 
 The model runs in real Lua 5.4 ([wasmoon](https://github.com/ceifa/wasmoon)) in the Game Master's worker, at the **model rate** (1,000 steps a second by default). Each step it sets every sensor's true value, the noise on it, and any tones and resonances. The Game Master then makes the samples between steps at the **sample rate**:

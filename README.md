@@ -149,7 +149,15 @@ The solid motor ships with a model ported from the script that wrote its recordi
 
 The biprop is simulated the same way. Its spec carries a 4 kHz model of the thruster, its feed system and the vacuum stand (valve lag, chug, load-cell ringing, water hammer, structural resonances), symptoms for all 21 of its failure modes, two one-click presets, and the operator console's hook into the stand's plumbing. Suites 8, 12 and 14 were written against the old hand-written TypeScript simulator, and the spec passes them. The console's timings are now measured in its 4 kHz scans, and one roughness margin is slightly wider.
 
-**Still to come.** A visual block editor for the rules and symptoms.
+### Editing scripts as blocks
+
+Every Lua script in a spec can be edited on the Engine spec tab, as [Blockly](https://developers.google.com/blockly) blocks or as Lua: the failure library's shared code, each rule's check, each candidate's test, each failure's symptoms and the simulation's model. A list picks the script, with its rule's title, its candidate's *because*, or its failure's name, summary and clues beside it. The spec stays plain Lua. The block view is made from the Lua each time a script is opened, by HotFire's own Lua 5.4 parser ([`blocks/lua-parse.ts`](src/hotfire/blocks/lua-parse.ts)), and every change to the blocks writes the script back, with parentheses only where Lua's precedence needs them. Opening a script, or only moving its blocks, changes nothing.
+
+Every Lua construct has a block, so any script that compiles can be shown, comments included (one at the end of a line becomes that block's comment). The detector's API has its own blocks: a channel's window statistic (*mean of channel PC*), a channel picker with the spec's ids, and a verdict (*likely because …*). The toolbox offers the detector's calls for checks and tests, and the Game Master's (`out`, `tone`, `band`, `fx`, `bandnoise`, …) for symptoms and models. A script with a syntax error stays in the Lua view, which names the line, and the spec checks refuse it as for any other Lua. Blockly is loaded only when the block view is first opened.
+
+![The script editor on the Engine spec tab: the list of the biprop's scripts, and the no-light candidate's test as blocks: Pc's ratio to expected, a likely verdict below the no-combustion band and a ruled-out one above 0.6](docs/blocks.png)
+
+A test (suite 19) sends every script of both examples through blocks and back, 179 of them, 8,317 blocks. Each must have the same syntax tree and the same comments, and compile in real Lua. Expressions chosen for Lua's corner cases (`-2 ^ 2`, `2 ^ 3 ^ 2`, `not nil == true`, `(select(2, …))`, string escapes, `a .. b .. c`) and scripts with loops, gotos, closures and methods give the same values in Lua 5.4 before and after the trip. A syntax error is found on the line Lua itself reports.
 
 ## What HotFire computes
 
@@ -318,7 +326,7 @@ The tests are written to be read by an engineer who does not write WebGPU. Each 
 
 Expected values are either worked out by hand in the test file or come from a deliberately simple **float64 CPU reference** ([`src/testing/reference.ts`](src/testing/reference.ts)). The tests call the **production shaders**, with no mocks, through a thin wrapper ([`src/testing/gpu-kit.ts`](src/testing/gpu-kit.ts)).
 
-148 tests and 1004 checks in 18 suites ([`src/testing/specs/`](src/testing/specs)). Highlights:
+153 tests and 1070 checks in 19 suites ([`src/testing/specs/`](src/testing/specs)). Highlights:
 
 - **Numerical stability.** On a 10⁶ offset with σ = 1 noise, the naive float32 formula `E[x²] − E[x]²` returns a variance of 255,852,544. The shader's shifted Welford/Chan reduction matches float64 to 8 significant digits. The test shows both numbers.
 - **Parallel edge cases.** Window lengths of 1, 255, 256, 257, 4095, 4096, 4097 and 8193 (the workgroup and chunk boundaries). Ring buffers that wrap. Empty windows. Each of 4 channels in one dispatch must see only its own data.
@@ -335,6 +343,7 @@ Expected values are either worked out by hand in the test file or come from a de
 - **Engine specs.** The biprop spec reproduces the old hard-coded table exactly (19 channels: calibrations, redlines, chart scales). Both examples pass every check, and 13 kinds of broken spec are refused with a message naming the field. Formulas follow Lua precedence and semantics (`2 ^ 3 ^ 2` = 512, `-2 ^ 2` = −4, floored `%`). The shader generated from each spec, and from a test spec using every operator and function with a chain of derived channels, matches float64 on every sample (worst error about 10⁻⁷ relative). A bundle exported and imported again is identical. End to end, a solid motor CSV with its columns in another order, one named by its description, goes through the hub and the GPU engine sized from its spec, and the window means of every channel, Cf included, match a float64 reference.
 - **Spec simulations.** Both examples' simulations and symptoms pass every check, and 16 kinds of broken simulation are refused with a message naming the phase, failure or knob. A Lua syntax error in the model or a symptom names its place and line; an error at run time is reported once and the data keeps coming. The firing command changes on the exact sample its phase starts, no sample leaves its sensor's range, a 180 Hz tone comes out at 180 Hz and 4 g, and the same seed gives the same run. Each failure starts, ramps and ends on the model step its timing says. Through the GPU into the detector, two healthy firings raise nothing, and each of 11 injected failures (open circuits to either rail, a frozen PC, a DAQ that stalls or drops out, a dud igniter, an open firing circuit, a Pc transducer reading low, a load cell reading high, throat erosion and an insulation breach) opens the rule that looks for it with its true cause likely, the open firing circuit apart: it stays possible.
 - **Failure libraries.** Both examples' libraries pass every check, and 16 kinds of broken library are refused with a message naming the rule or part. A Lua syntax error in a check, a test or the shared library names the rule and line and gives no detector; an error at run time is logged once and the other rules keep running. On synthetic GPU window statistics, a healthy firing and a burnout with the fire command still on raise nothing, and the milestones come from the firing command. A pinned Pc opens after its 0.2 s persist, the DAQ is ruled out after the 0.5 s hold, the sensor is left as the cause, and the anomaly clears after 1 s. No ignition with no thrust rules out a Pc transducer fault; with full thrust it makes it likely. A high Cf points at the load cell when thrust is high with Pc in its band, and at throat erosion when Pc has sagged. Rules on a channel the source does not send are skipped. The biprop's library quotes the stand's operating point exactly (nominal Pc and flows, thrust per psia, tank pressures), and its 83 rules run in about a third of a millisecond per window.
+- **Block editor.** All 179 Lua scripts of the two example specs go through blocks and back with the same syntax tree, the same comments and no compile error in real Lua. 34 corner-case expressions and 12 scripts give the same values in Lua 5.4 before and after; the writer turns an empty socket into `nil`, a return with blocks after it into `do return … end` and a keyword key into `['end']`; and 9 broken scripts are rejected on the line Lua names.
 - **Schematics and draw.io.** Both example specs' drawings pass every check and draw a live-value bubble for every sensor; 13 kinds of broken drawing are refused with a message naming the item. The spec formulas reproduce the old hard-coded animation: nominal ox and fuel flow move their lines at exactly pipe speed, half flow at half speed, the purge line only while PG-401 is reported open, the main valve open while FV-CMD is high, the plume at Pc ÷ nominal. Both drawings go to draw.io and come back identical, plain or compressed as draw.io saves them, and the shipped `.drawio` example is the solid spec's drawing. A diagram drawn in draw.io with no HotFire properties imports by its looks, each guess checked: symbols, media by colour, an orthogonal elbow, a sensor circle and its tap, text, a grouped shape's position.
 - **Timeline.** Each 256-sample block summary matches a float64 reference over its samples; scrubbing back within the ring gives exactly the numbers shown live; a window rebuilt from blocks after its samples have left the ring matches the full-rate result on all 19 channels through a hard start (worst mean difference about 10⁻⁷); after the store fills and merges twice, every 1,024-sample block still matches the reference; a single 50 µs spike that left the ring long ago still shows in the chart column it belongs to, and counts as one redline exceedance, when the playhead goes back to it.
 
@@ -368,6 +377,7 @@ All calculation on the data happens on the GPU, from raw values to the exact num
 - **One-time setup tables**: calibration coefficients, and the FFT twiddle and window tables. The FFT tables are computed in float64 on purpose, because WGSL `sin`/`cos` only guarantee ~2⁻¹¹ accuracy.
 - **Scheduling**: how many samples to pull each frame, pacing replays, where the ring-buffer write head is, and which blocks to summarise or merge next.
 - **The playhead**: which sample index to look at, and the time labels that go with it (T+ seconds, the axis under the timeline).
+- **The block editor**: parsing a script into blocks and writing it back, when someone edits a spec.
 - **The failure detector**: the spec's failure library, in Lua, comparing the GPU's finished statistics with what the stand should read. The biprop's forms ratios such as Pc against the Pc expected for the metered flow, or thrust against Pc, checks them against margins, and judges each candidate cause, all its rules in one call per window. It never reads samples: everything it uses was reduced on the GPU in the 100 ms monitor window. The log is the list of what it found.
 - **Presentation**: formatting numbers as text, choosing which labels to show, the frame-rate and samples-per-second counters, and the schematic's display formulas from the spec (line speed = measured flow ÷ nominal, valve and plume state), evaluated on GPU readouts and tested.
 
@@ -439,6 +449,12 @@ src/hotfire/                 the viewer: reads data, never makes it
   schematic/draw.ts          the spec's schematic as SVG: symbol library, lines, sensor bubbles
   schematic/editor.ts        schematic editor on the Engine spec tab
   schematic/drawio.ts        draw.io import and export (its own small XML reader)
+  blocks/lua-parse.ts        Lua 5.4 parser for the block editor (comments kept)
+  blocks/to-blocks.ts        syntax tree → blocks (Blockly's JSON), with blocks for the detector's API
+  blocks/to-lua.ts           blocks → Lua, parentheses only where precedence needs them
+  blocks/block-defs.ts       the blocks as Blockly draws them; lists grow and shrink with + and −
+  blocks/block-editor.ts     the Blockly workspace, toolbox and dark theme (loaded on first use)
+  blocks/scripts-panel.ts    the Engine spec tab's script list, block view and Lua view
   stand-log.ts               the stand's discretes over the run, by sample, for the schematic's timeline
   detect/detector.ts         what a detector reports: anomalies, candidate causes and their verdicts, log events
   detect/spec-detector.ts    failure detector for any spec's failure library: persist, clear, verdict hold, firing-command state
@@ -475,7 +491,7 @@ test/soak.ts                 long-run soak test (npm run soak)
 ## Possible next steps
 
 - Mixed-rate channels (e.g. 100 kHz accelerometers, 10 Hz thermocouples) with per-channel rings and time alignment.
-- Engine specs, next steps: the biprop's simulator as a Lua model in its spec, and a visual block editor for rules and symptoms.
+- Engine specs, next steps: adding and removing rules, candidates and failure modes on the Engine spec tab (today they are added in the bundle file and edited there or as blocks).
 - A source that sends its engine spec in the `stream` message.
 - TDMS and HDF5 readers, and WebTransport for lossy-link DAQ gateways.
 - GPU timestamp queries to report per-kernel cost.
@@ -485,3 +501,5 @@ test/soak.ts                 long-run soak test (npm run soak)
 ## License
 
 [MIT](LICENSE)
+
+The block editor uses [Blockly](https://github.com/google/blockly) (Apache 2.0); [`public/blockly/`](public/blockly) holds its icons and cursors, copied from its `media` folder so the page loads nothing from Google.

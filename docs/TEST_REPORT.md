@@ -1,8 +1,8 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-29T05:55:47.512Z
-- Result: **148 / 148 tests passed** (1004 individual checks)
+- Date: 2026-12-29T06:41:04.465Z
+- Result: **153 / 153 tests passed** (1070 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
 
@@ -1083,10 +1083,10 @@ _HotFire must work with any data source, and the Game Master must be replaceable
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| files found | true | 55 | — | PASS |
+| files found | true | 61 | — | PASS |
 | imports that cross between HotFire and the Game Master (shared may import only shared) | none | none | exact | PASS |
 
-> Read 55 files (32 HotFire, 10 Game Master, 13 shared) and 179 relative imports.
+> Read 61 files (38 HotFire, 10 Game Master, 13 shared) and 191 relative imports.
 
 ## 11 · Timeline: the whole run as block summaries, and scrubbing back through it
 
@@ -2069,12 +2069,12 @@ _The detector runs once per 100 ms monitor window on the main thread. All of a w
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| the solid motor: under 2 ms per window | true | 0.083 ms | — | PASS |
-| the biprop: under 2 ms per window | true | 0.359 ms | — | PASS |
+| the solid motor: under 2 ms per window | true | 0.079 ms | — | PASS |
+| the biprop: under 2 ms per window | true | 0.370 ms | — | PASS |
 
-> 0.083 ms per window for 13 rules and 11 channels
+> 0.079 ms per window for 13 rules and 11 channels
 
-> 0.359 ms per window for the biprop's 83 rules and 19 channels
+> 0.370 ms per window for the biprop's 83 rules and 19 channels
 
 ## 18 · Game Master simulation from an engine spec
 
@@ -2221,9 +2221,126 @@ _The Game Master runs in a worker and streams live. A second of the solid motor 
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| under 100 ms per simulated second | true | 9.5 ms | — | PASS |
-| the biprop: under 300 ms per simulated second | true | 71.9 ms | — | PASS |
+| under 100 ms per simulated second | true | 9.9 ms | — | PASS |
+| the biprop: under 300 ms per simulated second | true | 71.2 ms | — | PASS |
 
-> 9.5 ms of work per simulated second
+> 9.9 ms of work per simulated second
 
-> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 71.9 ms of work per simulated second
+> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 71.2 ms of work per simulated second
+
+## 19 · Block editor: Lua shown as blocks and written back
+
+Subject: `src/hotfire/blocks/lua-parse.ts, to-blocks.ts, to-lua.ts`
+
+### ✅ Every Lua script of both example specs, shown as blocks and written back, means exactly what it did
+
+_The block editor rewrites a script from its blocks whenever they change. If the trip through blocks lost a parenthesis or a comment, editing one number could silently change what a failure rule decides. Every script the examples hold must come back with the same syntax tree, the same comments, and compile in real Lua._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| scripts whose syntax tree changed | none | none | exact | PASS |
+| scripts that lost, moved or detached a comment | none | none | exact | PASS |
+| written-back scripts that real Lua will not compile | none | none | exact | PASS |
+| every script of both examples was checked (at least 170) | true | 179 | — | PASS |
+
+> 179 scripts (the failure libraries' shared code, every check and test, every symptom script and both simulation models), 8,317 blocks in all.
+
+### ✅ Precedence and Lua’s corner cases give the same values after the trip, in real Lua
+
+_Blocks have no parentheses; the writer adds them only where Lua’s precedence needs them. Each expression is run in Lua 5.4 as written and after the trip through blocks, and must give the same values (types included)._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| -2 ^ 2  →  -2 ^ 2 | float -4.0 | float -4.0 | exact | PASS |
+| 2 ^ -1  →  2 ^ (-1) | float 0.5 | float 0.5 | exact | PASS |
+| 2 ^ 3 ^ 2  →  2 ^ 3 ^ 2 | float 512.0 | float 512.0 | exact | PASS |
+| (2 ^ 3) ^ 2  →  (2 ^ 3) ^ 2 | float 64.0 | float 64.0 | exact | PASS |
+| 1 - (2 - 3)  →  1 - (2 - 3) | integer 2 | integer 2 | exact | PASS |
+| 1 - 2 - 3  →  1 - 2 - 3 | integer -4 | integer -4 | exact | PASS |
+| 8 / (4 / 2)  →  8 / (4 / 2) | float 4.0 | float 4.0 | exact | PASS |
+| 7 // 2 * 2  →  7 // 2 * 2 | integer 6 | integer 6 | exact | PASS |
+| - -3  →  - -3 | integer 3 | integer 3 | exact | PASS |
+| -(-3) .. "x"  →  - -3 .. 'x' | 3x | 3x | exact | PASS |
+| not (1 == 2)  →  not (1 == 2) | true | true | exact | PASS |
+| not nil == true  →  not nil == true | true | true | exact | PASS |
+| 1 .. 2 .. 3  →  1 .. 2 .. 3 | 123 | 123 | exact | PASS |
+| ('a' .. 'b') .. ('c' .. 'd')  →  'a' .. 'b' .. 'c' .. 'd' | abcd | abcd | exact | PASS |
+| #"abc" + 1  →  #'abc' + 1 | integer 4 | integer 4 | exact | PASS |
+| 2 * (3 + 4) % 5  →  2 * (3 + 4) % 5 | integer 4 | integer 4 | exact | PASS |
+| (1 < 2) == true  →  1 < 2 == true | true | true | exact | PASS |
+| true and false or 7  →  true and false or 7 | integer 7 | integer 7 | exact | PASS |
+| 1 | 2 ~ 3 & 4  →  1 | 2 ~ 3 & 4 | integer 3 | integer 3 | exact | PASS |
+| 1 << 2 + 1  →  1 << 2 + 1 | integer 8 | integer 8 | exact | PASS |
+| ~5 ~ 1  →  ~5 ~ 1 | integer -5 | integer -5 | exact | PASS |
+| 5 % -3, -5 % 3  →  5 % -3, -5 % 3 | integer -1, integer 1 | integer -1, integer 1 | exact | PASS |
+| (select(2, 10, 20, 30))  →  (select(2, 10, 20, 30)) | integer 20 | integer 20 | exact | PASS |
+| select(2, 10, 20, 30)  →  select(2, 10, 20, 30) | integer 20, integer 30 | integer 20, integer 30 | exact | PASS |
+| ({ 1, 2, 3 })[2]  →  ({ 1, 2, 3 })[2] | integer 2 | integer 2 | exact | PASS |
+| ("x"):rep(3)  →  ('x'):rep(3) | xxx | xxx | exact | PASS |
+| math.max(3, 9, 4)  →  math.max(3, 9, 4) | integer 9 | integer 9 | exact | PASS |
+| 0x10 + 1e1 + .5  →  0x10 + 1e1 + .5 | float 26.5 | float 26.5 | exact | PASS |
+| "tab\there" .. 'q"uote' .. "it's" .. "\\"  →  'tab\there' .. 'q"uote' .. "it's" .. '\\' | tab	hereq"uoteit's\ | tab	hereq"uoteit's\ | exact | PASS |
+| [[long\nstring]]  →  'long\nstring' | long
+string | long
+string | exact | PASS |
+| "\u{48}\65\x6c\z   lo"  →  'HAllo' | HAllo | HAllo | exact | PASS |
+| (function(a, ...) return a + select("#", ...) end)(1, 2, 3)  →  (function(a, ...)\n  return a + select('#', ...)\nend)(1, 2, 3) | integer 3 | integer 3 | exact | PASS |
+| ({ a = 1, [2 + 1] = 'x', 'p', ['end'] = 4 })['end']  →  ({ a = 1, [2 + 1] = 'x', 'p', ['end'] = 4 })['end'] | integer 4 | integer 4 | exact | PASS |
+| type(nil), type(...)  →  type(nil), type(...) | error: [string "return type(nil), type(...)"]:1: bad argument #1 to 'type' (value expected) | error: [string "return type(nil), type(...)"]:1: bad argument #1 to 'type' (value expected) | exact | PASS |
+
+### ✅ Statements, loops, functions and scopes run the same after the trip
+
+_Scripts are more than expressions: loops with steps and breaks, gotos, closures, methods, multiple assignment and locals in their own scopes. Each script is run in Lua 5.4 as written and after the trip._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| numeric for with a step, and break | integer 17 | integer 17 | exact | PASS |
+| generic for over ipairs and pairs | integer 32, only | integer 32, only | exact | PASS |
+| while and repeat | integer 6, integer 3 | integer 6, integer 3 | exact | PASS |
+| goto and a label | integer 4 | integer 4 | exact | PASS |
+| closures keep their own upvalues | integer 3, integer 1 | integer 3, integer 1 | exact | PASS |
+| a method defined with a colon | integer 42, integer 1 | integer 42, integer 1 | exact | PASS |
+| swap by multiple assignment, and a const local | integer 2, integer 1, integer 10 | integer 2, integer 1, integer 10 | exact | PASS |
+| varargs | integer 3, integer 8, integer 9 | integer 3, integer 8, integer 9 | exact | PASS |
+| a do block scopes its locals | integer 1 | integer 1 | exact | PASS |
+| a statement starting with a parenthesis | integer 1 | integer 1 | exact | PASS |
+| comments everywhere | integer 3 | integer 3 | exact | PASS |
+| an early return in a nested block | pos, neg, zero | pos, neg, zero | exact | PASS |
+
+### ✅ The writer: an empty socket, a return with blocks after it, keys that are not names, and awkward strings
+
+_While someone edits, blocks can be half-built. The written Lua must still say exactly what the blocks show: an empty socket is nil, a return that is not last becomes do return … end (the only place Lua allows it), a table key that is a Lua keyword is quoted, and a string is escaped so it reads back the same._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| set x to an empty socket | x = nil | x = nil | exact | PASS |
+| a return with a block after it | do return 1 end
+print() | do return 1 end
+print() | exact | PASS |
+| … compiles in Lua | compiles | compiles | exact | PASS |
+| table keys: a keyword, a name, a list item, two words | return { ['end'] = 0, ok = 1, 2, ['two words'] = 3 } | return { ['end'] = 0, ok = 1, 2, ['two words'] = 3 } | exact | PASS |
+| a string with quotes, a newline, a tab, a backslash, a control character and ✓ reads back the same | it's "quoted"
+	tab \ back  ✓ | it's "quoted"
+	tab \ back  ✓ | exact | PASS |
+| minus of minus x is not a comment | return - -x | return - -x | exact | PASS |
+| a comment block with two lines | --[=[
+one
+two ]] ]=] | --[=[
+one
+two ]] ]=] | exact | PASS |
+
+### ✅ A syntax error is found on the line Lua reports, so the editor can point at it
+
+_A script with a syntax error cannot be shown as blocks; the editor keeps it in the Lua view and says where the error is. The parser must reject exactly these scripts, on the same line real Lua names._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| if x then⏎  y = 1⏎  (Lua: script:3: 'end' expected (to close 'if' at line 1) near <eof>) | line 3 | line 3 | exact | PASS |
+| x = = 1  (Lua: script:1: unexpected symbol near '=') | line 1 | line 1 | exact | PASS |
+| local s = 'unfinished⏎return s  (Lua: script:1: unfinished string near ''unfinished') | line 1 | line 1 | exact | PASS |
+| return 1⏎x = 2  (Lua: script:2: <eof> expected near 'x') | line 2 | line 2 | exact | PASS |
+| for i = 1 do end  (Lua: script:1: ',' expected near 'do') | line 1 | line 1 | exact | PASS |
+| f(⏎1,⏎2  (Lua: script:3: ')' expected (to close '(' at line 1) near <eof>) | line 3 | line 3 | exact | PASS |
+| local function (a) end  (Lua: script:1: <name> expected near '(') | line 1 | line 1 | exact | PASS |
+| x = 3..4  (Lua: script:1: malformed number near '3..4') | line 1 | line 1 | exact | PASS |
+| x = '\q'  (Lua: script:1: invalid escape sequence near ''\q') | line 1 | line 1 | exact | PASS |

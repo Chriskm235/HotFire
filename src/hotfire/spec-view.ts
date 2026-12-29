@@ -11,6 +11,7 @@ import { bundleFileName, serializeBundle, validateSpec } from '../shared/spec/va
 import { checkFailures } from './detect/lua-host';
 import { ChannelSet } from '../shared/spec/channel-set';
 import { SchematicEditor } from './schematic/editor';
+import { ScriptsPanel } from './blocks/scripts-panel';
 
 export interface SpecViewOptions {
   /** Example recordings by spec id (a URL the viewer can replay). */
@@ -65,6 +66,14 @@ export class SpecView {
     },
   });
 
+  private readonly scripts = new ScriptsPanel({
+    draft: () => this.draft,
+    changed: () => {
+      this.edited = true;
+      this.updateStatusSoon();
+    },
+  });
+
   constructor(
     private readonly host: HTMLElement,
     private readonly active: ActiveSpec,
@@ -101,7 +110,7 @@ export class SpecView {
           </div>
         </div>
         ${a.problem ? `<p class="spec-problem">⚠ ${esc(a.problem)}</p>` : ''}
-        <p class="muted">An engine spec describes one engine and its stand: the sensors (a unique ID, unit, range, calibration, redlines and the reading expected while firing), the channels the GPU derives from them with a formula, the constants those formulas use, and which channels head the Telemetry tab. It also holds the engine's schematic: parts, how they connect, and where each sensor sits. It travels as one <code>.hotfire.json</code> bundle file. The failure library joins the same file in the next step of this work.</p>
+        <p class="muted">An engine spec describes one engine and its stand: the sensors (a unique ID, unit, range, calibration, redlines and the reading expected while firing), the channels the GPU derives from them with a formula, the constants those formulas use, and which channels head the Telemetry tab. It also holds the engine's schematic: parts, how they connect, and where each sensor sits. It also holds the failure library the detector runs and, optionally, the Game Master's simulation of the engine, all Lua scripts that can be edited as blocks below. It travels as one <code>.hotfire.json</code> bundle file.</p>
         <div class="spec-examples">${EXAMPLES.map((ex) => this.exampleCard(ex.spec, ex.blurb)).join('')}</div>
       </section>
       <section class="panel spec-edit">
@@ -115,8 +124,10 @@ export class SpecView {
         <div class="spec-status" id="spec-status" role="status" aria-live="polite"></div>
         ${this.editor()}
       </section>
-      <section class="panel spec-schem" id="spec-schem" aria-label="Schematic editor"></section>`;
+      <section class="panel spec-schem" id="spec-schem" aria-label="Schematic editor"></section>
+      <section class="panel spec-scripts" id="spec-scripts" aria-label="Script editor"></section>`;
     this.schem.mount(this.host.querySelector<HTMLElement>('#spec-schem')!);
+    this.scripts.mount(this.host.querySelector<HTMLElement>('#spec-scripts')!);
     this.updateStatus();
     window.scrollTo({ top: scroll });
   }
@@ -436,6 +447,13 @@ export class SpecView {
 
   // ── validation status ────────────────────────────────────────────────────
   private statusRun = 0;
+  private statusTimer = 0;
+  /** After a burst of script edits: compiling a whole failure library on every keystroke would lag. */
+  private updateStatusSoon(): void {
+    clearTimeout(this.statusTimer);
+    this.statusTimer = window.setTimeout(() => this.updateStatus(), 300);
+  }
+
   private updateStatus(): void {
     const c = validateSpec(this.draft);
     this.showStatus(c.errors);
