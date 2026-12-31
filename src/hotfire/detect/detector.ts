@@ -71,6 +71,8 @@ export interface MonitorInput {
   peak: { hz: number; amplitude: number } | null;
   /** Channels the source does not send: rules that read them are skipped. */
   absent?: ReadonlySet<number>;
+  /** The rule triggers that held since the last update, by rule index: first and last stream sample, and how many. */
+  triggers?: ReadonlyMap<number, { first: number; last: number; count: number }>;
 }
 
 /** Candidates in reading order: likely, then possible, then ruled out (each in catalogue order). */

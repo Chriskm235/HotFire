@@ -4,6 +4,7 @@
  * The Lua in checks and tests is compiled by the detector's Lua host (src/hotfire/detect/lua-host.ts),
  * which reports syntax errors with the same rule names as these checks.
  */
+import { ExprError, parse, references, typeOf } from './expr';
 import { FAILURE_CATEGORIES, type CandidateDef, type EngineSpec, type FailuresDef, type RuleDef } from './types';
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
@@ -36,6 +37,8 @@ export interface ExpandedRule {
   clear: number;
   hold: number;
   check: string;
+  /** The per-sample trigger formula, placeholders filled in. */
+  trigger?: string;
   candidates: CandidateDef[];
   /** Where it came from, for messages: "failures.rules[3] (pinned:{ch}) for PC". */
   where: string;
@@ -72,6 +75,7 @@ export function expandRules(def: FailuresDef, info: (id: string) => ChannelInfo 
         clear: r.clear ?? 1,
         hold: r.hold ?? 0.5,
         check: r.check,
+        ...(r.trigger !== undefined ? { trigger: f(r.trigger) } : {}),
         candidates: r.candidates.map((c) => ({ ...c, ...(c.on ? { on: f(c.on) } : {}), because: f(c.because) })),
         where: `failures.rules[${i}] (${r.id})${ch !== undefined ? ` for ${ch}` : ''}`,
       });
@@ -81,7 +85,7 @@ export function expandRules(def: FailuresDef, info: (id: string) => ChannelInfo 
 }
 
 /** Structural checks of the failure library (the Lua itself is compiled by the detector's host). */
-export function validateFailures(input: unknown, channels: ReadonlySet<string>, parts: ReadonlySet<string> | null, err: (where: string, msg: string) => void): void {
+export function validateFailures(input: unknown, channels: ReadonlySet<string>, parts: ReadonlySet<string> | null, err: (where: string, msg: string) => void, constants: ReadonlySet<string> = new Set()): void {
   if (!isObj(input)) return err('failures', 'must be an object with modes and rules');
   const f = input;
   if (f.library !== undefined && !isStr(f.library)) err('failures.library', 'must be Lua source text');
@@ -110,6 +114,7 @@ export function validateFailures(input: unknown, channels: ReadonlySet<string>, 
     if (m.category !== undefined && !(FAILURE_CATEGORIES as readonly string[]).includes(m.category as string)) err(at, `category must be one of ${FAILURE_CATEGORIES.join(', ')}`);
   });
   const ids = new Set<string>();
+  let triggers = 0;
   const rawRules = Array.isArray(f.rules) ? f.rules : (err('failures.rules', 'must be a list'), []);
   rawRules.forEach((r: unknown, i) => {
     const at = `failures.rules[${i}]${isObj(r) && isStr(r.id) ? ` (${r.id})` : ''}`;
@@ -154,6 +159,22 @@ export function validateFailures(input: unknown, channels: ReadonlySet<string>, 
       }
     for (const k of ['persist', 'clear', 'hold'] as const) if (r[k] !== undefined && !(isNum(r[k]) && r[k] >= 0)) err(at, `${k} must be a number of seconds ≥ 0`);
     if (r.sensor !== undefined && typeof r.sensor !== 'boolean') err(at, 'sensor must be true or false');
+    if (r.trigger !== undefined) {
+      if (!isStr(r.trigger) || !r.trigger.trim()) err(at, 'trigger must be a formula that gives true or false');
+      else if (each === undefined && usesCh(r.trigger)) err(at, 'the trigger uses {ch} but the rule has no each list');
+      else
+        for (const src of new Set(filled(r.trigger))) {
+          try {
+            const ast = parse(src);
+            if (typeOf(ast) !== 'boolean') err(at, `trigger "${src}" must give true or false (a comparison)`);
+            for (const x of references(ast)) if (!channels.has(x) && !constants.has(x)) err(at, `trigger "${src}" uses "${x}", which is not a channel or a constant`);
+          } catch (e) {
+            if (e instanceof ExprError) err(at, `trigger "${src}": ${e.message}${e.at ? ` (at character ${e.at + 1})` : ''}`);
+            else throw e;
+          }
+        }
+      triggers += list.length;
+    }
     if (!isStr(r.check) || !r.check.trim()) err(at, 'needs a check (a Lua function body that returns a level)');
     if (!Array.isArray(r.candidates)) return err(at, 'candidates must be a list (it may be empty)');
     r.candidates.forEach((c: unknown, k) => {
@@ -169,4 +190,8 @@ export function validateFailures(input: unknown, channels: ReadonlySet<string>, 
       if (c.test !== undefined && !isStr(c.test)) err(cat, 'test must be a Lua function body');
     });
   });
+  if (triggers > MAX_TRIGGERS) err('failures.rules', `${triggers} triggers once each rule is expanded; at most ${MAX_TRIGGERS} are supported`);
 }
+
+/** The most per-sample triggers a library may have (each rule's copies counted): the GPU keeps a tally of each per workgroup. */
+export const MAX_TRIGGERS = 1024;

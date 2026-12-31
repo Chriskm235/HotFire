@@ -172,7 +172,7 @@ export function validateSpec(input: unknown): SpecCheck {
   if (s.failures !== undefined) {
     const sch = s.schematic as { parts?: Array<{ id?: unknown; partOf?: unknown }> } | undefined;
     const parts = Array.isArray(sch?.parts) ? new Set(sch.parts.filter((p) => !p.partOf).map((p) => String(p.id))) : null;
-    validateFailures(s.failures, new Set([...sensors, ...derived]), parts, err);
+    validateFailures(s.failures, new Set([...sensors, ...derived]), parts, err, constants);
     // with a library of its own, the failures a part lists must be the library's
     const modes = new Set(isObj(s.failures) && Array.isArray(s.failures.modes) ? s.failures.modes.map((m: { id?: unknown }) => m?.id) : []);
     sch?.parts?.forEach((p, i) => {

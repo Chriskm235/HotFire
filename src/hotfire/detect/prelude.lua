@@ -209,7 +209,8 @@ function hf_update(st, stats, open, since)
   peak = st[9] >= 0 and { hz = st[9], amplitude = st[10] } or nil
 
   OPEN = {}
-  for i, r in ipairs(RULES) do if open[i] == 1 then OPEN[r.id] = true end end
+  -- 1 open, 3 tripped: its per-sample trigger held since the last window (open, or opening now)
+  for i, r in ipairs(RULES) do if open[i] == 1 or open[i] == 3 then OPEN[r.id] = true end end
   local settled = firing or off or not CMD
 
   local errs, out = {}, {}
@@ -237,8 +238,9 @@ function hf_update(st, stats, open, since)
     -- or while it is open but the check cannot be made, once the stand has settled
     local s0 = since[i]
     local due = OPEN[r.id] or t - (s0 >= 0 and s0 or t) >= r.persist - 1e-6
-    local judge = (lv > 0 and due) or (lv == -1 and OPEN[r.id] and settled)
-    local now = lv > 0 or nil
+    local tripped = open[i] == 3
+    local judge = (lv > 0 and due) or tripped or (lv == -1 and OPEN[r.id] and settled)
+    local now = (lv > 0 or tripped) or nil
     for k = 1, #r.tests do
       local v, why = 0, false
       local fn = r.tests[k]

@@ -686,6 +686,10 @@ export class ScriptsPanel {
           ${this.input(`${at}.hold`, 'num', 'verdict hold, s', { cls: 'w-s', placeholder: '0.5' })}
           ${r.each ? this.input(`${at}.vars`, 'json', 'vars per channel (JSON)', { cls: 'grow mono', placeholder: '{ "FM_OX": { "side": "ox" } }' }) : ''}
         </div>
+        <div class="lib-row">
+          ${this.input(`${at}.trigger`, 'opt', 'Trigger, every sample', { cls: 'grow mono', placeholder: r.each ? 'none (e.g. {ch} > hi)' : 'none (e.g. PC > 160)' })}
+          ${help(`A formula the GPU checks on <b>every sample</b>, in the language of derived channels: channel ids, constants, <code>and</code>, <code>or</code> and comparisons${r.each ? ', with <code>{ch}</code> for each channel' : ''}. The first sample it holds on opens the anomaly at once, as an error, timed to that sample: no persist time. It stays open while the trigger or the check holds. The check still words it, and the tests run while it holds.`)}
+        </div>
         <h3>Candidate causes ${help('In the order the operator should read them. Each test rules its cause out, or marks it likely, from the other channels.')}</h3>
         ${cands || '<p class="muted">None yet.</p>'}
         <div class="inline-row lib-actions">

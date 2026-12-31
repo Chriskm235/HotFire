@@ -2,6 +2,7 @@
  * TelemetryEngine: owns the GPU ring buffer and runs the compute kernels each frame.
  *
  *   raw values ────calibrate──▶ ring (EU) ──derived──▶ ring (the spec's formulas, e.g. O/F, Isp, c*)
+ *                                   ├──triggers──▶ each rule trigger's first and last sample, and count (every sample)
  *                                   │
  *                                   ├──stats──▶ finalize ──▶ window results (all channels)
  *                                   ├──stats──▶ finalize ──▶ "now" results  (last 50 ms)
@@ -29,6 +30,8 @@ import { decodeFinal, decodeProbe, FINAL_BYTES, FinalizeKernel, PROBE_BYTES, typ
 import { DecimateKernel, MAX_BUCKETS } from './kernels/decimate';
 import { FftKernel } from './kernels/fft';
 import { baseBlockSize, HistoryStore } from './kernels/history';
+import { TriggerKernel } from './kernels/trigger';
+import { decodeTally, type RuleTrigger, type TriggerHit } from '../../shared/spec/triggers';
 
 export interface EngineOptions {
   /** Initial sample rate, Hz per channel; a new source may change it with setSampleRate(). */
@@ -68,6 +71,12 @@ export interface MonitorReadout {
   end: number;
   /** Spectrum peak of the 4096 samples before `end`, when the view was live (the FFT follows the view); else null. */
   peak: { amplitude: number; hz: number } | null;
+  /**
+   * The rule triggers that held on any sample since the last readout, by expanded rule index: the
+   * first and last stream sample they held on, and on how many. Every sample is counted, whether or
+   * not its frame was read back.
+   */
+  triggers: Map<number, TriggerHit>;
 }
 
 /** Length of the failure detector's monitor window. */
@@ -84,14 +93,15 @@ export interface Readout {
   view: ReadoutView;
 }
 
-/** Readback layout for `n` channels, bytes. */
-const readbackLayout = (n: number) => ({
+/** Readback layout for `n` channels and `tally` bytes of trigger tally. */
+const readbackLayout = (n: number, tally: number) => ({
   window: 0,
   now: n * FINAL_BYTES,
   peak: 2 * n * FINAL_BYTES,
   probe: 2 * n * FINAL_BYTES + 16,
   monitor: 2 * n * FINAL_BYTES + 16 + PROBE_BYTES,
-  end: 3 * n * FINAL_BYTES + 16 + PROBE_BYTES,
+  triggers: 3 * n * FINAL_BYTES + 16 + PROBE_BYTES,
+  end: 3 * n * FINAL_BYTES + 16 + PROBE_BYTES + Math.max(16, tally),
 });
 
 export class TelemetryEngine {
@@ -132,6 +142,7 @@ export class TelemetryEngine {
   private rawSubmit = -1;
   private readonly calibrate: CalibrateKernel;
   private readonly derived: DerivedKernel;
+  private readonly trigger: TriggerKernel;
   private readonly stats: StatsKernel;
   private readonly decimate: DecimateKernel;
   private readonly finalize: FinalizeKernel;
@@ -150,7 +161,8 @@ export class TelemetryEngine {
     const NUM_CH = set.numCh;
     const NUM_RAW = set.numRaw;
     const CHANNELS = set.channels;
-    this.rb = readbackLayout(NUM_CH);
+    this.trigger = new TriggerKernel(ctx, set);
+    this.rb = readbackLayout(NUM_CH, this.trigger.bytes);
     this.ring = createRing(ctx, NUM_CH, opts.capacity);
     this.sampleRate = opts.sampleRate;
     this.coeffs = {
@@ -208,6 +220,7 @@ export class TelemetryEngine {
     this.ctx.device.queue.writeBuffer(this.raw, offset, values.buffer, values.byteOffset, bytes);
     this.calibrate.encode(enc, { raw: this.raw, rawOffset: offset, rawStride: count, coeffs: this.coeffs[units], ring: this.ring, head: this.head, count, channels: NUM_RAW });
     this.derived.encode(enc, { ring: this.ring, head: this.head, count });
+    this.trigger.encode(enc, { ring: this.ring, head: this.head, count, base: this.totalSamples });
     this.head = (this.head + count) & (this.opts.capacity - 1);
     this.filled = Math.min(this.opts.capacity, this.filled + count);
     this.totalSamples += count;
@@ -220,7 +233,13 @@ export class TelemetryEngine {
     this.filled = 0;
     this.totalSamples = 0;
     this.latest = null;
+    this.trigger.reset();
     this.history.reset(baseBlockSize(this.sampleRate));
+  }
+
+  /** The failure library's per-sample triggers, in the order the readout's tally is. */
+  get triggers(): RuleTrigger[] {
+    return this.trigger.triggers;
   }
 
   /** Change the sample rate. Data at the old rate is discarded, because the ring's time axis assumes one rate. */
@@ -324,6 +343,11 @@ export class TelemetryEngine {
       if (this.probeSent) enc.copyBufferToBuffer(this.probeOut, 0, this.readback, RB.probe, PROBE_BYTES);
       this.monitorSent = monitorCount > 0 ? { end: total, live: this.view.live } : null;
       if (this.monitorSent) enc.copyBufferToBuffer(this.monitorFinal, 0, this.readback, RB.monitor, NUM_CH * FINAL_BYTES);
+      // the triggers' tally since the last readout, then emptied for the next
+      if (this.trigger.bytes) {
+        enc.copyBufferToBuffer(this.trigger.tally, 0, this.readback, RB.triggers, this.trigger.bytes);
+        this.trigger.clear(enc);
+      }
       this.readbackQueued = true;
     }
   }
@@ -340,13 +364,18 @@ export class TelemetryEngine {
       const NUM_CH = this.set.numCh;
       const RB = this.rb;
       const peak = new DataView(data, RB.peak, 16);
+      const tally = decodeTally(data, this.trigger.triggers.length, RB.triggers);
+      const triggers = new Map<number, TriggerHit>();
+      tally.forEach((h, k) => {
+        if (h) triggers.set(this.trigger.triggers[k].rule, h);
+      });
       this.latest = {
         window: decodeFinal(data, NUM_CH, RB.window),
         now: decodeFinal(data, NUM_CH, RB.now),
         peak: { bin: peak.getUint32(0, true), amplitude: peak.getFloat32(4, true), hz: peak.getFloat32(8, true) },
         probe: this.probeSent ? { ...this.probeSent, ...decodeProbe(data, RB.probe) } : null,
         monitor: this.monitorSent
-          ? { stats: decodeFinal(data, NUM_CH, RB.monitor), end: this.monitorSent.end, peak: this.monitorSent.live ? { amplitude: peak.getFloat32(4, true), hz: peak.getFloat32(8, true) } : null }
+          ? { stats: decodeFinal(data, NUM_CH, RB.monitor), end: this.monitorSent.end, peak: this.monitorSent.live ? { amplitude: peak.getFloat32(4, true), hz: peak.getFloat32(8, true) } : null, triggers }
           : null,
         view: this.viewSent,
       };

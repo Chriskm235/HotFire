@@ -465,6 +465,13 @@ export interface RuleDef {
   /** Seconds a candidate's evidence must hold before its verdict changes (default 0.5). */
   hold?: number;
   /**
+   * A per-sample tripwire: a formula (the language of derived channels, true or false) the GPU
+   * evaluates on every sample, e.g. "PC > 160" or "{ch} > hi". The first sample it holds on opens the
+   * anomaly at once, as an error, timed to that sample (no persist); it stays open while the trigger
+   * or the check holds. The check still words it, and the tests run as for any anomaly.
+   */
+  trigger?: string;
+  /**
    * Lua function body. Return nil when the check cannot be made in the stand's current state (an open
    * anomaly stays as it is), 0 when all is well, or 1 (warning) / 2 (error), optionally followed by a
    * title and a detail with the live numbers behind it.

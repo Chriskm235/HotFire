@@ -106,11 +106,11 @@ export class LuaHost {
 
   /** Run every rule on one window. `stats`: mean, σ, min, max, n, exceedances per channel, flattened. */
   /** `since`: per rule, the data time its check started holding, or null. */
-  run(st: HostState, stats: number[], open: Array<'open' | 'shut' | 'skip'>, since: Array<number | null>): HostResult {
+  run(st: HostState, stats: number[], open: Array<'open' | 'shut' | 'skip' | 'trip'>, since: Array<number | null>): HostResult {
     const cmd = st.command === null ? 0 : st.command === 'off' ? 1 : st.command === 'on' ? 2 : 3;
     const head = [st.t, cmd, st.onFor, st.offFor, st.sinceOn, st.cutoff?.ago ?? -1, st.cutoff?.onFor ?? 0, st.pulsingSeconds ?? -1, st.peak?.hz ?? -1, st.peak?.amplitude ?? 0, st.firing ? 1 : 0, st.off ? 1 : 0];
     // one string each way: see hf_update_packed in prelude.lua (String(x) gives back exactly the same double in Lua)
-    const raw = this.update(`${head.join(',')}|${stats.join(',')}|${open.map((o) => (o === 'open' ? 1 : o === 'skip' ? 2 : 0)).join(',')}|${since.map((x) => x ?? -1).join(',')}`).split('\x1f');
+    const raw = this.update(`${head.join(',')}|${stats.join(',')}|${open.map((o) => (o === 'open' ? 1 : o === 'skip' ? 2 : o === 'trip' ? 3 : 0)).join(',')}|${since.map((x) => x ?? -1).join(',')}`).split('\x1f');
     const text = (x: string) => (x === '' ? null : x);
     let i = 0;
     const nErr = Number(raw[i++]);

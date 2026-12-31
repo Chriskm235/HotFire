@@ -4,7 +4,9 @@
  * keeps the bookkeeping: a check must hold
  * `persist` seconds to open an anomaly and be clear `clear` seconds to close it, a candidate's verdict
  * changes once its evidence has held `hold` seconds, a ruled-out cause stays ruled out, and the one
- * cause left standing when every other is ruled out becomes likely.
+ * cause left standing when every other is ruled out becomes likely. A rule's per-sample trigger
+ * (counted on the GPU) opens its anomaly at once, as an error, at the first sample it held on, and
+ * keeps it open; it clears once neither the trigger nor the check has held for `clear` seconds.
  *
  * It reads the active spec's channels in their own order, so no re-indexing is needed.
  */
@@ -153,7 +155,7 @@ export class SpecDetector implements Detector {
       flat[k * 6 + 5] = w.exceedances;
     });
     const gone = input.absent;
-    const flags = this.states.map((x) => (gone && x.reads.some((ch) => gone.has(ch)) ? 'skip' : x.anomaly ? 'open' : 'shut') as 'open' | 'shut' | 'skip');
+    const flags = this.states.map((x, i) => (gone && x.reads.some((ch) => gone.has(ch)) ? 'skip' : input.triggers?.has(i) ? 'trip' : x.anomaly ? 'open' : 'shut') as 'open' | 'shut' | 'skip' | 'trip');
     const res = this.host.run(st, flat, flags, this.states.map((x) => x.since));
     for (const e of res.errors) {
       const last = this.errorsSeen.get(e);
@@ -163,7 +165,7 @@ export class SpecDetector implements Detector {
     }
     const settled = firing || off || v === null;
     this.states.forEach((x, i) => {
-      if (flags[i] !== 'skip') this.step(x, res.rules[i], t, at, settled, events);
+      if (flags[i] !== 'skip') this.step(x, res.rules[i], t, at, settled, events, input.triggers?.get(i));
     });
     return events;
   }
@@ -229,30 +231,37 @@ export class SpecDetector implements Detector {
     }
   }
 
-  private step(st: RuleState, r: RuleResult, t: number, at: number, settled: boolean, events: DetectorEvent[]): void {
+  private step(st: RuleState, r: RuleResult, t: number, at: number, settled: boolean, events: DetectorEvent[], hit?: { first: number; last: number; count: number }): void {
     const rule = st.rule;
-    if (r.level === null) {
+    // the trigger held on a sample since the last window: an error from that very sample
+    const level = hit ? 2 : r.level;
+    if (hit) {
+      const from = hit.first / this.rate;
+      st.since = st.since === null ? from : Math.min(st.since, from);
+    }
+    if (level === null) {
       // the check cannot be made in this state: the anomaly stays as it is, but its causes are still weighed once settled
       if (st.anomaly && settled) this.judge(st, r, t, at, events, null);
       return;
     }
-    if (r.level > 0) {
+    if (level > 0) {
       st.clearSince = null;
       st.since ??= t;
-      const sev: Severity = r.level === 2 ? 'error' : 'warning';
-      if (!st.anomaly && t - st.since >= rule.persist - EPS) {
+      const sev: Severity = level === 2 ? 'error' : 'warning';
+      const held = hit ? `${rule.trigger} on ${hit.count} sample${hit.count === 1 ? '' : 's'} from ${(hit.first / this.rate).toFixed(4)} s` : '';
+      if (!st.anomaly && (hit || t - st.since >= rule.persist - EPS)) {
         const a: Anomaly = {
           id: this.nextId++,
           rule: rule.id,
-          title: r.title ?? rule.title,
-          detail: r.detail ?? '',
+          title: (r.level ?? 0) > 0 ? (r.title ?? rule.title) : rule.title,
+          detail: ((r.level ?? 0) > 0 ? r.detail : null) || held,
           severity: sev,
           worst: sev,
           comp: st.comp,
           channels: st.channels,
           channelIds: rule.channels,
           tags: st.channels.map((k) => this.set.channels[k].tag),
-          start: Math.max(0, Math.round(st.since * this.rate)),
+          start: hit ? hit.first : Math.max(0, Math.round(st.since * this.rate)),
           lastSeen: at,
           end: null,
           candidates: rule.candidates.map((d) => {
@@ -277,8 +286,10 @@ export class SpecDetector implements Detector {
       const a = st.anomaly;
       if (a) {
         a.lastSeen = at;
-        if (r.title) a.title = r.title;
-        if (r.detail) a.detail = r.detail;
+        if ((r.level ?? 0) > 0) {
+          if (r.title) a.title = r.title;
+          if (r.detail) a.detail = r.detail;
+        } else if (held) a.detail = held;
         if (sev === 'error' && a.worst === 'warning') {
           a.worst = 'error';
           events.push({ type: 'escalated', at, anomaly: a });
@@ -297,7 +308,7 @@ export class SpecDetector implements Detector {
         }
       }
     }
-    if (st.anomaly) this.judge(st, r, t, at, events, r.level > 0);
+    if (st.anomaly) this.judge(st, r, t, at, events, level > 0);
   }
 
   private judge(st: RuleState, r: RuleResult, t: number, at: number, events: DetectorEvent[], now: boolean | null): void {

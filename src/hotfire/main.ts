@@ -759,7 +759,7 @@ async function start() {
     const mon = engine.latest?.monitor;
     if (hub.active && mon && mon.end > lastMonitorEnd && detecting) {
       lastMonitorEnd = mon.end;
-      for (const ev of detector.update({ end: mon.end, sampleRate: engine.sampleRate, stats: mon.stats, peak: mon.peak, absent })) {
+      for (const ev of detector.update({ end: mon.end, sampleRate: engine.sampleRate, stats: mon.stats, peak: mon.peak, absent, triggers: mon.triggers })) {
         const d = detectorEntry(ev);
         runLog.add(ev.at, d.kind, d.text, d.detail, d.anomaly);
       }

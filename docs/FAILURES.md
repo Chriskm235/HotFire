@@ -62,7 +62,24 @@ The spec checks report every mistake by its place, for example *failures.rules[3
 
 ## How the detector uses them
 
-Each window, every check runs. A check that returns 1 or 2 for `persist` seconds opens an **anomaly**: a **warning** at level 1, an **error** at level 2. A warning escalates if the check later returns 2. All the candidates start as **possible**. While the anomaly shows, every candidate's test runs. A test may say **ruled out** or **likely**, and that verdict must hold for `hold` seconds before it is recorded. A ruled-out cause stays ruled out. When every cause but one is ruled out, the one left becomes likely: *every other cause has been ruled out*. Each verdict goes in the log with the reason the test gave, and the anomaly inspector shows them all, ranked. The anomaly closes after the check has returned 0 for `clear` seconds.
+Each window, every check runs (a rule's [trigger](#triggers-every-sample), if it has one, is evaluated on every sample). A check that returns 1 or 2 for `persist` seconds opens an **anomaly**: a **warning** at level 1, an **error** at level 2. A warning escalates if the check later returns 2. All the candidates start as **possible**. While the anomaly shows, every candidate's test runs. A test may say **ruled out** or **likely**, and that verdict must hold for `hold` seconds before it is recorded. A ruled-out cause stays ruled out. When every cause but one is ruled out, the one left becomes likely: *every other cause has been ruled out*. Each verdict goes in the log with the reason the test gave, and the anomaly inspector shows them all, ranked. The anomaly closes after the check has returned 0 for `clear` seconds.
+
+## Triggers: every sample
+
+Checks run once per frame on the newest 100 ms window's statistics, so an anomaly opens within a frame of its persist time. For a condition that must be timed to the sample, a rule can also have a **trigger**: a formula in the language of derived channels (Lua syntax: channel ids, constants, arithmetic, comparisons, `and`, `or`, `not`, `math.abs` and the rest), which the GPU evaluates on **every sample**:
+
+```json
+{ "id": "hard-start", "channels": ["PC"], "trigger": "PC > 160 and FV_CMD > 0.5", "check": "...", "candidates": [ ... ] }
+{ "id": "hot:{ch}", "each": ["TC_FWD", "TC_AFT"], "channels": ["{ch}"], "trigger": "{ch} > 500 and PC > minPc", ... }
+```
+
+- All of a spec's triggers compile into one generated compute shader that runs on each new chunk, after the derived channels, so a trigger can use them. For each trigger the GPU keeps the first and last sample it held on and on how many, until the page reads it back once a frame; no sample is missed between two readouts.
+- The first sample a trigger holds on **opens the rule's anomaly at once, as an error, starting at that sample**. The rule's `persist` time does not apply. The detail reads *PC > 160 on 6 samples from 4.0517 s* unless the check gives its own.
+- The anomaly stays open while the trigger keeps holding or the check returns 1 or 2, and closes once neither has held for `clear` seconds.
+- The tests run in every window the trigger held in, with `now` true, as they do while the check holds.
+- In an `each` rule, `{ch}` and the rule's vars are filled in for each copy. A trigger must give true or false, and name only channels and constants. A library may have up to 1,024 triggers, counting each copy.
+
+Write the check for the same condition: the trigger times the opening, and the check words the anomaly and keeps it open on what the window shows.
 
 ## Checks
 

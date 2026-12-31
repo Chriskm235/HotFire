@@ -1,8 +1,8 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-31T17:29:56.124Z
-- Result: **170 / 170 tests passed** (1234 individual checks)
+- Date: 2026-12-31T18:24:49.976Z
+- Result: **173 / 173 tests passed** (1255 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
 
@@ -1083,10 +1083,10 @@ _HotFire must work with any data source, and the Game Master must be replaceable
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| files found | true | 69 | — | PASS |
+| files found | true | 71 | — | PASS |
 | imports that cross between HotFire and the Game Master (shared may import only shared) | none | none | exact | PASS |
 
-> Read 69 files (44 HotFire, 10 Game Master, 15 shared) and 224 relative imports.
+> Read 71 files (45 HotFire, 10 Game Master, 16 shared) and 233 relative imports.
 
 ## 11 · Timeline: the whole run as block summaries, and scrubbing back through it
 
@@ -2070,12 +2070,12 @@ _The detector runs once per 100 ms monitor window on the main thread. All of a w
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| the solid motor: under 2 ms per window | true | 0.124 ms | — | PASS |
-| the biprop: under 2 ms per window | true | 0.623 ms | — | PASS |
+| the solid motor: under 2 ms per window | true | 0.077 ms | — | PASS |
+| the biprop: under 2 ms per window | true | 0.376 ms | — | PASS |
 
-> 0.124 ms per window for 13 rules and 11 channels
+> 0.077 ms per window for 13 rules and 11 channels
 
-> 0.623 ms per window for the biprop's 83 rules and 19 channels
+> 0.376 ms per window for the biprop's 83 rules and 19 channels
 
 ## 18 · Game Master simulation from an engine spec
 
@@ -2222,12 +2222,12 @@ _The Game Master runs in a worker and streams live. A second of the solid motor 
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| under 100 ms per simulated second | true | 20.8 ms | — | PASS |
-| the biprop: under 300 ms per simulated second | true | 110.2 ms | — | PASS |
+| under 100 ms per simulated second | true | 9.5 ms | — | PASS |
+| the biprop: under 300 ms per simulated second | true | 74.7 ms | — | PASS |
 
-> 20.8 ms of work per simulated second
+> 9.5 ms of work per simulated second
 
-> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 110.2 ms of work per simulated second
+> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 74.7 ms of work per simulated second
 
 ## 19 · Failure library and simulation editor
 
@@ -2636,3 +2636,49 @@ _Committing makes a tree on the branch's tree (new and changed files written, de
 | the branch moved on: refused | The branch has moved on since it was read: refresh and push again | The branch has moved on since it was read: refresh and push again | exact | PASS |
 | no token, a private repository | No such repository, branch or file (a private repository needs a token) | No such repository, branch or file (a private repository needs a token) | exact | PASS |
 | … and no token sent | none | none | exact | PASS |
+
+## 21 · Per-sample rule triggers
+
+Subject: `src/shared/spec/triggers.ts, src/hotfire/gpu/kernels/trigger.ts, src/hotfire/detect/spec-detector.ts`
+
+### ✅ The GPU counts every sample a trigger holds on, exactly as float64 does
+
+_Five triggers (one rule, an each rule's two copies, one on a derived channel, one that never holds) over 5,000 samples sent in chunks of 1,234 into a ring of 4,096, so a chunk ends inside a workgroup and the ring wraps. Each spike is far from its threshold, so float32 and float64 agree on every sample. The tally must give the same first and last sample and the same count as a float64 evaluation, and a readout must empty it: the next only counts what came after._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| triggers, each rule expanded | spike, hot:TC_FWD, hot:TC_AFT, thrust-lbf, never | spike, hot:TC_FWD, hot:TC_AFT, thrust-lbf, never | exact | PASS |
+| … one test each in the shader | 5 | 5 | exact | PASS |
+| spike: PC > 1000 | 257–4999 ×3 | 257–4999 ×3 | exact | PASS |
+| hot:TC_FWD: TC_FWD > 500 and PC > minPc | 1000–1009 ×10 | 1000–1009 ×10 | exact | PASS |
+| hot:TC_AFT: TC_AFT > 500 and PC > minPc | none | none | exact | PASS |
+| thrust-lbf: F_LBF > 1000 | 2047–4100 ×10 | 2047–4100 ×10 | exact | PASS |
+| never: PC < -1000 | none | none | exact | PASS |
+| … a spike on the last sample is counted | 257–4999 ×3 | 257–4999 ×3 | exact | PASS |
+| the next readout: only what came after (nothing held) | 0 | 0 | exact | PASS |
+| after a reset, sample numbers start again | 5–5 ×1 | 5–5 ×1 | exact | PASS |
+
+### ✅ A trigger opens its anomaly at the very sample, with no persist time, and its tests run
+
+_The rule's check never holds (return 0), so only the trigger can open it. A hit on samples 1,037 to 1,042 in the window ending at 1,100 must open an error that starts at sample 1,037, not at the window, and not after the default 0.2 s persist time. The candidate's test, which reads now, must run in that same window. With no more hits and the check clear, it must close after the rule's clear time (1 s)._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| events | opened@1037 likely@1100 cleared@2200 | opened@1037 likely@1100 cleared@2200 | exact | PASS |
+| … an error | error | error | exact | PASS |
+| … saying what held | PC > 1000 on 6 samples from 1.0370 s | PC > 1000 on 6 samples from 1.0370 s | exact | PASS |
+| … the test, run with now | the trigger held | the trigger held | exact | PASS |
+| no other rule opened | 0 | 0 | exact | PASS |
+
+### ✅ A trigger must be a formula that gives true or false, over channels and constants
+
+_A trigger is checked like a derived channel: it must parse, give true or false, and name only channels and constants. {ch} needs an each list, and is filled in for each copy._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| a comparison over a sensor, a derived channel and a constant | none | none | exact | PASS |
+| {ch} in an each rule | none | none | exact | PASS |
+| a number, not true or false | failures.rules[0] (r): trigger "PC + 1" must give true or false (a comparison) | failures.rules[0] (r): trigger "PC + 1" must give true or false (a comparison) | exact | PASS |
+| a name that is not a channel | failures.rules[0] (r): trigger "PCX > 1" uses "PCX", which is not a channel or a constant | failures.rules[0] (r): trigger "PCX > 1" uses "PCX", which is not a channel or a constant | exact | PASS |
+| {ch} with no each list | failures.rules[0] (r): the trigger uses {ch} but the rule has no each list | failures.rules[0] (r): the trigger uses {ch} but the rule has no each list | exact | PASS |
+| a formula that does not parse | true | failures.rules[0] (r): trigger "PC >": the formula ends too soon (at character 5) | — | PASS |
