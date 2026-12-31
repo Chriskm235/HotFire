@@ -7,15 +7,18 @@
  * and buttons to add, duplicate, move and delete. A script opens in a Lua editor (lua-editor.ts,
  * loaded when the first script is opened), compiled by real Lua as it is typed so a syntax error
  * is marked on its line at once, and read by luacheck for names no script defines, globals set by
- * mistake and unused locals.
+ * mistake and unused locals. A right-click on a name goes to its definition (in this script, the
+ * shared library or the model, or a constant's or channel's row on the Channels tab) or renames it,
+ * everywhere it means the same thing.
  */
 import { FAILURE_CATEGORIES, type EngineSpec, type FailureModeDef, type RuleDef } from '../../shared/spec/types';
 import { episodeWords } from '../../shared/spec/failures';
 import { newLuaEngine } from '../../shared/lua-engine';
 import * as lib from './library-edit';
 import { help } from '../../shared/help';
-import { contextOf, isBody, roleOf, syntaxDiagnostic, unknownChannels, type LuaContext } from './lua-api';
-import type { LuaEditor } from './lua-editor';
+import { apiOf, codeMask, contextOf, describe, isBody, isDetector, roleOf, syntaxDiagnostic, unknownChannels, type LuaContext } from './lua-api';
+import { declarationOf, globalUses, LUA_GLOBALS, nameProblem, occurrencesOf, replaceRanges, reservedNames, symbolAt } from './lua-refs';
+import type { LuaEditor, NavInfo } from './lua-editor';
 
 /** The globals a library or a model defines, by its text: worked out once per version of it. */
 const definedCache = new Map<string, Promise<string[]>>();
@@ -59,6 +62,17 @@ export interface ScriptsHost {
   draft(): EngineSpec;
   /** Something in the draft changed. */
   changed(): void;
+  /** Show the field at a dotted path of the spec on its own sub-tab (a constant's or a channel's id). */
+  reveal?(path: string): void;
+}
+
+/** The word at `pos` (the cursor just after it counts), matching `re` (one character). */
+function wordAround(text: string, pos: number, re: RegExp): { from: number; to: number; name: string } | null {
+  let a = pos;
+  let b = pos;
+  while (a > 0 && re.test(text[a - 1])) a--;
+  while (b < text.length && re.test(text[b])) b++;
+  return b > a ? { from: a, to: b, name: text.slice(a, b) } : null;
 }
 
 interface Script {
@@ -185,6 +199,10 @@ export class ScriptsPanel {
   private editor: LuaEditor | null = null;
   private editorIn: HTMLElement | null = null;
   private editorLoad: Promise<LuaEditor> | null = null;
+  /** Where to put the cursor once the script being opened shows (going to a definition) */
+  private pendingSelect: { path: string; from: number; to: number } | null = null;
+  /** Said in the note after the next check, if it finds nothing (what a rename did) */
+  private flashNote = '';
 
   constructor(private readonly spec: ScriptsHost) {}
 
@@ -304,8 +322,8 @@ export class ScriptsPanel {
     void this.showScript(s.path, lua);
     h.querySelector<HTMLElement>('.scripts-api')!.innerHTML =
       s.kind === 'detector'
-        ? `Lua · the detector's API ${help('A check returns 0 (healthy), 1 (a warning) or 2 (an error), or <code>nil</code> when it cannot be made now. A test returns <code>likely(why)</code>, <code>ruled_out(why)</code> or <code>nil</code>. Both read the window statistics (<code>m(id)</code>, <code>sd(id)</code>, <code>lo</code>, <code>hi</code>, <code>slope</code>, …), the stand (<code>command</code>, <code>onFor</code>, <code>firing</code>, <code>off</code>) and the shared library. See <a href="https://github.com/Chriskm235/HotFire/blob/main/docs/FAILURES.md" target="_blank" rel="noopener">FAILURES.md</a>. <b>In the editor</b>: Ctrl-Space completes a name or a channel, Ctrl-F finds, Ctrl-/ comments a line out, and the pointer over a name shows what it is. A wavy line marks an error (red) or a warning (yellow, from luacheck): point at it to read it.')}`
-        : `Lua · the Game Master's API ${help('The model sets each sensor every step with <code>out(id, value, noise)</code>, <code>tone</code>, <code>band</code> and the rest, and reads <code>phase</code>, <code>tPhase</code> and <code>command</code>. Symptoms change the physics through <code>fx</code> or what a sensor reports with <code>pin</code>, <code>out</code> and <code>quiet</code>. See <a href="https://github.com/Chriskm235/HotFire/blob/main/docs/SIMULATION.md" target="_blank" rel="noopener">SIMULATION.md</a>. <b>In the editor</b>: Ctrl-Space completes a name or a channel, Ctrl-F finds, Ctrl-/ comments a line out, and the pointer over a name shows what it is. A wavy line marks an error (red) or a warning (yellow, from luacheck): point at it to read it.')}`;
+        ? `Lua · the detector's API ${help('A check returns 0 (healthy), 1 (a warning) or 2 (an error), or <code>nil</code> when it cannot be made now. A test returns <code>likely(why)</code>, <code>ruled_out(why)</code> or <code>nil</code>. Both read the window statistics (<code>m(id)</code>, <code>sd(id)</code>, <code>lo</code>, <code>hi</code>, <code>slope</code>, …), the stand (<code>command</code>, <code>onFor</code>, <code>firing</code>, <code>off</code>) and the shared library. See <a href="https://github.com/Chriskm235/HotFire/blob/main/docs/FAILURES.md" target="_blank" rel="noopener">FAILURES.md</a>. <b>In the editor</b>: Ctrl-Space completes a name or a channel, Ctrl-F finds, Ctrl-/ comments a line out, the pointer over a name shows what it is, and a right-click on a name goes to its definition (F12) or renames it everywhere it means the same thing (F2). A wavy line marks an error (red) or a warning (yellow, from luacheck): point at it to read it.')}`
+        : `Lua · the Game Master's API ${help('The model sets each sensor every step with <code>out(id, value, noise)</code>, <code>tone</code>, <code>band</code> and the rest, and reads <code>phase</code>, <code>tPhase</code> and <code>command</code>. Symptoms change the physics through <code>fx</code> or what a sensor reports with <code>pin</code>, <code>out</code> and <code>quiet</code>. See <a href="https://github.com/Chriskm235/HotFire/blob/main/docs/SIMULATION.md" target="_blank" rel="noopener">SIMULATION.md</a>. <b>In the editor</b>: Ctrl-Space completes a name or a channel, Ctrl-F finds, Ctrl-/ comments a line out, the pointer over a name shows what it is, and a right-click on a name goes to its definition (F12) or renames it everywhere it means the same thing (F2). A wavy line marks an error (red) or a warning (yellow, from luacheck): point at it to read it.')}`;
   }
 
   // ── forms ─────────────────────────────────────────────────────────────────
@@ -815,10 +833,16 @@ export class ScriptsPanel {
     if (this.editor && this.editorIn === el) return this.editor;
     this.editorLoad ??= import('./lua-editor').then((m) => {
       this.editor?.destroy();
-      const ed = new m.LuaEditor(el, (text) => {
-        this.writeScript(text);
-        void this.lint(text);
-      });
+      const ed = new m.LuaEditor(
+        el,
+        (text) => {
+          this.writeScript(text);
+          const flash = this.flashNote;
+          this.flashNote = '';
+          void this.lint(text, undefined, flash);
+        },
+        (text, pos) => this.navAt(text, pos),
+      );
       this.editor = ed;
       this.editorIn = el;
       this.editorLoad = null;
@@ -840,7 +864,140 @@ export class ScriptsPanel {
     const [ed, ctx] = await Promise.all([this.lua(), this.context(path)]);
     if (seq !== this.checkSeq || this.selected !== path) return;
     ed.open(lua, ctx);
+    const go = this.pendingSelect;
+    this.pendingSelect = null;
+    if (go?.path === path) ed.select(go.from, go.to);
     await this.lint(lua, ctx);
+  }
+
+  /** Open a script and select a range in it. */
+  private goTo(path: string, from: number, to: number): void {
+    if (path === this.selected) return this.editor?.select(from, to);
+    this.pendingSelect = { path, from, to };
+    this.open(path);
+  }
+
+  /** Open a form and bring one of its fields into view. */
+  private goToField(key: string, field: string): void {
+    this.open(key);
+    const el = this.host?.querySelector<HTMLElement>(`[data-f="${field}"]`);
+    if (!el) return;
+    el.scrollIntoView({ block: 'center' });
+    el.focus();
+  }
+
+  /** Every script on the same side as the open one (the detector's, or the Game Master's), with its text. */
+  private sideScripts(kind: ScriptKind): Array<{ path: string; text: string }> {
+    return scriptsOf(this.spec.draft())
+      .filter((x) => x.kind === kind)
+      .map((x) => ({ path: x.path, text: this.text(x.path) }))
+      .filter((x) => x.text.trim());
+  }
+
+  /** What the name at `pos` in the open script is, where it is defined, and how it can be renamed. */
+  private async navAt(text: string, pos: number): Promise<NavInfo | null> {
+    const s = this.script();
+    if (!s) return null;
+    const d = this.spec.draft();
+    const ctx = await this.context(s.path);
+    const mask = codeMask(text);
+    const at = mask[pos] ?? mask[pos - 1];
+    const no = (reason: string) => ({ reason });
+    // a channel id in quotes
+    if (at === 1 || (pos > 0 && mask[pos - 1] === 1 && mask[pos] !== 0)) {
+      const w = wordAround(text, pos, /[\w.\-]/);
+      if (!w) return null;
+      const si = d.sensors.findIndex((c) => c.id === w.name);
+      const di = d.derived.findIndex((c) => c.id === w.name);
+      if (si < 0 && di < 0) return null;
+      const occ = [...text.matchAll(new RegExp(`(['"])${w.name.replace(/[.\-]/g, '\\$&')}\\1`, 'g'))].filter((x) => mask[x.index!] === 1).map((x) => ({ from: x.index! + 1, to: x.index! + 1 + w.name.length }));
+      const path = si >= 0 ? `sensors.${si}.id` : `derived.${di}.id`;
+      return { ...w, definition: { go: () => this.spec.reveal?.(path) }, rename: no('A channel is renamed on the Channels tab.'), occurrences: occ };
+    }
+    if (at === 2) return null;
+    const w = wordAround(text, pos, /\w/);
+    if (!w || /^\d/.test(w.name)) return null;
+    // a table's field: p.rate, fx.throat, cutoff.ago, math.floor
+    const obj = /([A-Za-z_]\w*)?\s*[.:]\s*$/.exec(text.slice(Math.max(0, w.from - 60), w.from));
+    if (obj) {
+      const occ = obj[1] ? [...text.matchAll(new RegExp(`\\b${obj[1]}\\s*[.:]\\s*(${w.name})\\b`, 'g'))].filter((x) => mask[x.index!] === 0).map((x) => ({ from: x.index! + x[0].length - w.name.length, to: x.index! + x[0].length })) : [];
+      const mm = /^failures\.modes\.(\d+)\./.exec(s.path);
+      const knobs = mm ? (d.failures?.modes[Number(mm[1])]?.symptoms?.params ?? []) : [];
+      const kj = obj[1] === 'p' ? knobs.findIndex((q) => q.key === w.name) : -1;
+      if (kj >= 0 && mm) return { ...w, definition: { go: () => this.goToField(`mode:${mm[1]}`, `failures.modes.${mm[1]}.symptoms.params.${kj}.key`) }, rename: no("A knob is renamed in its failure mode's form."), occurrences: occ };
+      const note = (obj[1] && describe(w.name, ctx, obj[1])?.info) || 'A field of a table: it is set wherever the table is filled.';
+      return { ...w, definition: { note }, rename: no('Only names are renamed here, not fields.'), occurrences: occ };
+    }
+    const lc = await import('./luacheck');
+    const syms = await lc.luaSymbols(text, ctx.role);
+    if (!syms) return { ...w, definition: { note: 'The script does not compile yet.' }, rename: no('The script does not compile yet.'), occurrences: [] };
+    const sym = symbolAt(syms, pos);
+    if (!sym) return null;
+    const occ = occurrencesOf(syms, sym);
+    const here = new Set(syms.map((x) => x.name));
+    const places = (n: number, where: string) => `${n} place${n === 1 ? '' : 's'} ${where}`;
+    const local = (n: string) => {
+      this.flashNote = `Renamed ${sym.name} to ${n}: ${places(occ.length, 'in this script')}.`;
+      this.editor?.replace(occ, n);
+    };
+    // a local, an argument or a loop variable
+    if (sym.binding) {
+      const decl = declarationOf(syms, sym);
+      if (!decl || decl.hidden) {
+        const info = describe(sym.name, ctx)?.info ?? '';
+        return { ...w, definition: { note: `An argument of the function this script is the body of. ${info}` }, rename: no('An argument of the hidden function keeps its name.'), occurrences: occ };
+      }
+      return { ...w, definition: { go: () => this.editor?.select(decl.from, decl.to) }, rename: { scope: places(occ.length, 'in this script'), problem: (n) => nameProblem(n, sym.name, here, ctx), apply: local }, occurrences: occ };
+    }
+    // a global
+    const home = isDetector(ctx.role) ? 'failures.library' : 'simulation.model';
+    const homeRole = isDetector(ctx.role) ? 'library' : 'model';
+    const setHere = syms.find((x) => x.binding === 0 && x.name === sym.name && x.decl);
+    const api = apiOf(ctx.role).find((e) => e.name === sym.name);
+    const ci = d.constants.findIndex((c) => c.id === sym.name);
+    let definition: NavInfo['definition'];
+    if (setHere && s.path === home) definition = { go: () => this.editor?.select(setHere.from, setHere.to) };
+    else if (ctx.defined.includes(sym.name)) {
+      const hs = (await lc.luaSymbols(this.text(home), homeRole)) ?? [];
+      const hd = hs.find((x) => x.binding === 0 && x.name === sym.name && x.decl);
+      definition = hd ? { go: () => this.goTo(home, hd.from, hd.to) } : { note: `Defined by the ${isDetector(ctx.role) ? 'shared library' : 'model'}.` };
+    } else if (api) definition = { note: `Built in: ${api.sig ?? api.name}. ${api.info}` };
+    else if (ci >= 0) definition = { go: () => this.spec.reveal?.(`constants.${ci}.id`) };
+    else if (LUA_GLOBALS.has(sym.name)) definition = { note: 'Built into Lua.' };
+    else if (setHere) definition = { go: () => this.editor?.select(setHere.from, setHere.to) };
+    else definition = { note: `Nothing defines ${sym.name}.` };
+    if (ci >= 0) return { ...w, definition, rename: no('A constant is renamed on the Channels tab.'), occurrences: occ };
+    if (reservedNames(ctx).has(sym.name)) return { ...w, definition, rename: no('Built in: it keeps its name.'), occurrences: occ };
+    const shared = ctx.defined.includes(sym.name) || (s.path === home && !!setHere);
+    if (!shared) return { ...w, definition, rename: { scope: places(occ.length, 'in this script'), problem: (n) => nameProblem(n, sym.name, here, ctx), apply: local }, occurrences: occ };
+    // defined by the library or the model: renamed in every script on its side that uses it
+    const touched: Array<{ path: string; text: string; uses: Array<{ from: number; to: number }> }> = [];
+    const used = new Set(here);
+    for (const x of this.sideScripts(s.kind)) {
+      if (x.path === s.path) continue;
+      const xs = await lc.luaSymbols(x.text, roleOf(x.path));
+      if (!xs) return { ...w, definition, rename: no(`${x.path} does not compile: fix it first.`), occurrences: occ };
+      const uses = globalUses(xs, sym.name);
+      if (!uses.length) continue;
+      touched.push({ ...x, uses });
+      for (const y of xs) used.add(y.name);
+    }
+    const total = occ.length + touched.reduce((a, x) => a + x.uses.length, 0);
+    const n = touched.length + 1;
+    return {
+      ...w,
+      definition,
+      rename: {
+        scope: places(total, `in ${n} script${n === 1 ? '' : 's'}`),
+        problem: (name) => nameProblem(name, sym.name, used, { ...ctx, defined: ctx.defined.filter((x) => x !== sym.name) }),
+        apply: (name) => {
+          for (const x of touched) setPath(d as unknown as Obj, x.path, replaceRanges(x.text, x.uses, name));
+          this.flashNote = `Renamed ${sym.name} to ${name}: ${places(total, `in ${n} script${n === 1 ? '' : 's'}`)}.`;
+          this.editor?.replace(occ, name);
+        },
+      },
+      occurrences: occ,
+    };
   }
 
   /**
@@ -848,7 +1005,7 @@ export class ScriptsPanel {
    * named in the note), then, if it compiles, read by luacheck. Only the newest answer is shown.
    */
   private checkSeq = 0;
-  private async lint(lua: string, known?: LuaContext): Promise<void> {
+  private async lint(lua: string, known?: LuaContext, flash = ''): Promise<void> {
     const seq = ++this.checkSeq;
     const s = this.script();
     if (!s) return;
@@ -863,6 +1020,6 @@ export class ScriptsPanel {
     if (seq !== this.checkSeq || this.selected !== s.path) return;
     this.editor?.setContext(ctx);
     this.editor?.setDiagnostics(marks);
-    this.note(err ? `Syntax: ${err}` : marks.length ? `${marks.length} warning${marks.length === 1 ? '' : 's'}` : '', err ? 'bad' : marks.length ? 'warn' : '');
+    this.note(err ? `Syntax: ${err}` : marks.length ? `${marks.length} warning${marks.length === 1 ? '' : 's'}` : flash, err ? 'bad' : marks.length ? 'warn' : '');
   }
 }

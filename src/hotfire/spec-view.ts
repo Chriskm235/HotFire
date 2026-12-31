@@ -85,6 +85,15 @@ export class SpecView {
       this.edited = true;
       this.updateStatusSoon();
     },
+    // a script's "go to definition" of a constant or a channel: its row on the Channels sub-tab
+    reveal: (path) => {
+      this.showSub('channels');
+      const el = this.host.querySelector<HTMLInputElement>(`[data-k="${path}"]`);
+      if (!el) return;
+      el.scrollIntoView({ block: 'center' });
+      el.focus();
+      el.select();
+    },
   });
 
   constructor(

@@ -10,7 +10,8 @@ import { suite, test } from '../harness';
 import { luaSyntaxError, scriptsOf } from '../../hotfire/library/scripts-panel';
 import * as lib from '../../hotfire/library/library-edit';
 import { complete, contextOf, describe, syntaxDiagnostic, unknownChannels, type LuaContext } from '../../hotfire/library/lua-api';
-import { definedGlobals, lintScript } from '../../hotfire/library/luacheck';
+import { definedGlobals, lintScript, luaSymbols } from '../../hotfire/library/luacheck';
+import { declarationOf, globalUses, nameProblem, occurrencesOf, replaceRanges, symbolAt } from '../../hotfire/library/lua-refs';
 import { checkFailures } from '../../hotfire/detect/lua-host';
 import { checkSimulation } from '../../gamemaster/sim/spec-sim';
 import { episodeWords } from '../../shared/spec/failures';
@@ -139,6 +140,73 @@ export const libraryEditorSuite = suite('19 · Failure library and simulation ed
       t.equal('the model: step() is offered', String(labels(contextOf(spec, 'simulation.model'), 'function st').split(', ').includes('step')), 'true');
       t.equal('a note on hover: slope', describe('slope', check)?.title ?? 'none', 'slope(id, overS)');
       t.equal('… cutoff.before', describe('before', check, 'cutoff')?.title ?? 'none', 'cutoff.before(id)');
+    },
+  ),
+  test(
+    "Go to definition and rename follow Lua's scoping, and a shared helper renamed everywhere leaves a spec that runs",
+    "The editor's right-click menu goes to where a name is declared and renames it where it means the same thing. A text search would rename a local's namesake in another function, or a word in a string; this follows Lua's own scopes, from luacheck's parser. A name defined by the shared library is renamed in every script that uses it, so the detector still finds it.",
+    async (t) => {
+      const src = "local r = m('PC') -- r → σ\nfor i = 1, 3 do local r = i * 2; r = r + 1 end\nlocal function f(r) return r end\nrepeat local q = r until q\nreturn f(r), 'r'";
+      const syms = (await luaSymbols(src, 'library'))!;
+      const where = (word: string, nth = 0) => {
+        let i = -1;
+        for (let k = 0; k <= nth; k++) i = src.indexOf(word, i + 1);
+        return i;
+      };
+      const show = (list: Array<{ from: number; to: number }>) => list.map((x) => `${src.slice(0, x.from).split('\n').length}:${src.slice(x.from, x.to)}`).join(' ');
+      const outer = symbolAt(syms, where('r ='))!;
+      t.equal('the outer r: its places (line:name)', show(occurrencesOf(syms, outer)), '1:r 4:r 5:r');
+      const inner = symbolAt(syms, where('r = i'))!;
+      t.equal("the loop's own r", show(occurrencesOf(syms, inner)), '2:r 2:r 2:r');
+      const arg = symbolAt(syms, where('return r') + 7)!;
+      t.equal("f's argument r, and where it is declared", `${show(occurrencesOf(syms, arg))} declared at ${show([declarationOf(syms, arg)!])}`, '3:r 3:r declared at 3:r');
+      t.equal('q, declared in a repeat and read by its until', show(occurrencesOf(syms, symbolAt(syms, where('until q') + 6)!)), '4:q 4:q');
+      t.equal('places counted after a non-ASCII comment (→, σ)', src.slice(symbolAt(syms, where('m('))!.from, symbolAt(syms, where('m('))!.to), 'm');
+      const body = (await luaSymbols('return m(ch) > 1 and 1 or 0', 'check'))!;
+      const ch = symbolAt(body, 10)!;
+      t.equal("a check's ch: bound to the hidden argument", `${ch.name} ${ch.kind} hidden declaration: ${declarationOf(body, ch)?.hidden === true}`, 'ch ref hidden declaration: true');
+      t.equal('a script that does not parse', String(await luaSymbols('if x then', 'library')), 'null');
+
+      const spec = fresh();
+      const ctx = contextOf(spec, 'failures.rules.8.check', await definedGlobals(spec.failures!.library!, 'library'));
+      const used = new Set(['ratio', 'pcRatio']);
+      const problems2: Array<[string, string]> = [
+        ['2fast', 'A Lua name is letters, digits and _, not starting with a digit.'],
+        ['end', 'end is a Lua keyword.'],
+        ['slope', 'slope is already a name every script sees.'],
+        [spec.constants[0].id, `${spec.constants[0].id} is already a name every script sees.`],
+        ['BANDS', 'BANDS is already defined by the shared library.'],
+        ['ratio', 'ratio is already used where this is.'],
+        ['pcShare', 'fine'],
+      ];
+      for (const [n, want] of problems2) t.equal(`a new name: ${n}`, nameProblem(n, 'pcRatio', used, ctx) ?? 'fine', want);
+
+      // rename the library's pcRatio in every detector script, as the menu does
+      let places = 0;
+      let scripts = 0;
+      for (const sc of scriptsOf(spec).filter((x) => x.kind === 'detector')) {
+        const text = sc.path.split('.').reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], spec);
+        if (typeof text !== 'string' || !text.trim()) continue;
+        const uses = globalUses((await luaSymbols(text, sc.path === 'failures.library' ? 'library' : sc.path.endsWith('.test') ? 'test' : 'check'))!, 'pcRatio');
+        if (!uses.length) continue;
+        places += uses.length;
+        scripts++;
+        const keys = sc.path.split('.');
+        const parent = keys.slice(0, -1).reduce<Record<string, unknown>>((o, k) => o[k] as Record<string, unknown>, spec as unknown as Record<string, unknown>);
+        parent[keys[keys.length - 1]] = replaceRanges(text, uses, 'pcShare');
+      }
+      t.note(`pcRatio renamed to pcShare in ${places} places across ${scripts} scripts.`);
+      t.equal('scripts that use pcRatio, the library among them', String(scripts > 2), 'true');
+      t.equal('pcRatio named nowhere in the Lua', String(JSON.stringify(spec.failures).includes('pcRatio')), 'false');
+      t.equal('the spec passes every check, the Lua compiling', problems(spec), 'none');
+      const lib2 = await definedGlobals(spec.failures!.library!, 'library');
+      t.equal('the library now defines pcShare, not pcRatio', `${lib2.includes('pcShare')} ${lib2.includes('pcRatio')}`, 'true false');
+      const warnings: string[] = [];
+      for (const sc of scriptsOf(spec).filter((x) => x.kind === 'detector')) {
+        const text = sc.path.split('.').reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], spec);
+        if (typeof text === 'string' && text.trim()) for (const d of await lintScript(text, contextOf(spec, sc.path, lib2))) warnings.push(`${sc.path}: ${d.message}`);
+      }
+      t.equal('… and luacheck finds no name left undefined', warnings.join('; ') || 'none', 'none');
     },
   ),
   test(

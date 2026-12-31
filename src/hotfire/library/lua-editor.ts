@@ -2,12 +2,15 @@
  * The script editor: CodeMirror 6 (MIT) with Lua highlighting, line numbers, bracket matching,
  * auto-indent, folding, search (Ctrl-F), undo, completions of the API, the spec's channels,
  * constants and knobs (Ctrl-Space, or as you type), a note on any API name under the pointer,
- * and errors and warnings marked where they are. The scripts panel loads it the first time a
- * script is opened, so the rest of the page does not wait for it.
+ * errors and warnings marked where they are, and a menu on right-click: go to a name's definition
+ * (F12), rename it everywhere it means the same thing (F2), select its occurrences, cut, copy and
+ * paste. The scripts panel loads it the first time a script is opened, so the rest of the page
+ * does not wait for it, and answers what a name is and where it is defined.
  */
-import { EditorState, type Extension } from '@codemirror/state';
+import { EditorSelection, EditorState, type Extension } from '@codemirror/state';
 import {
   EditorView,
+  closeHoverTooltips,
   crosshairCursor,
   drawSelection,
   dropCursor,
@@ -86,12 +89,35 @@ const indentFold = foldService.of((state, from, to) => {
   return end > line.number ? { from: to, to: state.doc.line(end).to } : null;
 });
 
+/** What the name at a place in the script is, and what can be done with it (the scripts panel works it out). */
+export interface NavInfo {
+  from: number;
+  to: number;
+  name: string;
+  /** Go to where it is defined, or why there is nowhere to go */
+  definition: { go: () => void } | { note: string };
+  /** Rename it: where the rename reaches, why a name will not do, and doing it; or why it cannot be renamed here */
+  rename: { scope: string; problem: (name: string) => string | null; apply: (name: string) => void | Promise<void> } | { reason: string };
+  /** Every place in this script that means the same thing */
+  occurrences: Array<{ from: number; to: number }>;
+}
+export type LuaNav = (text: string, pos: number) => Promise<NavInfo | null>;
+
+const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+const mod = (k: string) => (isMac ? `⌘${k}` : `Ctrl+${k}`);
+
 export class LuaEditor {
   private readonly view: EditorView;
   private ctx: LuaContext | null = null;
   private readonly extensions: Extension[];
+  /** The open menu or rename box, and how to close it */
+  private popup: { el: HTMLElement; close: () => void } | null = null;
 
-  constructor(parent: HTMLElement, onChange: (text: string) => void) {
+  constructor(
+    parent: HTMLElement,
+    onChange: (text: string) => void,
+    private readonly nav?: LuaNav,
+  ) {
     const source = (c: CompletionContext) => {
       if (!this.ctx) return null;
       const line = c.state.doc.lineAt(c.pos);
@@ -101,7 +127,7 @@ export class LuaEditor {
       return { from: r.from, options: r.options, validFor: /^[\w.\-]*$/ };
     };
     const hover = hoverTooltip((view, pos) => {
-      if (!this.ctx) return null;
+      if (!this.ctx || this.popup) return null;
       const text = view.state.doc.toString();
       const wordAt = view.state.wordAt(pos);
       if (!wordAt) return null;
@@ -154,6 +180,21 @@ export class LuaEditor {
       highlightSelectionMatches(),
       lintGutter(),
       hover,
+      keymap.of([
+        { key: 'F12', run: () => (void this.goToDefinition(), true) },
+        { key: 'F2', run: () => (void this.startRename(), true) },
+      ]),
+      EditorView.domEventHandlers({
+        contextmenu: (e, view) => {
+          e.preventDefault();
+          view.dispatch({ effects: closeHoverTooltips });
+          const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
+          // a click outside the selection moves the cursor there, as in other editors
+          if (pos != null && !view.state.selection.ranges.some((r) => r.from <= pos && pos <= r.to)) view.dispatch({ selection: { anchor: pos } });
+          void this.menu(e.clientX, e.clientY, pos ?? view.state.selection.main.head);
+          return true;
+        },
+      }),
       keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, ...completionKeymap, ...lintKeymap, indentWithTab]),
       theme,
       EditorView.lineWrapping,
@@ -191,7 +232,166 @@ export class LuaEditor {
     this.view.focus();
   }
 
+  /** Select a range and bring it into view (going to a definition). */
+  select(from: number, to: number): void {
+    const len = this.view.state.doc.length;
+    this.view.dispatch({ selection: { anchor: Math.min(from, len), head: Math.min(to, len) }, scrollIntoView: true });
+    this.view.focus();
+  }
+
+  /** Replace these ranges with `text`, as one edit that undo reverts (renaming). */
+  replace(ranges: Array<{ from: number; to: number }>, text: string): void {
+    this.view.dispatch({ changes: ranges.map((r) => ({ from: r.from, to: r.to, insert: text })), userEvent: 'input.rename' });
+    this.view.focus();
+  }
+
   destroy(): void {
+    this.closePopup();
     this.view.destroy();
+  }
+
+  // ── navigation ────────────────────────────────────────────────────────────
+  private async infoAt(pos: number): Promise<NavInfo | null> {
+    return this.nav ? this.nav(this.view.state.doc.toString(), pos).catch(() => null) : null;
+  }
+
+  private async goToDefinition(): Promise<void> {
+    const info = await this.infoAt(this.view.state.selection.main.head);
+    if (info && 'go' in info.definition) info.definition.go();
+  }
+
+  private async startRename(): Promise<void> {
+    const info = await this.infoAt(this.view.state.selection.main.head);
+    if (info && 'apply' in info.rename) this.renameBox(info);
+  }
+
+  private closePopup(): void {
+    this.popup?.close();
+  }
+
+  /** Show `el` at a point of the page until a click elsewhere, Escape, a scroll or the window losing focus closes it. */
+  private float(el: HTMLElement, x: number, y: number, onClose?: () => void): void {
+    this.closePopup();
+    document.body.append(el);
+    const r = el.getBoundingClientRect();
+    el.style.left = `${Math.max(4, Math.min(x, innerWidth - r.width - 4))}px`;
+    el.style.top = `${Math.max(4, y + r.height > innerHeight - 4 ? y - r.height : y)}px`;
+    const away = (e: Event) => {
+      if (!el.contains(e.target as Node)) close();
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        close();
+        this.view.focus();
+      }
+    };
+    const close = () => {
+      if (this.popup?.el !== el) return;
+      this.popup = null;
+      el.remove();
+      document.removeEventListener('pointerdown', away, true);
+      document.removeEventListener('keydown', key, true);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('blur', close);
+      onClose?.();
+    };
+    document.addEventListener('pointerdown', away, true);
+    document.addEventListener('keydown', key, true);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('blur', close);
+    this.popup = { el, close };
+  }
+
+  private async menu(x: number, y: number, pos: number): Promise<void> {
+    const info = await this.infoAt(pos);
+    const sel = this.view.state.selection;
+    const selected = sel.ranges.map((r) => this.view.state.sliceDoc(r.from, r.to)).join('\n');
+    const el = document.createElement('div');
+    el.className = 'lua-menu';
+    el.setAttribute('role', 'menu');
+    el.setAttribute('aria-label', info ? info.name : 'Edit');
+    const items: HTMLButtonElement[] = [];
+    const item = (label: string, keys: string, act: (() => void) | null, note = '') => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('role', 'menuitem');
+      b.innerHTML = `<span class="lua-menu-label"></span><span class="lua-menu-keys"></span>`;
+      b.querySelector('.lua-menu-label')!.textContent = label;
+      b.querySelector('.lua-menu-keys')!.textContent = keys;
+      if (note) {
+        const n = document.createElement('span');
+        n.className = 'lua-menu-note';
+        n.textContent = note;
+        b.append(n);
+      }
+      if (!act) b.disabled = true;
+      else
+        b.addEventListener('click', () => {
+          this.closePopup();
+          this.view.focus();
+          act();
+        });
+      el.append(b);
+      items.push(b);
+    };
+    const sep = () => el.append(Object.assign(document.createElement('div'), { className: 'lua-menu-sep' }));
+    if (info) {
+      const d = info.definition;
+      item('Go to definition', 'F12', 'go' in d ? d.go : null, 'note' in d ? d.note : '');
+      const r = info.rename;
+      item('Rename…', 'F2', 'apply' in r ? () => this.renameBox(info) : null, 'reason' in r ? r.reason : '');
+      const occ = info.occurrences;
+      item(occ.length > 1 ? `Select all ${occ.length} occurrences` : 'Select it', '', occ.length ? () => this.view.dispatch({ selection: EditorSelection.create(occ.map((o) => EditorSelection.range(o.from, o.to))), scrollIntoView: true }) : null);
+      sep();
+    }
+    const clip = navigator.clipboard;
+    item('Cut', mod('X'), selected && clip ? () => void clip.writeText(selected).then(() => this.view.dispatch(this.view.state.replaceSelection(''), { userEvent: 'delete.cut' })) : null);
+    item('Copy', mod('C'), selected && clip ? () => void clip.writeText(selected) : null);
+    item('Paste', mod('V'), clip?.readText ? () => void clip.readText().then((t) => this.view.dispatch(this.view.state.replaceSelection(t), { userEvent: 'input.paste' }), () => undefined) : null);
+    el.addEventListener('keydown', (e) => {
+      const live = items.filter((b) => !b.disabled);
+      const i = live.indexOf(document.activeElement as HTMLButtonElement);
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        live[(i + (e.key === 'ArrowDown' ? 1 : live.length - 1)) % live.length]?.focus();
+      }
+    });
+    this.float(el, x, y);
+    items.find((b) => !b.disabled)?.focus();
+  }
+
+  /** A box over the name for its new name: Enter renames, Escape leaves it. */
+  private renameBox(info: NavInfo): void {
+    const r = info.rename;
+    if (!('apply' in r)) return;
+    const at = this.view.coordsAtPos(info.from);
+    if (!at) return;
+    const el = document.createElement('div');
+    el.className = 'lua-rename';
+    el.innerHTML = `<input class="field" spellcheck="false" aria-label="New name" /><div class="lua-rename-hint" role="status"></div>`;
+    const input = el.querySelector('input')!;
+    const hint = el.querySelector<HTMLElement>('.lua-rename-hint')!;
+    input.value = info.name;
+    const show = () => {
+      const p = input.value === info.name ? null : r.problem(input.value.trim());
+      hint.textContent = p ?? r.scope;
+      hint.classList.toggle('bad', !!p);
+      return p;
+    };
+    show();
+    input.addEventListener('input', show);
+    input.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      const name = input.value.trim();
+      if (name === info.name) return this.closePopup();
+      if (show()) return;
+      this.closePopup();
+      void r.apply(name);
+    });
+    this.float(el, at.left - 4, at.bottom + 2);
+    input.focus();
+    input.select();
   }
 }

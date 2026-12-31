@@ -1,8 +1,8 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-31T15:38:30.204Z
-- Result: **159 / 159 tests passed** (1102 individual checks)
+- Date: 2026-12-31T16:06:46.956Z
+- Result: **160 / 160 tests passed** (1121 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
 
@@ -1083,10 +1083,10 @@ _HotFire must work with any data source, and the Game Master must be replaceable
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| files found | true | 61 | — | PASS |
+| files found | true | 62 | — | PASS |
 | imports that cross between HotFire and the Game Master (shared may import only shared) | none | none | exact | PASS |
 
-> Read 61 files (37 HotFire, 10 Game Master, 14 shared) and 197 relative imports.
+> Read 62 files (38 HotFire, 10 Game Master, 14 shared) and 201 relative imports.
 
 ## 11 · Timeline: the whole run as block summaries, and scrubbing back through it
 
@@ -2070,12 +2070,12 @@ _The detector runs once per 100 ms monitor window on the main thread. All of a w
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| the solid motor: under 2 ms per window | true | 0.077 ms | — | PASS |
-| the biprop: under 2 ms per window | true | 0.361 ms | — | PASS |
+| the solid motor: under 2 ms per window | true | 0.068 ms | — | PASS |
+| the biprop: under 2 ms per window | true | 0.314 ms | — | PASS |
 
-> 0.077 ms per window for 13 rules and 11 channels
+> 0.068 ms per window for 13 rules and 11 channels
 
-> 0.361 ms per window for the biprop's 83 rules and 19 channels
+> 0.314 ms per window for the biprop's 83 rules and 19 channels
 
 ## 18 · Game Master simulation from an engine spec
 
@@ -2222,12 +2222,12 @@ _The Game Master runs in a worker and streams live. A second of the solid motor 
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| under 100 ms per simulated second | true | 9.4 ms | — | PASS |
-| the biprop: under 300 ms per simulated second | true | 73.0 ms | — | PASS |
+| under 100 ms per simulated second | true | 8.9 ms | — | PASS |
+| the biprop: under 300 ms per simulated second | true | 67.1 ms | — | PASS |
 
-> 9.4 ms of work per simulated second
+> 8.9 ms of work per simulated second
 
-> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 73.0 ms of work per simulated second
+> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 67.1 ms of work per simulated second
 
 ## 19 · Failure library and simulation editor
 
@@ -2302,6 +2302,34 @@ _A detector script and a Game Master script see different APIs; inside a string 
 | the model: step() is offered | true | true | exact | PASS |
 | a note on hover: slope | slope(id, overS) | slope(id, overS) | exact | PASS |
 | … cutoff.before | cutoff.before(id) | cutoff.before(id) | exact | PASS |
+
+### ✅ Go to definition and rename follow Lua's scoping, and a shared helper renamed everywhere leaves a spec that runs
+
+_The editor's right-click menu goes to where a name is declared and renames it where it means the same thing. A text search would rename a local's namesake in another function, or a word in a string; this follows Lua's own scopes, from luacheck's parser. A name defined by the shared library is renamed in every script that uses it, so the detector still finds it._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| the outer r: its places (line:name) | 1:r 4:r 5:r | 1:r 4:r 5:r | exact | PASS |
+| the loop's own r | 2:r 2:r 2:r | 2:r 2:r 2:r | exact | PASS |
+| f's argument r, and where it is declared | 3:r 3:r declared at 3:r | 3:r 3:r declared at 3:r | exact | PASS |
+| q, declared in a repeat and read by its until | 4:q 4:q | 4:q 4:q | exact | PASS |
+| places counted after a non-ASCII comment (→, σ) | m | m | exact | PASS |
+| a check's ch: bound to the hidden argument | ch ref hidden declaration: true | ch ref hidden declaration: true | exact | PASS |
+| a script that does not parse | null | null | exact | PASS |
+| a new name: 2fast | A Lua name is letters, digits and _, not starting with a digit. | A Lua name is letters, digits and _, not starting with a digit. | exact | PASS |
+| a new name: end | end is a Lua keyword. | end is a Lua keyword. | exact | PASS |
+| a new name: slope | slope is already a name every script sees. | slope is already a name every script sees. | exact | PASS |
+| a new name: throatArea | throatArea is already a name every script sees. | throatArea is already a name every script sees. | exact | PASS |
+| a new name: BANDS | BANDS is already defined by the shared library. | BANDS is already defined by the shared library. | exact | PASS |
+| a new name: ratio | ratio is already used where this is. | ratio is already used where this is. | exact | PASS |
+| a new name: pcShare | fine | fine | exact | PASS |
+| scripts that use pcRatio, the library among them | true | true | exact | PASS |
+| pcRatio named nowhere in the Lua | false | false | exact | PASS |
+| the spec passes every check, the Lua compiling | none | none | exact | PASS |
+| the library now defines pcShare, not pcRatio | true false | true false | exact | PASS |
+| … and luacheck finds no name left undefined | none | none | exact | PASS |
+
+> pcRatio renamed to pcShare in 21 places across 17 scripts.
 
 ### ✅ Renaming a failure mode renames it in every rule, quick anomaly and schematic part that names it
 

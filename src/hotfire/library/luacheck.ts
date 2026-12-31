@@ -2,9 +2,11 @@
  * luacheck (https://github.com/lunarmodules/luacheck, MIT, vendored in src/vendor/luacheck), run in
  * its own Lua 5.4 state, for the script editor's warnings: a name no script defines (a typo, as
  * often as not), a global set by mistake, a local never used, code that cannot be reached. It only
- * reads the script, never runs it, and it is loaded the first time a script is opened.
+ * reads the script, never runs it, and it is loaded the first time a script is opened. Its parser also
+ * tells the editor what each name in a script refers to, for going to a definition and renaming.
  */
 import { newLuaEngine } from '../../shared/lua-engine';
+import SYMBOLS from './lua-symbols.lua?raw';
 import { BODY_ARGS, globalsOf, isBody, placeDiagnostic, type LuaContext, type LuaDiagnostic, type ScriptRole } from './lua-api';
 
 const SOURCES = import.meta.glob('../../vendor/luacheck/luacheck/**/*.lua', { query: '?raw', import: 'default' }) as Record<string, () => Promise<string>>;
@@ -20,7 +22,11 @@ export interface LuacheckWarning {
 }
 
 type Run = (src: string, read: string, write: string, allowDefined: boolean) => string;
-let loading: Promise<Run> | null = null;
+interface Loaded {
+  run: Run;
+  symbols: (src: string) => string;
+}
+let loading: Promise<Loaded> | null = null;
 
 const RUN = `
 local luacheck = require 'luacheck'
@@ -41,7 +47,7 @@ return function(src, read, write, allowDefined)
   return table.concat(out, '\\30')
 end`;
 
-function load(): Promise<Run> {
+function load(): Promise<Loaded> {
   loading ??= (async () => {
     const L = await newLuaEngine();
     const reg = L.doStringSync("return function(name, src) package.preload[name] = function(...) return assert(load(src, '@' .. name, 't'))(...) end end") as (n: string, s: string) => void;
@@ -53,14 +59,14 @@ function load(): Promise<Run> {
         .replace(/\.init$/, '');
       reg(name, await get());
     }
-    return L.doStringSync(RUN) as Run;
+    return { run: L.doStringSync(RUN) as Run, symbols: L.doStringSync(SYMBOLS) as (src: string) => string };
   })();
   return loading;
 }
 
 /** luacheck's warnings for `src`, a whole chunk, with these globals readable and these settable. */
 export async function luacheck(src: string, read: string[], write: string[], allowDefined: boolean): Promise<LuacheckWarning[]> {
-  const raw = (await load())(src, read.join(','), write.join(','), allowDefined);
+  const raw = (await load()).run(src, read.join(','), write.join(','), allowDefined);
   if (!raw) return [];
   return raw.split('\x1e').map((r) => {
     const [line, col, endCol, code, name, message] = r.split('\x1f');
@@ -93,4 +99,55 @@ export async function lintScript(text: string, ctx: LuaContext): Promise<LuaDiag
       const shift = w.line === 1 ? head.length : 0;
       return placeDiagnostic(text, w.line, Math.max(1, w.col - shift), Math.max(1, w.endCol - shift), w.message);
     });
+}
+
+/** One name in a script: where it is, what it is bound to, and whether this is where it is declared or assigned. */
+export interface LuaSymbol {
+  /** Offsets in the script's text (from: first character, to: one past the last) */
+  from: number;
+  to: number;
+  name: string;
+  /** 0: a global; otherwise the local, argument or loop variable it refers to */
+  binding: number;
+  /** A local's declaration, or an assignment to a global */
+  decl: boolean;
+  kind: 'local' | 'arg' | 'ref' | 'global';
+  /** A body's hidden argument (ch, now; level, age, p, mem): declared outside the script's text */
+  hidden?: boolean;
+}
+
+/**
+ * Every name in `text` and what it refers to; null if it does not parse. A body (a check, a test, a
+ * symptom) is read inside the function it is the body of, so its arguments are bindings too.
+ */
+export async function luaSymbols(text: string, role: ScriptRole): Promise<LuaSymbol[] | null> {
+  const head = isBody(role) ? `return function(${BODY_ARGS[role].join(', ')}) ` : '';
+  const src = head ? `${head}${text}\nend` : text;
+  const raw = (await load()).symbols(src);
+  if (!raw) return text.trim() ? null : [];
+  // the parser counts code points; JavaScript counts UTF-16 units
+  const cps = [...src];
+  let units: number[] | null = null;
+  if (cps.length !== src.length) {
+    units = new Array<number>(cps.length + 1);
+    let u = 0;
+    for (let i = 0; i < cps.length; i++) {
+      units[i] = u;
+      u += cps[i].length;
+    }
+    units[cps.length] = u;
+  }
+  const at = (cp: number) => (units ? units[cp] : cp) - head.length;
+  return raw
+    .split('\x1e')
+    .map((row) => {
+      const [o, e, name, b, d, kind] = row.split('\x1f');
+      const from = at(Number(o) - 1);
+      const to = at(Number(e));
+      const sym: LuaSymbol = { from, to, name, binding: Number(b), decl: d === '1', kind: kind as LuaSymbol['kind'] };
+      if (from < 0) sym.hidden = true;
+      return sym;
+    })
+    .filter((x) => x.from < text.length + 1)
+    .sort((a, b) => a.from - b.from);
 }

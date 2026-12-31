@@ -590,6 +590,25 @@ svg.schem.se-icon { width: 30px; height: 24px; pointer-events: none; }
 .scripts-note.warn { color: var(--warning); }
 /* the editor (CodeMirror) sizes itself to 560 px; the box holds that space while it loads */
 .scripts-lua { min-width: 0; min-height: 562px; background: #161718; border-radius: 6px; }
+/* the Lua editor's right-click menu and its rename box */
+.lua-menu, .lua-rename {
+  position: fixed; z-index: 50; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55); font-size: 12px;
+}
+.lua-menu { min-width: 220px; max-width: 340px; padding: 4px; display: grid; }
+.lua-menu button {
+  display: grid; grid-template-columns: 1fr auto; column-gap: 16px; text-align: left; background: transparent; border: 0;
+  border-radius: 5px; padding: 5px 8px; font-size: 12px; color: var(--text-primary);
+}
+.lua-menu button:hover:not(:disabled), .lua-menu button:focus-visible { background: #1d3550; outline: none; }
+.lua-menu button:disabled { color: var(--text-tertiary); cursor: default; }
+.lua-menu-keys { color: var(--text-tertiary); font-size: 11px; }
+.lua-menu-note { grid-column: 1 / -1; color: var(--text-secondary); font-size: 11px; white-space: normal; margin-top: 2px; }
+.lua-menu-sep { height: 1px; background: var(--border); margin: 4px 2px; }
+.lua-rename { padding: 6px; width: 260px; }
+.lua-rename .field { width: 100%; box-sizing: border-box; font: 12px var(--mono); padding: 4px 6px; }
+.lua-rename-hint { margin-top: 4px; font-size: 11px; color: var(--text-secondary); }
+.lua-rename-hint.bad { color: var(--critical); }
 .scripts-items h4 { display: flex; align-items: center; justify-content: space-between; }
 .scripts-items button.sub { padding-left: 20px; color: var(--text-secondary); }
 .scripts-items button.sub.on { color: var(--text-primary); }
