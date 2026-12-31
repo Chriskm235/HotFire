@@ -4,14 +4,31 @@
  * A list on the left holds the failure modes and the rules, each with its scripts under it, then
  * the shared library and the simulation's model. A failure mode or a rule opens as a form: its
  * names, texts and settings, a rule's candidate causes, a mode's Game Master symptoms and knobs,
- * and buttons to add, duplicate, move and delete. A script opens as Lua, checked by real Lua as
- * it is typed so a syntax error names its line at once.
+ * and buttons to add, duplicate, move and delete. A script opens in a Lua editor (lua-editor.ts,
+ * loaded when the first script is opened), compiled by real Lua as it is typed so a syntax error
+ * is marked on its line at once, and read by luacheck for names no script defines, globals set by
+ * mistake and unused locals.
  */
 import { FAILURE_CATEGORIES, type EngineSpec, type FailureModeDef, type RuleDef } from '../../shared/spec/types';
 import { episodeWords } from '../../shared/spec/failures';
 import { newLuaEngine } from '../../shared/lua-engine';
 import * as lib from './library-edit';
 import { help } from '../../shared/help';
+import { contextOf, isBody, roleOf, syntaxDiagnostic, unknownChannels, type LuaContext } from './lua-api';
+import type { LuaEditor } from './lua-editor';
+
+/** The globals a library or a model defines, by its text: worked out once per version of it. */
+const definedCache = new Map<string, Promise<string[]>>();
+async function definedBy(src: string, role: 'library' | 'model'): Promise<string[]> {
+  const key = role + '\0' + src;
+  let p = definedCache.get(key);
+  if (!p) {
+    if (definedCache.size > 20) definedCache.clear();
+    p = import('./luacheck').then((lc) => lc.definedGlobals(src, role)).catch(() => []);
+    definedCache.set(key, p);
+  }
+  return p;
+}
 
 /** Whose Lua API a script uses: the detector's (checks, tests, the shared library) or the Game Master's. */
 export type ScriptKind = 'detector' | 'simulation';
@@ -164,6 +181,10 @@ export class ScriptsPanel {
   /** A delete button waiting for its second click */
   private armed = '';
   private armTimer = 0;
+  /** The Lua editor, once loaded, and the element it was made in (a re-render makes a new one) */
+  private editor: LuaEditor | null = null;
+  private editorIn: HTMLElement | null = null;
+  private editorLoad: Promise<LuaEditor> | null = null;
 
   constructor(private readonly spec: ScriptsHost) {}
 
@@ -187,7 +208,7 @@ export class ScriptsPanel {
               <span class="scripts-api"></span>
               <span class="scripts-note" role="status" aria-live="polite"></span>
             </div>
-            <textarea class="scripts-lua" spellcheck="false" aria-label="Lua"></textarea>
+            <div class="scripts-lua"></div>
           </div>
         </div>
       </div>`;
@@ -195,11 +216,6 @@ export class ScriptsPanel {
     host.querySelector('.scripts-filter')!.addEventListener('input', (e) => {
       this.filter = (e.target as HTMLInputElement).value;
       this.drawList();
-    });
-    host.querySelector('.scripts-lua')!.addEventListener('input', (e) => {
-      const text = (e.target as HTMLTextAreaElement).value;
-      this.writeScript(text);
-      void this.syntaxNote(text);
     });
     const head = host.querySelector<HTMLElement>('.scripts-head')!;
     head.addEventListener('input', (e) => this.onField(e, false));
@@ -285,12 +301,11 @@ export class ScriptsPanel {
       .map(([p, label, long]) => `<label class="scripts-text${long ? ' long' : ''}">${esc(label)} <input class="field" data-f="${esc(p)}" data-kind="str" value="${esc(this.text(p))}" aria-label="${esc(label)}" /></label>`)
       .join('')}`;
     const lua = this.text(s.path);
-    h.querySelector<HTMLTextAreaElement>('.scripts-lua')!.value = lua;
+    void this.showScript(s.path, lua);
     h.querySelector<HTMLElement>('.scripts-api')!.innerHTML =
       s.kind === 'detector'
-        ? `Lua · the detector's API ${help('A check returns 0 (healthy), 1 (a warning) or 2 (an error), or <code>nil</code> when it cannot be made now. A test returns <code>likely(why)</code>, <code>ruled_out(why)</code> or <code>nil</code>. Both read the window statistics (<code>m(id)</code>, <code>sd(id)</code>, <code>lo</code>, <code>hi</code>, <code>slope</code>, …), the stand (<code>command</code>, <code>onFor</code>, <code>firing</code>, <code>off</code>) and the shared library. See <a href="https://github.com/Chriskm235/HotFire/blob/main/docs/FAILURES.md" target="_blank" rel="noopener">FAILURES.md</a>.')}`
-        : `Lua · the Game Master's API ${help('The model sets each sensor every step with <code>out(id, value, noise)</code>, <code>tone</code>, <code>band</code> and the rest, and reads <code>phase</code>, <code>tPhase</code> and <code>command</code>. Symptoms change the physics through <code>fx</code> or what a sensor reports with <code>pin</code>, <code>out</code> and <code>quiet</code>. See <a href="https://github.com/Chriskm235/HotFire/blob/main/docs/SIMULATION.md" target="_blank" rel="noopener">SIMULATION.md</a>.')}`;
-    void this.syntaxNote(lua);
+        ? `Lua · the detector's API ${help('A check returns 0 (healthy), 1 (a warning) or 2 (an error), or <code>nil</code> when it cannot be made now. A test returns <code>likely(why)</code>, <code>ruled_out(why)</code> or <code>nil</code>. Both read the window statistics (<code>m(id)</code>, <code>sd(id)</code>, <code>lo</code>, <code>hi</code>, <code>slope</code>, …), the stand (<code>command</code>, <code>onFor</code>, <code>firing</code>, <code>off</code>) and the shared library. See <a href="https://github.com/Chriskm235/HotFire/blob/main/docs/FAILURES.md" target="_blank" rel="noopener">FAILURES.md</a>. <b>In the editor</b>: Ctrl-Space completes a name or a channel, Ctrl-F finds, Ctrl-/ comments a line out, and the pointer over a name shows what it is. A wavy line marks an error (red) or a warning (yellow, from luacheck): point at it to read it.')}`
+        : `Lua · the Game Master's API ${help('The model sets each sensor every step with <code>out(id, value, noise)</code>, <code>tone</code>, <code>band</code> and the rest, and reads <code>phase</code>, <code>tPhase</code> and <code>command</code>. Symptoms change the physics through <code>fx</code> or what a sensor reports with <code>pin</code>, <code>out</code> and <code>quiet</code>. See <a href="https://github.com/Chriskm235/HotFire/blob/main/docs/SIMULATION.md" target="_blank" rel="noopener">SIMULATION.md</a>. <b>In the editor</b>: Ctrl-Space completes a name or a channel, Ctrl-F finds, Ctrl-/ comments a line out, and the pointer over a name shows what it is. A wavy line marks an error (red) or a warning (yellow, from luacheck): point at it to read it.')}`;
   }
 
   // ── forms ─────────────────────────────────────────────────────────────────
@@ -786,20 +801,68 @@ export class ScriptsPanel {
     this.drawList();
   }
 
-  private note(text: string, error = false): void {
+  private note(text: string, tone: '' | 'bad' | 'warn' = ''): void {
     const el = this.host?.querySelector<HTMLElement>('.scripts-note');
     if (!el) return;
     el.textContent = text;
-    el.classList.toggle('bad', error);
+    el.classList.toggle('bad', tone === 'bad');
+    el.classList.toggle('warn', tone === 'warn');
   }
 
-  /** Compile the script as it stands; only the newest answer is shown. */
-  private syntaxSeq = 0;
-  private async syntaxNote(lua: string): Promise<void> {
-    const seq = ++this.syntaxSeq;
+  /** The editor in this render of the panel, made the first time it is needed. */
+  private async lua(): Promise<LuaEditor> {
+    const el = this.host!.querySelector<HTMLElement>('.scripts-lua')!;
+    if (this.editor && this.editorIn === el) return this.editor;
+    this.editorLoad ??= import('./lua-editor').then((m) => {
+      this.editor?.destroy();
+      const ed = new m.LuaEditor(el, (text) => {
+        this.writeScript(text);
+        void this.lint(text);
+      });
+      this.editor = ed;
+      this.editorIn = el;
+      this.editorLoad = null;
+      return ed;
+    });
+    return this.editorLoad;
+  }
+
+  /** What the editor should know of the script at `path`: the library's or the model's globals included. */
+  private async context(path: string): Promise<LuaContext> {
+    const d = this.spec.draft();
+    const role = roleOf(path);
+    const defined = role === 'check' || role === 'test' ? await definedBy(d.failures?.library ?? '', 'library') : role === 'physics' || role === 'sensors' ? await definedBy(d.simulation?.model ?? '', 'model') : [];
+    return contextOf(d, path, defined);
+  }
+
+  private async showScript(path: string, lua: string): Promise<void> {
+    const seq = ++this.checkSeq;
+    const [ed, ctx] = await Promise.all([this.lua(), this.context(path)]);
+    if (seq !== this.checkSeq || this.selected !== path) return;
+    ed.open(lua, ctx);
+    await this.lint(lua, ctx);
+  }
+
+  /**
+   * Check the script as it stands: compiled by real Lua (an error is marked where Lua says, and
+   * named in the note), then, if it compiles, read by luacheck. Only the newest answer is shown.
+   */
+  private checkSeq = 0;
+  private async lint(lua: string, known?: LuaContext): Promise<void> {
+    const seq = ++this.checkSeq;
     const s = this.script();
-    const body = !!s && /\.(check|test|physics|sensors)$/.test(s.path);
-    const err = await luaSyntaxError(lua, body).catch((e: unknown) => String(e));
-    if (seq === this.syntaxSeq) this.note(err ? `Syntax: ${err}` : '', !!err);
+    if (!s) return;
+    const ctx = known ?? (await this.context(s.path));
+    const err = await luaSyntaxError(lua, isBody(ctx.role)).catch((e: unknown) => String(e));
+    let marks = err ? [syntaxDiagnostic(err, lua)] : [];
+    if (!err) {
+      const lc = await import('./luacheck');
+      const warn = await lc.lintScript(lua, ctx).catch(() => []);
+      marks = [...warn, ...unknownChannels(lua, ctx)].sort((a, b) => a.from - b.from);
+    }
+    if (seq !== this.checkSeq || this.selected !== s.path) return;
+    this.editor?.setContext(ctx);
+    this.editor?.setDiagnostics(marks);
+    this.note(err ? `Syntax: ${err}` : marks.length ? `${marks.length} warning${marks.length === 1 ? '' : 's'}` : '', err ? 'bad' : marks.length ? 'warn' : '');
   }
 }

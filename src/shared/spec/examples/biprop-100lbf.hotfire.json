@@ -2549,7 +2549,7 @@
         "channels": ["{ch}"],
         "needs": ["PC", "FM_OX", "FM_FU", "FV_CMD", "LC_F", "P_CELL", "PT_OX", "PT_FU", "TC_WALL"],
         "persist": 0.5,
-        "check": "if not (firing or off) then return nil end\nlocal s = SIDE[ch]\nlocal expect = firing and s.firing or s.set\nlocal dev = 1 * (m(ch) - expect)\nlocal rlo, rhi = redline(ch)\nlocal overR = rhi ~= nil and m(ch) > rhi\nlocal detail = f1(m(ch)) .. ' psia vs ' .. num(expect) .. ' psia ' .. (firing and 'while firing' or 'regulated')\nif overR or dev > BANDS.tankPsi[2] then return 2, nil, detail end\nif dev > BANDS.tankPsi[1] then return 1, nil, detail end\nreturn 0",
+        "check": "if not (firing or off) then return nil end\nlocal s = SIDE[ch]\nlocal expect = firing and s.firing or s.set\nlocal dev = 1 * (m(ch) - expect)\nlocal _, rhi = redline(ch)\nlocal overR = rhi ~= nil and m(ch) > rhi\nlocal detail = f1(m(ch)) .. ' psia vs ' .. num(expect) .. ' psia ' .. (firing and 'while firing' or 'regulated')\nif overR or dev > BANDS.tankPsi[2] then return 2, nil, detail end\nif dev > BANDS.tankPsi[1] then return 1, nil, detail end\nreturn 0",
         "candidates": [
           {
             "mode": "regulator",
@@ -2582,7 +2582,7 @@
         "channels": ["{ch}"],
         "needs": ["PC", "FM_OX", "FM_FU", "FV_CMD", "LC_F", "P_CELL", "PT_OX", "PT_FU", "TC_WALL"],
         "persist": 0.5,
-        "check": "if not (firing or off) then return nil end\nlocal s = SIDE[ch]\nlocal expect = firing and s.firing or s.set\nlocal dev = -1 * (m(ch) - expect)\nlocal rlo, rhi = redline(ch)\nlocal overR = rlo ~= nil and m(ch) < rlo\nlocal detail = f1(m(ch)) .. ' psia vs ' .. num(expect) .. ' psia ' .. (firing and 'while firing' or 'regulated')\nif overR or dev > BANDS.tankPsi[2] then return 2, nil, detail end\nif dev > BANDS.tankPsi[1] then return 1, nil, detail end\nreturn 0",
+        "check": "if not (firing or off) then return nil end\nlocal s = SIDE[ch]\nlocal expect = firing and s.firing or s.set\nlocal dev = -1 * (m(ch) - expect)\nlocal rlo = redline(ch)\nlocal overR = rlo ~= nil and m(ch) < rlo\nlocal detail = f1(m(ch)) .. ' psia vs ' .. num(expect) .. ' psia ' .. (firing and 'while firing' or 'regulated')\nif overR or dev > BANDS.tankPsi[2] then return 2, nil, detail end\nif dev > BANDS.tankPsi[1] then return 1, nil, detail end\nreturn 0",
         "candidates": [
           {
             "mode": "regulator",

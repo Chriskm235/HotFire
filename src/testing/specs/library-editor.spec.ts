@@ -2,12 +2,15 @@
  * Suite 19: the failure library and simulation editor on the Edit tab.
  *
  * The page edits the spec in place: every add, move, rename and delete must leave a spec that passes
- * its checks, or exactly the one problem a person has to fix. Scripts are plain Lua; the editor checks
- * them with real Lua 5.4 (wasmoon) as they are typed.
+ * its checks, or exactly the one problem a person has to fix. Scripts are Lua; the editor checks them
+ * with real Lua 5.4 (wasmoon) as they are typed, warns with luacheck, and completes the API and the
+ * spec's names.
  */
 import { suite, test } from '../harness';
 import { luaSyntaxError, scriptsOf } from '../../hotfire/library/scripts-panel';
 import * as lib from '../../hotfire/library/library-edit';
+import { complete, contextOf, describe, syntaxDiagnostic, unknownChannels, type LuaContext } from '../../hotfire/library/lua-api';
+import { definedGlobals, lintScript } from '../../hotfire/library/luacheck';
 import { checkFailures } from '../../hotfire/detect/lua-host';
 import { checkSimulation } from '../../gamemaster/sim/spec-sim';
 import { episodeWords } from '../../shared/spec/failures';
@@ -69,6 +72,73 @@ export const libraryEditorSuite = suite('19 · Failure library and simulation ed
         const gm = (await checkSimulation(sim)).find((e) => e.includes('symptoms.physics:')) ?? '';
         t.equal(`symptom, ${what}`, gm.replace(/^.*symptoms\.physics:(\d+):\s*/, 'line $1: ') || 'compiles', note);
       }
+    },
+  ),
+  test(
+    "The editor marks an error where Lua names it, and warns of names nothing defines, stray globals, unused locals and unknown channels",
+    "A wavy line in the editor must sit on the fault. Lua reports a line and the token it stopped at but no column, so the token is marked only where the line has it once. luacheck then reads a script that compiles, knowing the API, the spec's constants and what the shared library or the model defines, so a typo'd name or a channel the spec lacks is caught before the script runs. Every script of both examples must give no warning at all: a warning has to mean something.",
+    async (t) => {
+      const mark = (err: string, text: string) => {
+        const d = syntaxDiagnostic(err, text);
+        return `${d.message} @ "${text.slice(d.from, d.to)}"`;
+      };
+      t.equal('missing end: the last character', mark("line 3: 'end' expected (to close 'if' at line 1) near <eof>", 'if x then\n  y = 1\n'), "'end' expected (to close 'if' at line 1) near <eof> @ \"1\"");
+      t.equal('a token the line has once', mark("line 2: <eof> expected near 'x'", 'return 1\nx = 2'), "<eof> expected near 'x' @ \"x\"");
+      t.equal('a token the line has twice: the whole line', mark("line 1: unexpected symbol near '='", 'x = = 1'), "unexpected symbol near '=' @ \"x = = 1\"");
+      let quiet = 0;
+      for (const json of [bipropJson, solidJson]) {
+        const spec = validateSpec(json).spec!;
+        const libG = await definedGlobals(spec.failures?.library ?? '', 'library');
+        const modelG = await definedGlobals(spec.simulation?.model ?? '', 'model');
+        const found: string[] = [];
+        for (const sc of scriptsOf(spec)) {
+          const lua = sc.path.split('.').reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], spec);
+          if (typeof lua !== 'string' || !lua.trim()) continue;
+          const ctx = contextOf(spec, sc.path, sc.kind === 'detector' ? libG : modelG);
+          for (const d of [...(await lintScript(lua, ctx)), ...unknownChannels(lua, ctx)]) found.push(`${sc.path}: ${d.message}`);
+          quiet++;
+        }
+        t.equal(`${spec.name}: warnings`, found.join('; ') || 'none', 'none');
+      }
+      t.note(`${quiet} scripts read, none with a warning.`);
+      const spec = validateSpec(bipropJson).spec!;
+      const ctx = contextOf(spec, 'failures.rules.8.check', await definedGlobals(spec.failures!.library!, 'library'));
+      const warn = async (src: string) => [...(await lintScript(src, ctx)), ...unknownChannels(src, ctx)].map((d) => `${d.message} @ "${src.slice(d.from, d.to)}"`).join('; ') || 'none';
+      t.equal('a typo in an API name', await warn("return mm('PC') > 1 and 1 or 0"), "accessing undefined variable 'mm' @ \"mm\"");
+      t.equal('a global set by mistake, on line 1 (the hidden function header does not shift it)', await warn('peakSeen = m(ch)\nreturn 0'), "setting non-standard global variable 'peakSeen' @ \"peakSeen\"");
+      t.equal('a local never used', await warn('local spare = sd(ch)\nreturn 0'), "unused variable 'spare' @ \"spare\"");
+      t.equal('a channel the spec does not have', await warn("return m('PCC') > 1 and 1 or 0"), 'no channel "PCC" in this spec @ "PCC"');
+      t.equal('… but not a word in a string or a comment', await warn("-- m('nope')\nreturn 0, 'expected (' .. f1(m('PC')) .. ')'"), 'none');
+      t.equal("the library's helpers, the API, constants and ch: none", await warn('if not firing then return nil end\nlocal r = pcRatio()\nreturn r and r < BANDS.noCombustion and 2 or 0, tag(ch), unit(ch)'), 'none');
+      t.equal('a check redefining an argument it cannot see: none', await warn('local now = t\nreturn now > 1 and 1 or 0'), 'none');
+    },
+  ),
+  test(
+    "Completions offer what the script can use: its arguments, the API of its side, the spec's channels, constants and knobs",
+    "A detector script and a Game Master script see different APIs; inside a string the useful word is a channel id; after p. it is one of the failure's knobs. Offering the other side's names, or derived channels to out(), would invite a script that fails when it runs.",
+    async (t) => {
+      const spec = validateSpec(bipropJson).spec!;
+      const labels = (ctx: LuaContext, before: string, pick?: (l: string) => boolean) => {
+        const r = complete(before, 0, ctx, [], true);
+        const ls = (r?.options ?? []).map((o) => o.label);
+        return (pick ? ls.filter(pick) : ls).join(', ') || 'nothing';
+      };
+      const check = contextOf(spec, 'failures.rules.8.check');
+      const derived = spec.derived[0].id;
+      t.equal("a check: the arguments and a few of the detector's names", labels(check, 'return ', (l) => ['ch', 'now', 'm', 'slope', 'likely', 'out', 'level'].includes(l)), 'ch, now, m, slope, likely');
+      t.equal(`… in a string: channel ids, the derived ${derived} among them`, String(labels(check, "return m('").split(', ').includes(derived)), 'true');
+      t.equal('… after cutoff.', labels(check, 'local b = cutoff.'), 'ago, onFor, before');
+      t.equal('… after math.fl', labels(check, 'math.fl'), complete('math.fl', 0, check)!.options.map((o) => o.label).join(', '));
+      t.equal('… in a comment: nothing', labels({ ...check }, '-- m'), 'nothing');
+      t.equal('… a constant, with its value', complete('x', 0, check, [], true)!.options.find((o) => o.label === spec.constants[0].id)?.detail ?? 'missing', `${spec.constants[0].value}${spec.constants[0].unit ? ' ' + spec.constants[0].unit : ''}`);
+      const mi = spec.failures!.modes.findIndex((m) => m.symptoms?.params?.length);
+      const sym = contextOf(spec, `failures.modes.${mi}.symptoms.sensors`);
+      t.equal('a symptom: its arguments and the Game Master\'s names', labels(sym, 'x = ', (l) => ['level', 'age', 'p', 'mem', 'out', 'pin', 'm', 'likely'].includes(l)), 'level, age, p, mem, out, pin');
+      t.equal(`… after p.: ${spec.failures!.modes[mi].id}'s knobs`, labels(sym, 'local c = p.'), spec.failures!.modes[mi].symptoms!.params!.map((q) => q.key).join(', '));
+      t.equal(`… in out(': sensors only, not ${derived}`, String(labels(sym, "out('").split(', ').includes(derived)), 'false');
+      t.equal('the model: step() is offered', String(labels(contextOf(spec, 'simulation.model'), 'function st').split(', ').includes('step')), 'true');
+      t.equal('a note on hover: slope', describe('slope', check)?.title ?? 'none', 'slope(id, overS)');
+      t.equal('… cutoff.before', describe('before', check, 'cutoff')?.title ?? 'none', 'cutoff.before(id)');
     },
   ),
   test(

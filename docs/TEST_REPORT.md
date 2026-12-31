@@ -1,8 +1,8 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-31T15:19:07.220Z
-- Result: **157 / 157 tests passed** (1078 individual checks)
+- Date: 2026-12-31T15:38:30.204Z
+- Result: **159 / 159 tests passed** (1102 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
 
@@ -1083,10 +1083,10 @@ _HotFire must work with any data source, and the Game Master must be replaceable
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| files found | true | 58 | — | PASS |
+| files found | true | 61 | — | PASS |
 | imports that cross between HotFire and the Game Master (shared may import only shared) | none | none | exact | PASS |
 
-> Read 58 files (34 HotFire, 10 Game Master, 14 shared) and 191 relative imports.
+> Read 61 files (37 HotFire, 10 Game Master, 14 shared) and 197 relative imports.
 
 ## 11 · Timeline: the whole run as block summaries, and scrubbing back through it
 
@@ -2070,12 +2070,12 @@ _The detector runs once per 100 ms monitor window on the main thread. All of a w
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| the solid motor: under 2 ms per window | true | 0.074 ms | — | PASS |
-| the biprop: under 2 ms per window | true | 0.351 ms | — | PASS |
+| the solid motor: under 2 ms per window | true | 0.077 ms | — | PASS |
+| the biprop: under 2 ms per window | true | 0.361 ms | — | PASS |
 
-> 0.074 ms per window for 13 rules and 11 channels
+> 0.077 ms per window for 13 rules and 11 channels
 
-> 0.351 ms per window for the biprop's 83 rules and 19 channels
+> 0.361 ms per window for the biprop's 83 rules and 19 channels
 
 ## 18 · Game Master simulation from an engine spec
 
@@ -2223,11 +2223,11 @@ _The Game Master runs in a worker and streams live. A second of the solid motor 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
 | under 100 ms per simulated second | true | 9.4 ms | — | PASS |
-| the biprop: under 300 ms per simulated second | true | 71.9 ms | — | PASS |
+| the biprop: under 300 ms per simulated second | true | 73.0 ms | — | PASS |
 
 > 9.4 ms of work per simulated second
 
-> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 71.9 ms of work per simulated second
+> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 73.0 ms of work per simulated second
 
 ## 19 · Failure library and simulation editor
 
@@ -2262,6 +2262,46 @@ _The editor checks a script as it is typed; the spec checks, the detector and th
 | symptom, a bad expression | line 1: unexpected symbol near '=' | line 1: unexpected symbol near '=' | exact | PASS |
 | check, return not last: return 0⏎return 1 | line 2: <eof> expected near 'return' | line 2: <eof> expected near 'return' | exact | PASS |
 | symptom, return not last | line 2: <eof> expected near 'return' | line 2: <eof> expected near 'return' | exact | PASS |
+
+### ✅ The editor marks an error where Lua names it, and warns of names nothing defines, stray globals, unused locals and unknown channels
+
+_A wavy line in the editor must sit on the fault. Lua reports a line and the token it stopped at but no column, so the token is marked only where the line has it once. luacheck then reads a script that compiles, knowing the API, the spec's constants and what the shared library or the model defines, so a typo'd name or a channel the spec lacks is caught before the script runs. Every script of both examples must give no warning at all: a warning has to mean something._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| missing end: the last character | 'end' expected (to close 'if' at line 1) near <eof> @ "1" | 'end' expected (to close 'if' at line 1) near <eof> @ "1" | exact | PASS |
+| a token the line has once | <eof> expected near 'x' @ "x" | <eof> expected near 'x' @ "x" | exact | PASS |
+| a token the line has twice: the whole line | unexpected symbol near '=' @ "x = = 1" | unexpected symbol near '=' @ "x = = 1" | exact | PASS |
+| 100 lbf MMH/MON-3 bipropellant thruster: warnings | none | none | exact | PASS |
+| 98 mm solid rocket motor (static fire): warnings | none | none | exact | PASS |
+| a typo in an API name | accessing undefined variable 'mm' @ "mm" | accessing undefined variable 'mm' @ "mm" | exact | PASS |
+| a global set by mistake, on line 1 (the hidden function header does not shift it) | setting non-standard global variable 'peakSeen' @ "peakSeen" | setting non-standard global variable 'peakSeen' @ "peakSeen" | exact | PASS |
+| a local never used | unused variable 'spare' @ "spare" | unused variable 'spare' @ "spare" | exact | PASS |
+| a channel the spec does not have | no channel "PCC" in this spec @ "PCC" | no channel "PCC" in this spec @ "PCC" | exact | PASS |
+| … but not a word in a string or a comment | none | none | exact | PASS |
+| the library's helpers, the API, constants and ch: none | none | none | exact | PASS |
+| a check redefining an argument it cannot see: none | none | none | exact | PASS |
+
+> 179 scripts read, none with a warning.
+
+### ✅ Completions offer what the script can use: its arguments, the API of its side, the spec's channels, constants and knobs
+
+_A detector script and a Game Master script see different APIs; inside a string the useful word is a channel id; after p. it is one of the failure's knobs. Offering the other side's names, or derived channels to out(), would invite a script that fails when it runs._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| a check: the arguments and a few of the detector's names | ch, now, m, slope, likely | ch, now, m, slope, likely | exact | PASS |
+| … in a string: channel ids, the derived OF among them | true | true | exact | PASS |
+| … after cutoff. | ago, onFor, before | ago, onFor, before | exact | PASS |
+| … after math.fl | abs, ceil, exp, floor, fmod, huge, log, max, maxinteger, min, mininteger, modf, pi, random, randomseed, sin, cos, tan, asin, acos, atan, sqrt, tointeger, type, ult | abs, ceil, exp, floor, fmod, huge, log, max, maxinteger, min, mininteger, modf, pi, random, randomseed, sin, cos, tan, asin, acos, atan, sqrt, tointeger, type, ult | exact | PASS |
+| … in a comment: nothing | nothing | nothing | exact | PASS |
+| … a constant, with its value | 0.00028 m² | 0.00028 m² | exact | PASS |
+| a symptom: its arguments and the Game Master's names | level, age, p, mem, out, pin | level, age, p, mem, out, pin | exact | PASS |
+| … after p.: sensor-open's knobs | channel, rail | channel, rail | exact | PASS |
+| … in out(': sensors only, not OF | false | false | exact | PASS |
+| the model: step() is offered | true | true | exact | PASS |
+| a note on hover: slope | slope(id, overS) | slope(id, overS) | exact | PASS |
+| … cutoff.before | cutoff.before(id) | cutoff.before(id) | exact | PASS |
 
 ### ✅ Renaming a failure mode renames it in every rule, quick anomaly and schematic part that names it
 
