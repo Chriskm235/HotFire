@@ -4,7 +4,7 @@
  * a new name is safe. Plain functions: the scripts panel puts them together across scripts.
  */
 import type { LuaSymbol } from './luacheck';
-import { apiOf, DETECTOR_HOOKS, isDetector, MODEL_HOOKS, type LuaContext } from './lua-api';
+import { apiOf, codeMask, DETECTOR_HOOKS, isDetector, MODEL_HOOKS, roleOf, type LuaContext, type ScriptRole } from './lua-api';
 
 /** The name at `pos` (the cursor just after a name counts as on it), or null. */
 export function symbolAt(syms: LuaSymbol[], pos: number): LuaSymbol | null {
@@ -54,4 +54,84 @@ export function replaceRanges(text: string, ranges: Array<{ from: number; to: nu
   let out = text;
   for (const r of [...ranges].sort((a, b) => b.from - a.from)) out = out.slice(0, r.from) + name + out.slice(r.to);
   return out;
+}
+
+/**
+ * Where "find all references" looks: the given places in the open script only; a global in every
+ * script on the open one's side (`all`: in every script, as a constant is); a channel id in quotes
+ * in every script; a field (`fx.throat`, `p.rate`) in the given scripts or the side's.
+ */
+export type Reach =
+  | { kind: 'here'; ranges: Array<{ from: number; to: number }> }
+  | { kind: 'global'; name: string; all: boolean }
+  | { kind: 'channel'; id: string }
+  | { kind: 'field'; obj: string; key: string; paths: string[] | 'side' };
+
+export interface FoundReference {
+  path: string;
+  label: string;
+  /** 1-based line, that line's text, and where the name is in it */
+  line: number;
+  text: string;
+  col: number;
+  len: number;
+  from: number;
+  to: number;
+}
+
+/**
+ * Every reference `reach` describes, the open script's (`open`) first, then in the spec's order.
+ * `skipped`: the labels of scripts that do not compile, so could not be read for a global.
+ */
+export async function referencesIn(
+  reach: Reach,
+  open: string,
+  scripts: Array<{ path: string; label: string; kind: string; text: string }>,
+  symbols: (text: string, role: ScriptRole) => Promise<LuaSymbol[] | null>,
+): Promise<{ refs: FoundReference[]; skipped: string[] }> {
+  const me = scripts.find((x) => x.path === open);
+  const refs: FoundReference[] = [];
+  const skipped: string[] = [];
+  const add = (sc: { path: string; label: string; text: string }, ranges: Array<{ from: number; to: number }>) => {
+    const t = sc.text;
+    for (const r of [...ranges].sort((x, y) => x.from - y.from)) {
+      const ls = t.lastIndexOf('\n', r.from - 1) + 1;
+      const le = t.indexOf('\n', r.from);
+      refs.push({ path: sc.path, label: sc.label, line: t.slice(0, r.from).split('\n').length, text: t.slice(ls, le < 0 ? t.length : le), col: r.from - ls, len: r.to - r.from, from: r.from, to: r.to });
+    }
+  };
+  if (reach.kind === 'here') {
+    if (me) add(me, reach.ranges);
+    return { refs, skipped };
+  }
+  const list = (
+    reach.kind === 'channel' || (reach.kind === 'global' && reach.all)
+      ? scripts
+      : reach.kind === 'field' && reach.paths !== 'side'
+        ? scripts.filter((x) => (reach.paths as string[]).includes(x.path))
+        : scripts.filter((x) => x.kind === me?.kind)
+  ).sort((x, y) => Number(y.path === open) - Number(x.path === open));
+  const q = (x: string) => x.replace(/[.\-]/g, '\\$&');
+  for (const sc of list) {
+    if (!sc.text.trim()) continue;
+    const ranges: Array<{ from: number; to: number }> = [];
+    if (reach.kind === 'global') {
+      const xs = await symbols(sc.text, roleOf(sc.path));
+      if (!xs) {
+        skipped.push(sc.label);
+        continue;
+      }
+      ranges.push(...globalUses(xs, reach.name));
+    } else {
+      const mask = codeMask(sc.text);
+      const re = reach.kind === 'channel' ? new RegExp(`(['"])${q(reach.id)}\\1`, 'g') : new RegExp(`\\b${reach.obj}\\s*[.:]\\s*(${q(reach.key)})\\b`, 'g');
+      for (const x of sc.text.matchAll(re)) {
+        if (mask[x.index!] !== (reach.kind === 'channel' ? 1 : 0)) continue;
+        const end = x.index! + x[0].length;
+        ranges.push(reach.kind === 'channel' ? { from: x.index! + 1, to: end - 1 } : { from: end - reach.key.length, to: end });
+      }
+    }
+    add(sc, ranges);
+  }
+  return { refs, skipped };
 }

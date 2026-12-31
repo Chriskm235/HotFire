@@ -11,7 +11,7 @@ import { luaSyntaxError, scriptsOf } from '../../hotfire/library/scripts-panel';
 import * as lib from '../../hotfire/library/library-edit';
 import { complete, contextOf, describe, syntaxDiagnostic, unknownChannels, type LuaContext } from '../../hotfire/library/lua-api';
 import { definedGlobals, lintScript, luaSymbols } from '../../hotfire/library/luacheck';
-import { declarationOf, globalUses, nameProblem, occurrencesOf, replaceRanges, symbolAt } from '../../hotfire/library/lua-refs';
+import { declarationOf, globalUses, nameProblem, occurrencesOf, referencesIn, replaceRanges, symbolAt } from '../../hotfire/library/lua-refs';
 import { checkFailures } from '../../hotfire/detect/lua-host';
 import { checkSimulation } from '../../gamemaster/sim/spec-sim';
 import { episodeWords } from '../../shared/spec/failures';
@@ -207,6 +207,36 @@ export const libraryEditorSuite = suite('19 · Failure library and simulation ed
         if (typeof text === 'string' && text.trim()) for (const d of await lintScript(text, contextOf(spec, sc.path, lib2))) warnings.push(`${sc.path}: ${d.message}`);
       }
       t.equal('… and luacheck finds no name left undefined', warnings.join('; ') || 'none', 'none');
+    },
+  ),
+  test(
+    'Find all references lists every place a name means the same thing, script by script, with its line',
+    "The menu's list is how a person sees what an edit would touch, so it must agree with the rename: the shared library's helper in every detector script that uses it, a channel id in quotes in the scripts of both sides, a failure's knob in its own two symptom scripts, and a local in its script alone. Each entry's line and text must be the script's own.",
+    async (t) => {
+      const spec = validateSpec(bipropJson).spec!;
+      const scripts = scriptsOf(spec).map((x) => ({ path: x.path, label: x.label, kind: x.kind, text: String(x.path.split('.').reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], spec) ?? '') }));
+      const open = 'failures.rules.8.check';
+      const helper = await referencesIn({ kind: 'global', name: 'pcRatio', all: false }, open, scripts, luaSymbols);
+      t.equal('pcRatio: places and scripts (as the rename found)', `${helper.refs.length} in ${new Set(helper.refs.map((r) => r.path)).size}`, '21 in 17');
+      t.equal('… the open script first, then the spec order', helper.refs[0].path, open);
+      t.equal('… every entry is the name at its place', String(helper.refs.every((r) => r.text.slice(r.col, r.col + r.len) === 'pcRatio')), 'true');
+      t.equal('… its first entry', `${helper.refs[0].label} line ${helper.refs[0].line}: ${helper.refs[0].text}`, 'pc-low · check line 1: local r = pcRatio()');
+      const pc = await referencesIn({ kind: 'channel', id: 'PC' }, open, scripts, luaSymbols);
+      const sides = new Set(pc.refs.map((r) => scripts.find((x) => x.path === r.path)!.kind));
+      t.equal("'PC' in quotes: found on both sides", [...sides].sort().join(' and '), 'detector and simulation');
+      t.equal('… each an exact quoted PC, never PC_ or a word in a comment', String(pc.refs.every((r) => /['"]PC['"]/.test(r.text.slice(r.col - 1, r.col + r.len + 1)))), 'true');
+      const mi = spec.failures!.modes.findIndex((m) => m.symptoms?.params?.length && (m.symptoms.sensors ?? '').includes('p.'));
+      const key = spec.failures!.modes[mi].symptoms!.params![0].key;
+      const mine = [`failures.modes.${mi}.symptoms.physics`, `failures.modes.${mi}.symptoms.sensors`];
+      const knob = await referencesIn({ kind: 'field', obj: 'p', key, paths: mine }, mine[1], scripts, luaSymbols);
+      t.equal(`p.${key}: only ${spec.failures!.modes[mi].id}'s own scripts`, String(knob.refs.length > 0 && knob.refs.every((r) => mine.includes(r.path))), 'true');
+      const text = scripts.find((x) => x.path === open)!.text;
+      const syms = (await luaSymbols(text, 'check'))!;
+      const local = await referencesIn({ kind: 'here', ranges: occurrencesOf(syms, symbolAt(syms, 6)!) }, open, scripts, luaSymbols);
+      t.equal('the local r: its script alone', `${local.refs.length} in ${new Set(local.refs.map((r) => r.path)).size}: lines ${local.refs.map((r) => r.line).join(', ')}`, '6 in 1: lines 1, 2, 3, 4, 5, 6');
+      const broken = scripts.map((x) => (x.path === 'failures.rules.0.check' ? { ...x, text: 'if x then' } : x));
+      const skip = await referencesIn({ kind: 'global', name: 'pcRatio', all: false }, open, broken, luaSymbols);
+      t.equal('a script that does not compile is named, not silently passed over', skip.skipped.join(', '), scripts.find((x) => x.path === 'failures.rules.0.check')!.label);
     },
   ),
   test(

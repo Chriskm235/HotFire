@@ -1,8 +1,8 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-31T16:06:46.956Z
-- Result: **160 / 160 tests passed** (1121 individual checks)
+- Date: 2026-12-31T16:17:38.392Z
+- Result: **161 / 161 tests passed** (1130 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
 
@@ -1086,7 +1086,7 @@ _HotFire must work with any data source, and the Game Master must be replaceable
 | files found | true | 62 | — | PASS |
 | imports that cross between HotFire and the Game Master (shared may import only shared) | none | none | exact | PASS |
 
-> Read 62 files (38 HotFire, 10 Game Master, 14 shared) and 201 relative imports.
+> Read 62 files (38 HotFire, 10 Game Master, 14 shared) and 202 relative imports.
 
 ## 11 · Timeline: the whole run as block summaries, and scrubbing back through it
 
@@ -2070,12 +2070,12 @@ _The detector runs once per 100 ms monitor window on the main thread. All of a w
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| the solid motor: under 2 ms per window | true | 0.068 ms | — | PASS |
-| the biprop: under 2 ms per window | true | 0.314 ms | — | PASS |
+| the solid motor: under 2 ms per window | true | 0.080 ms | — | PASS |
+| the biprop: under 2 ms per window | true | 0.368 ms | — | PASS |
 
-> 0.068 ms per window for 13 rules and 11 channels
+> 0.080 ms per window for 13 rules and 11 channels
 
-> 0.314 ms per window for the biprop's 83 rules and 19 channels
+> 0.368 ms per window for the biprop's 83 rules and 19 channels
 
 ## 18 · Game Master simulation from an engine spec
 
@@ -2222,12 +2222,12 @@ _The Game Master runs in a worker and streams live. A second of the solid motor 
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| under 100 ms per simulated second | true | 8.9 ms | — | PASS |
-| the biprop: under 300 ms per simulated second | true | 67.1 ms | — | PASS |
+| under 100 ms per simulated second | true | 9.9 ms | — | PASS |
+| the biprop: under 300 ms per simulated second | true | 74.8 ms | — | PASS |
 
-> 8.9 ms of work per simulated second
+> 9.9 ms of work per simulated second
 
-> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 67.1 ms of work per simulated second
+> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 74.8 ms of work per simulated second
 
 ## 19 · Failure library and simulation editor
 
@@ -2330,6 +2330,22 @@ _The editor's right-click menu goes to where a name is declared and renames it w
 | … and luacheck finds no name left undefined | none | none | exact | PASS |
 
 > pcRatio renamed to pcShare in 21 places across 17 scripts.
+
+### ✅ Find all references lists every place a name means the same thing, script by script, with its line
+
+_The menu's list is how a person sees what an edit would touch, so it must agree with the rename: the shared library's helper in every detector script that uses it, a channel id in quotes in the scripts of both sides, a failure's knob in its own two symptom scripts, and a local in its script alone. Each entry's line and text must be the script's own._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| pcRatio: places and scripts (as the rename found) | 21 in 17 | 21 in 17 | exact | PASS |
+| … the open script first, then the spec order | failures.rules.8.check | failures.rules.8.check | exact | PASS |
+| … every entry is the name at its place | true | true | exact | PASS |
+| … its first entry | pc-low · check line 1: local r = pcRatio() | pc-low · check line 1: local r = pcRatio() | exact | PASS |
+| 'PC' in quotes: found on both sides | detector and simulation | detector and simulation | exact | PASS |
+| … each an exact quoted PC, never PC_ or a word in a comment | true | true | exact | PASS |
+| p.channel: only sensor-open's own scripts | true | true | exact | PASS |
+| the local r: its script alone | 6 in 1: lines 1, 2, 3, 4, 5, 6 | 6 in 1: lines 1, 2, 3, 4, 5, 6 | exact | PASS |
+| a script that does not compile is named, not silently passed over | pinned:{ch} · check | pinned:{ch} · check | exact | PASS |
 
 ### ✅ Renaming a failure mode renames it in every rule, quick anomaly and schematic part that names it
 

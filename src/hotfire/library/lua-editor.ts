@@ -3,8 +3,8 @@
  * auto-indent, folding, search (Ctrl-F), undo, completions of the API, the spec's channels,
  * constants and knobs (Ctrl-Space, or as you type), a note on any API name under the pointer,
  * errors and warnings marked where they are, and a menu on right-click: go to a name's definition
- * (F12), rename it everywhere it means the same thing (F2), select its occurrences, cut, copy and
- * paste. The scripts panel loads it the first time a script is opened, so the rest of the page
+ * (F12), list every reference to it across the scripts (Shift-F12), rename it everywhere it means
+ * the same thing (F2), select its occurrences, cut, copy and paste. The scripts panel loads it the first time a script is opened, so the rest of the page
  * does not wait for it, and answers what a name is and where it is defined.
  */
 import { EditorSelection, EditorState, type Extension } from '@codemirror/state';
@@ -100,6 +100,19 @@ export interface NavInfo {
   rename: { scope: string; problem: (name: string) => string | null; apply: (name: string) => void | Promise<void> } | { reason: string };
   /** Every place in this script that means the same thing */
   occurrences: Array<{ from: number; to: number }>;
+  /** Every place in every script it reaches; `skipped`: scripts that do not compile, so were not read */
+  references?: () => Promise<{ refs: LuaReference[]; skipped: string[] }>;
+}
+
+/** One place a name is used: its script, line (1-based) and that line's text, with the name at col…col+len. */
+export interface LuaReference {
+  path: string;
+  label: string;
+  line: number;
+  text: string;
+  col: number;
+  len: number;
+  go: () => void;
 }
 export type LuaNav = (text: string, pos: number) => Promise<NavInfo | null>;
 
@@ -183,6 +196,14 @@ export class LuaEditor {
       keymap.of([
         { key: 'F12', run: () => (void this.goToDefinition(), true) },
         { key: 'F2', run: () => (void this.startRename(), true) },
+        {
+          key: 'Shift-F12',
+          run: () => {
+            const at = this.view.coordsAtPos(this.view.state.selection.main.head);
+            void this.infoAt(this.view.state.selection.main.head).then((info) => info && at && this.referenceList(info, at.left, at.bottom + 2));
+            return true;
+          },
+        },
       ]),
       EditorView.domEventHandlers({
         contextmenu: (e, view) => {
@@ -339,6 +360,7 @@ export class LuaEditor {
     if (info) {
       const d = info.definition;
       item('Go to definition', 'F12', 'go' in d ? d.go : null, 'note' in d ? d.note : '');
+      item('Find all references', 'Shift+F12', info.references ? () => void this.referenceList(info, x, y) : null);
       const r = info.rename;
       item('Rename…', 'F2', 'apply' in r ? () => this.renameBox(info) : null, 'reason' in r ? r.reason : '');
       const occ = info.occurrences;
@@ -359,6 +381,72 @@ export class LuaEditor {
     });
     this.float(el, x, y);
     items.find((b) => !b.disabled)?.focus();
+  }
+
+  /** Every reference to the name, by script, line and text; a click goes there. */
+  private async referenceList(info: NavInfo, x: number, y: number): Promise<void> {
+    if (!info.references) return;
+    const { refs, skipped } = await info.references().catch(() => ({ refs: [] as LuaReference[], skipped: [] as string[] }));
+    const el = document.createElement('div');
+    el.className = 'lua-refs';
+    el.setAttribute('role', 'dialog');
+    const scripts = new Set(refs.map((r) => r.path)).size;
+    const head = document.createElement('div');
+    head.className = 'lua-refs-head';
+    head.textContent = `${refs.length} reference${refs.length === 1 ? '' : 's'} to ${info.name}${scripts > 1 ? ` in ${scripts} scripts` : ''}`;
+    el.setAttribute('aria-label', head.textContent);
+    el.append(head);
+    const list = document.createElement('div');
+    list.className = 'lua-refs-list';
+    const buttons: HTMLButtonElement[] = [];
+    let group = '';
+    for (const r of refs) {
+      if (r.path !== group) {
+        group = r.path;
+        const h = document.createElement('div');
+        h.className = 'lua-refs-script';
+        h.textContent = r.label;
+        h.title = r.path;
+        list.append(h);
+      }
+      const b = document.createElement('button');
+      b.type = 'button';
+      const n = document.createElement('span');
+      n.className = 'lua-refs-line';
+      n.textContent = String(r.line);
+      // the line around the name, at most 90 characters
+      const lead = r.text.slice(0, r.col).trimStart();
+      const before = lead.length > 40 ? '…' + lead.slice(-40) : lead;
+      const after = r.text.slice(r.col + r.len);
+      const code = document.createElement('span');
+      code.className = 'lua-refs-code';
+      const mark = document.createElement('mark');
+      mark.textContent = r.text.slice(r.col, r.col + r.len);
+      code.append(before, mark, after.length > 50 ? after.slice(0, 50) + '…' : after);
+      b.append(n, code);
+      b.addEventListener('click', () => {
+        this.closePopup();
+        r.go();
+      });
+      list.append(b);
+      buttons.push(b);
+    }
+    el.append(list);
+    if (skipped.length) {
+      const p = document.createElement('div');
+      p.className = 'lua-refs-skipped';
+      p.textContent = `Not read, as they do not compile: ${skipped.join(', ')}.`;
+      el.append(p);
+    }
+    el.addEventListener('keydown', (e) => {
+      const i = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        buttons[(i + (e.key === 'ArrowDown' ? 1 : buttons.length - 1)) % buttons.length]?.focus();
+      }
+    });
+    this.float(el, x, y);
+    buttons[0]?.focus();
   }
 
   /** A box over the name for its new name: Enter renames, Escape leaves it. */

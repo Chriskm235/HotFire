@@ -591,7 +591,7 @@ svg.schem.se-icon { width: 30px; height: 24px; pointer-events: none; }
 /* the editor (CodeMirror) sizes itself to 560 px; the box holds that space while it loads */
 .scripts-lua { min-width: 0; min-height: 562px; background: #161718; border-radius: 6px; }
 /* the Lua editor's right-click menu and its rename box */
-.lua-menu, .lua-rename {
+.lua-menu, .lua-rename, .lua-refs {
   position: fixed; z-index: 50; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55); font-size: 12px;
 }
@@ -609,6 +609,19 @@ svg.schem.se-icon { width: 30px; height: 24px; pointer-events: none; }
 .lua-rename .field { width: 100%; box-sizing: border-box; font: 12px var(--mono); padding: 4px 6px; }
 .lua-rename-hint { margin-top: 4px; font-size: 11px; color: var(--text-secondary); }
 .lua-rename-hint.bad { color: var(--critical); }
+.lua-refs { width: 560px; max-width: calc(100vw - 8px); padding: 4px; }
+.lua-refs-head { padding: 4px 8px 6px; color: var(--text-secondary); font-weight: 600; border-bottom: 1px solid var(--border); margin-bottom: 2px; }
+.lua-refs-list { max-height: 340px; overflow-y: auto; display: grid; }
+.lua-refs-script { padding: 6px 8px 2px; color: var(--text-secondary); font-size: 11px; font-weight: 600; }
+.lua-refs-list button {
+  display: grid; grid-template-columns: 3.5em 1fr; text-align: left; background: transparent; border: 0; border-radius: 5px;
+  padding: 3px 8px; font: 11px/1.5 var(--mono); color: var(--text-primary);
+}
+.lua-refs-list button:hover, .lua-refs-list button:focus-visible { background: #1d3550; outline: none; }
+.lua-refs-line { color: var(--text-tertiary); text-align: right; padding-right: 10px; }
+.lua-refs-code { white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+.lua-refs-code mark { background: rgba(251, 179, 21, 0.28); color: inherit; border-radius: 2px; }
+.lua-refs-skipped { padding: 6px 8px 2px; font-size: 11px; color: var(--warning); }
 .scripts-items h4 { display: flex; align-items: center; justify-content: space-between; }
 .scripts-items button.sub { padding-left: 20px; color: var(--text-secondary); }
 .scripts-items button.sub.on { color: var(--text-primary); }
