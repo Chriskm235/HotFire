@@ -131,6 +131,10 @@ out('LC_F', v * (1 + level * p.gain / 100))
 
 `burning` in the erosion script is a global the solid's model sets each step. A physics script runs before the step, so it sees the last step's value.
 
+## Lua modules
+
+The model and the symptom scripts can `require` the spec's Lua modules whose `side` is `simulation` or `both` (the default). The Game Master puts them in `package.preload` before the model is loaded, so the model can require one at its top (`local stats = require 'util.stats'`). The format is in [FAILURES.md](FAILURES.md#lua-modules).
+
 ## Errors
 
 The spec checks report structural mistakes by place, for example *failures.modes[6] (throat-erosion).symptoms.params[0] (rate): default must be between min and max*. The Game Master compiles the Lua when it starts. A syntax error names its place and line (*failures.modes[6] (throat-erosion).symptoms.physics:3: unexpected symbol near 'end'*), and the simulation does not start: the Game Master page says why. An error while it runs (*failures.modes[7] (loadcell).symptoms.sensors:1: no sensor "LC_X"*) is shown once, and that script is skipped for the step; the data keeps coming.

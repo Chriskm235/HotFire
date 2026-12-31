@@ -11,6 +11,7 @@ import { EXAMPLES, clearSavedSpec, saveSpec, type ActiveSpec } from '../shared/s
 import type { EngineSpec } from '../shared/spec/types';
 import { bundleFileName, serializeBundle, validateSpec } from '../shared/spec/validate';
 import { checkFailures } from './detect/lua-host';
+import { checkModules } from '../shared/spec/lua-modules';
 import { ChannelSet } from '../shared/spec/channel-set';
 import { SchematicEditor } from './schematic/editor';
 import { ScriptsPanel } from './library/scripts-panel';
@@ -497,8 +498,10 @@ export class SpecView {
     // the failure library's Lua is compiled too, off the click: a syntax error there stops apply and export like any other
     const run = ++this.statusRun;
     const spec = c.spec;
-    if (spec?.failures)
-      void checkFailures(new ChannelSet(spec), spec.failures).then((errors) => {
+    // and every Lua module, the Game Master's too (the detector compiles only its own side's)
+    if (spec)
+      void Promise.all([spec.failures ? checkFailures(new ChannelSet(spec), spec.failures) : [], checkModules(spec)]).then(([a, b]) => {
+        const errors = [...new Set([...b, ...a])];
         if (run === this.statusRun && errors.length) this.showStatus(errors);
       });
   }

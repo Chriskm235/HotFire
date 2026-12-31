@@ -11,14 +11,19 @@
  * shared library or the model, or a constant's or channel's row on the Channels tab), finds every
  * reference to it, or renames it, everywhere it means the same thing. An outline beside the editor
  * lists the script's functions, tables and variables, and a picker goes to any of them, in this
- * script or in every script.
+ * script or in every script. Lua modules (plain Lua the scripts load with require) are listed and
+ * edited the same way, and added empty, from files or from the web; the Project items export and
+ * import every script as files for an external editor, and keep them in a GitHub repository
+ * (project-panel.ts).
  */
 import { FAILURE_CATEGORIES, type EngineSpec, type FailureModeDef, type RuleDef } from '../../shared/spec/types';
 import { episodeWords } from '../../shared/spec/failures';
 import { newLuaEngine } from '../../shared/lua-engine';
 import * as lib from './library-edit';
 import { help } from '../../shared/help';
-import { SYMBOL_MARK, apiOf, codeMask, contextOf, describe, isBody, isDetector, roleOf, syntaxDiagnostic, unknownChannels, type LuaContext } from './lua-api';
+import { SYMBOL_MARK, apiOf, codeMask, contextOf, describe, isBody, isDetector, roleOf, syntaxDiagnostic, unknownChannels, unknownModules, type LuaContext } from './lua-api';
+import { ProjectTools } from './project-panel';
+import { renameModule } from './lua-import';
 import { declarationOf, globalUses, LUA_GLOBALS, nameProblem, occurrencesOf, replaceRanges, reservedNames, symbolAt } from './lua-refs';
 import type { LuaEditor, LuaReference, NavInfo, PickItem } from './lua-editor';
 import type { OutlineItem } from './luacheck';
@@ -54,7 +59,7 @@ async function definedBy(src: string, role: 'library' | 'model'): Promise<string
 }
 
 /** Whose Lua API a script uses: the detector's (checks, tests, the shared library) or the Game Master's. */
-export type ScriptKind = 'detector' | 'simulation';
+export type ScriptKind = 'detector' | 'simulation' | 'module';
 
 /**
  * One Lua state that only compiles, the way the detector and the Game Master do: the script alone,
@@ -165,6 +170,7 @@ export function scriptsOf(spec: EngineSpec): Script[] {
     });
   }
   if (spec.simulation) out.push({ path: 'simulation.model', label: 'Model', kind: 'simulation', texts: [], group: 'Simulation (Game Master)', optional: false });
+  (spec.lua?.modules ?? []).forEach((m, i) => out.push({ path: `lua.modules.${i}.code`, label: m.name, kind: 'module', texts: [], group: MODS, optional: false }));
   return out;
 }
 
@@ -202,8 +208,14 @@ function entriesOf(spec: EngineSpec): Entry[] {
     out.push({ key: 'sim:presets', label: 'Quick anomalies', group: g, sub: false, find: 'quick anomalies presets' });
     out.push({ key: 'simulation.model', label: 'Model', group: g, sub: false, find: 'model' });
   }
+  (spec.lua?.modules ?? []).forEach((m, i) => out.push({ key: `lua.modules.${i}.code`, label: m.name, group: MODS, sub: false, find: `module ${m.name} ${m.source?.repo ?? ''}` }));
+  out.push({ key: 'proj:files', label: 'Files (zip)', group: PROJ, sub: false, find: 'project files zip export import folder ide' });
+  out.push({ key: 'proj:git', label: 'GitHub', group: PROJ, sub: false, find: 'project github git pull push commit' });
   return out;
 }
+
+const MODS = 'Lua modules';
+const PROJ = 'Project';
 
 type Kind = 'str' | 'opt' | 'num' | 'list' | 'optlist' | 'bool' | 'notfalse' | 'tri' | 'options' | 'json';
 const SIM = 'Simulation (Game Master)';
@@ -235,7 +247,21 @@ export class ScriptsPanel {
   private cursorFrame = 0;
   private cursorAt = 0;
 
-  constructor(private readonly spec: ScriptsHost) {}
+  private readonly project: ProjectTools;
+
+  constructor(private readonly spec: ScriptsHost) {
+    this.project = new ProjectTools({
+      draft: () => this.spec.draft(),
+      changed: () => this.spec.changed(),
+      open: (key) => this.open(key),
+      remount: (key) => {
+        this.selected = key;
+        if (this.host) this.mount(this.host);
+      },
+      selected: () => this.selected,
+      defined: async () => ({ library: await definedBy(this.spec.draft().failures?.library ?? '', 'library'), model: await definedBy(this.spec.draft().simulation?.model ?? '', 'model') }),
+    });
+  }
 
   /** Draw into `host` (the tab re-renders: the old block workspace goes with its element). */
   mount(host: HTMLElement): void {
@@ -272,7 +298,10 @@ export class ScriptsPanel {
     });
     const head = host.querySelector<HTMLElement>('.scripts-head')!;
     head.addEventListener('input', (e) => this.onField(e, false));
-    head.addEventListener('change', (e) => this.onField(e, true));
+    head.addEventListener('change', (e) => {
+      if (!this.project.onChange(e)) this.onField(e, true);
+    });
+    this.project.restore();
     this.drawList();
     this.open(this.selected);
   }
@@ -295,17 +324,18 @@ export class ScriptsPanel {
       'Failure modes': `<button type="button" class="lib-add" data-do="add-mode" title="Add a failure mode">+ mode</button>`,
       Rules: `<button type="button" class="lib-add" data-do="add-rule" title="Add a rule">+ rule</button>`,
       [SIM]: d.simulation ? '' : `<button type="button" class="lib-add" data-do="start-sim" title="Give this engine a Game Master simulation">+ start</button>`,
+      [MODS]: `<button type="button" class="lib-add" data-key="mod:add" title="Add Lua modules: empty, from files or from the web">+ module</button>`,
     };
     let group = '';
     let html = '';
-    const groups = ['Failure modes', 'Rules', SIM];
+    const groups = ['Failure modes', 'Rules', SIM, MODS];
     for (const e of entriesOf(d)) {
       if (q && !e.find.toLowerCase().includes(q)) continue;
       if (e.group !== group) {
         group = e.group;
         html += `<h4>${esc(group)}${add[group] ?? ''}</h4>`;
       }
-      const isScript = !/^(mode|rule|sim|lib):/.test(e.key);
+      const isScript = !/^(mode|rule|sim|lib|mod|proj):/.test(e.key);
       const empty = isScript && !this.text(e.key).trim();
       html += `<button type="button" class="${e.key === this.selected ? 'on' : ''}${empty ? ' empty' : ''}${e.sub ? ' sub' : ''}" data-key="${esc(e.key)}" title="${esc(e.label)}${empty ? ' (none yet)' : ''}">${esc(e.label)}</button>`;
     }
@@ -314,6 +344,7 @@ export class ScriptsPanel {
       'Failure modes': d.failures ? 'None yet.' : 'None yet.',
       Rules: 'None yet.',
       [SIM]: 'None yet.',
+      [MODS]: 'None yet.',
     };
     for (const g of groups) if (!html.includes(`<h4>${esc(g)}`) && !q) html += `<h4>${esc(g)}${add[g]}</h4><p class="muted lib-none">${none[g]}</p>`;
     list.innerHTML = html || '<p class="muted">Nothing matches.</p>';
@@ -330,8 +361,13 @@ export class ScriptsPanel {
     const editor = h.querySelector<HTMLElement>('.scripts-editor')!;
     const d = this.spec.draft();
     const m = /^(mode|rule):(\d+)$/.exec(key);
-    if (m || key.startsWith('sim:') || key.startsWith('lib:') || key === '') {
+    if (m || /^(sim|lib|mod|proj):/.test(key) || key === '') {
       editor.hidden = true;
+      if (/^(mod|proj):/.test(key)) {
+        head.innerHTML = this.project.form(key);
+        if (key === 'proj:git') void this.project.recount();
+        return;
+      }
       head.innerHTML = m
         ? m[1] === 'mode'
           ? this.modeForm(d, Number(m[2]))
@@ -350,15 +386,36 @@ export class ScriptsPanel {
     if (!s) return;
     const parent = /^failures\.(modes|rules)\.(\d+)\./.exec(s.path);
     const back = parent ? `<button type="button" class="lib-back" data-key="${parent[1] === 'modes' ? 'mode' : 'rule'}:${parent[2]}">‹ ${esc((getPath(d, `failures.${parent[1]}.${parent[2]}.id`) as string) ?? '')}</button>` : '';
-    head.innerHTML = `<div class="scripts-title">${back}<b>${esc(s.label)}</b> <code>${esc(s.path)}</code>${s.optional ? ` ${help('Optional: leave it empty for none.')}` : ''}</div>${s.texts
+    const mi = /^lua\.modules\.(\d+)\.code$/.exec(s.path);
+    if (mi) head.innerHTML = this.moduleHead(d, Number(mi[1]));
+    else head.innerHTML = `<div class="scripts-title">${back}<b>${esc(s.label)}</b> <code>${esc(s.path)}</code>${s.optional ? ` ${help('Optional: leave it empty for none.')}` : ''}</div>${s.texts
       .map(([p, label, long]) => `<label class="scripts-text${long ? ' long' : ''}">${esc(label)} <input class="field" data-f="${esc(p)}" data-kind="str" value="${esc(this.text(p))}" aria-label="${esc(label)}" /></label>`)
       .join('')}`;
     const lua = this.text(s.path);
     void this.showScript(s.path, lua);
     h.querySelector<HTMLElement>('.scripts-api')!.innerHTML =
-      s.kind === 'detector'
+      s.kind === 'module'
+        ? `Lua · a module ${help('Plain Lua 5.4 that a script loads with <code>local m = require "name"</code>: what it returns is what <code>require</code> gives (a table of functions, usually), and it runs once per side. It is checked as plain Lua, so the API is not offered in it: hand it what it needs as arguments. <b>Loaded by</b> says whose scripts can load it. A require of a module that is not here is marked in the scripts.')}`
+        : s.kind === 'detector'
         ? `Lua · the detector's API ${help('A check returns 0 (healthy), 1 (a warning) or 2 (an error), or <code>nil</code> when it cannot be made now. A test returns <code>likely(why)</code>, <code>ruled_out(why)</code> or <code>nil</code>. Both read the window statistics (<code>m(id)</code>, <code>sd(id)</code>, <code>lo</code>, <code>hi</code>, <code>slope</code>, …), the stand (<code>command</code>, <code>onFor</code>, <code>firing</code>, <code>off</code>) and the shared library. See <a href="https://github.com/Chriskm235/HotFire/blob/main/docs/FAILURES.md" target="_blank" rel="noopener">FAILURES.md</a>. <b>In the editor</b>: Ctrl-Space completes a name or a channel, Ctrl-F finds, Ctrl-/ comments a line out, the pointer over a name shows what it is, and a right-click on a name goes to its definition (F12), lists its references (Shift+F12) or renames it everywhere it means the same thing (F2). Ctrl+Shift+O goes to any function, table or variable, here or in any script; ☰ shows the outline. A wavy line marks an error (red) or a warning (yellow, from luacheck): point at it to read it.')}`
         : `Lua · the Game Master's API ${help('The model sets each sensor every step with <code>out(id, value, noise)</code>, <code>tone</code>, <code>band</code> and the rest, and reads <code>phase</code>, <code>tPhase</code> and <code>command</code>. Symptoms change the physics through <code>fx</code> or what a sensor reports with <code>pin</code>, <code>out</code> and <code>quiet</code>. See <a href="https://github.com/Chriskm235/HotFire/blob/main/docs/SIMULATION.md" target="_blank" rel="noopener">SIMULATION.md</a>. <b>In the editor</b>: Ctrl-Space completes a name or a channel, Ctrl-F finds, Ctrl-/ comments a line out, the pointer over a name shows what it is, and a right-click on a name goes to its definition (F12) or renames it everywhere it means the same thing (F2). A wavy line marks an error (red) or a warning (yellow, from luacheck): point at it to read it.')}`;
+  }
+
+  /** A module's name (renaming it rewrites every require of it), who loads it, and where it came from. */
+  private moduleHead(d: EngineSpec, i: number): string {
+    const m = d.lua!.modules[i];
+    const at = `lua.modules.${i}`;
+    return `<div class="lib-row mod-head">
+      ${this.input(`${at}.name`, 'str', 'Module', { cls: 'w-l mono', old: m.name })}
+      ${this.select(`${at}.side`, 'opt', 'Loaded by', [
+        ['', 'both sides'],
+        ['detector', 'the detector'],
+        ['simulation', 'the Game Master'],
+      ])}
+      ${this.project.sourceHtml(m, i)}
+      <span class="grow"></span>
+      ${this.danger('del-module', 'Delete', i)}
+    </div>`;
   }
 
   // ── forms ─────────────────────────────────────────────────────────────────
@@ -699,6 +756,27 @@ export class ScriptsPanel {
       lib.renameMode(d, el.dataset.old, el.value.trim());
       el.dataset.old = el.value.trim();
     }
+    // a module renamed: every require of it follows
+    if (committed && el.dataset.old !== undefined && /^lua\.modules\.\d+\.name$/.test(path)) {
+      const old = el.dataset.old;
+      const now = el.value.trim();
+      el.dataset.old = now;
+      if (old && now && old !== now) {
+        const n = renameModule(
+          d,
+          old,
+          now,
+          scriptsOf(d).map((x) => ({ path: x.path, get: () => this.text(x.path), set: (t: string) => setPath(d as unknown as Obj, x.path, t) })),
+        );
+        this.spec.changed();
+        this.drawList();
+        if (n) {
+          this.flashNote = `Renamed the module: ${n} require${n === 1 ? '' : 's'} changed.`;
+          this.note(this.flashNote);
+        }
+        return;
+      }
+    }
     // a phase renamed: Lua that tests for the old name is not rewritten, so say where it is
     if (committed && el.dataset.old !== undefined && /^simulation\.phases\.\d+\.id$/.test(path)) {
       const old = el.dataset.old;
@@ -735,6 +813,10 @@ export class ScriptsPanel {
       return;
     }
     if (b.dataset.do === 'outline') return this.toggleOutline();
+    if (b.dataset.do?.startsWith('pj-')) {
+      this.project.onClick(b.dataset.do, b);
+      return;
+    }
     const d = this.spec.draft();
     const i = Number(b.dataset.i);
     const act = b.dataset.do!;
@@ -814,6 +896,14 @@ export class ScriptsPanel {
         go = d.failures!.modes.length ? `mode:${Math.min(i, d.failures!.modes.length - 1)}` : 'failures.library';
         break;
       }
+      case 'del-module': {
+        const name = d.lua!.modules[i].name;
+        d.lua!.modules.splice(i, 1);
+        if (!d.lua!.modules.length) delete d.lua;
+        note = `Deleted the module ${name}.`;
+        go = d.lua?.modules.length ? `lua.modules.${Math.min(i, d.lua.modules.length - 1)}.code` : 'mod:add';
+        break;
+      }
       case 'add-cand':
         lib.addCandidate(d, d.failures!.rules[i] as RuleDef);
         break;
@@ -839,7 +929,7 @@ export class ScriptsPanel {
         return;
     }
     this.spec.changed();
-    if (act === 'start-library') {
+    if (act === 'start-library' || act === 'del-module') {
       this.selected = go;
       this.mount(this.host);
       return;
@@ -1047,6 +1137,18 @@ export class ScriptsPanel {
     if (at === 1 || (pos > 0 && mask[pos - 1] === 1 && mask[pos] !== 0)) {
       const w = wordAround(text, pos, /[\w.\-]/);
       if (!w) return null;
+      // a module's name: require 'util.stats'
+      if (/\brequire\s*\(?\s*$/.test(text.slice(Math.max(0, w.from - 30), w.from - 1))) {
+        const mi = (d.lua?.modules ?? []).findIndex((x) => x.name === w.name);
+        const re = new RegExp(`\\brequire\\s*\\(?\\s*(['"])${w.name.replace(/\./g, '\\.')}\\1`, 'g');
+        const occ = [...text.matchAll(re)].filter((x) => mask[x.index!] === 0).map((x) => ({ from: x.index! + x[0].length - 1 - w.name.length, to: x.index! + x[0].length - 1 }));
+        return {
+          ...w,
+          definition: mi >= 0 ? { go: () => this.open(`lua.modules.${mi}.code`) } : { note: LUA_GLOBALS.has(w.name) ? 'One of Lua\'s own libraries.' : `No module named ${w.name}: add it under Lua modules.` },
+          rename: no("A module is renamed in its own head (its name): every require of it follows."),
+          occurrences: occ,
+        };
+      }
       const si = d.sensors.findIndex((c) => c.id === w.name);
       const di = d.derived.findIndex((c) => c.id === w.name);
       if (si < 0 && di < 0) return null;
@@ -1098,7 +1200,8 @@ export class ScriptsPanel {
       return { ...w, definition: { go: () => this.editor?.select(decl.from, decl.to) }, rename: { scope: places(occ.length, 'in this script'), problem: (n) => nameProblem(n, sym.name, here, ctx), apply: local }, occurrences: occ };
     }
     // a global
-    const home = isDetector(ctx.role) ? 'failures.library' : 'simulation.model';
+    // a module's globals are its own (it runs in the same state, but nothing else should lean on them)
+    const home = ctx.role === 'module' ? s.path : isDetector(ctx.role) ? 'failures.library' : 'simulation.model';
     const homeRole = isDetector(ctx.role) ? 'library' : 'model';
     const setHere = syms.find((x) => x.binding === 0 && x.name === sym.name && x.decl);
     const api = apiOf(ctx.role).find((e) => e.name === sym.name);
@@ -1117,7 +1220,7 @@ export class ScriptsPanel {
     else definition = { note: `Nothing defines ${sym.name}.` };
     if (ci >= 0) return { ...w, definition, rename: no('A constant is renamed on the Channels tab.'), occurrences: occ, reach };
     if (reservedNames(ctx).has(sym.name)) return { ...w, definition, rename: no('Built in: it keeps its name.'), occurrences: occ, reach };
-    const shared = ctx.defined.includes(sym.name) || (s.path === home && !!setHere);
+    const shared = ctx.role !== 'module' && (ctx.defined.includes(sym.name) || (s.path === home && !!setHere));
     if (!shared) return { ...w, definition, rename: { scope: places(occ.length, 'in this script'), problem: (n) => nameProblem(n, sym.name, here, ctx), apply: local }, occurrences: occ, reach };
     // defined by the library or the model: renamed in every script on its side that uses it
     const touched: Array<{ path: string; text: string; uses: Array<{ from: number; to: number }> }> = [];
@@ -1166,7 +1269,7 @@ export class ScriptsPanel {
     if (!err) {
       const lc = await import('./luacheck');
       const warn = await lc.lintScript(lua, ctx).catch(() => []);
-      marks = [...warn, ...unknownChannels(lua, ctx)].sort((a, b) => a.from - b.from);
+      marks = [...warn, ...unknownChannels(lua, ctx), ...unknownModules(lua, ctx)].sort((a, b) => a.from - b.from);
       outline = await outlineOf(lua);
     }
     if (seq !== this.checkSeq || this.selected !== s.path) return;

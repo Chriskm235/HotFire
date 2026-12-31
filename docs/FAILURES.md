@@ -167,6 +167,28 @@ function typical(id)
 end
 ```
 
+## Lua modules
+
+A spec's top-level `lua.modules` holds Lua the scripts load with `require`, on either side:
+
+```json
+"lua": {
+  "modules": [
+    { "name": "util.stats", "side": "both",
+      "code": "local M = {}\nfunction M.mean(xs) ... end\nreturn M",
+      "source": { "repo": "owner/luastats", "path": "src/util/stats.lua", "ref": "v1.2",
+                  "commit": "3f1c…", "license": "MIT" } }
+  ]
+}
+```
+
+- `name` is what `require` calls it: Lua names joined by dots, not one of Lua's own libraries (`string`, `math`, …), each used once.
+- `side`: `detector`, `simulation` or `both` (the default). The detector puts each module for it in `package.preload` after the constants and before the shared library, so the library and every check and test can `require` it; a module for the Game Master only is not found there.
+- `require` finds only these: no file is searched. A module runs once per side, the first time it is required, in the same Lua state as the scripts, and returns what `require` gives.
+- `source` (optional) says where an imported module came from; HotFire's **Update** reads it again at `ref`.
+
+A module that does not compile is reported by its place (*lua.modules[0] (util.stats):2: unexpected symbol near 'return'*). The editor checks a module as plain Lua, so the API is not offered in it: hand it what it needs as arguments (`stats.mean({ m('PC'), m('PINJ_OX') })`).
+
 ## Cost
 
 All the rules run in one call into Lua per window, because a call between JavaScript and Lua costs far more than the Lua it runs. Even the window's statistics go in as one string of numbers, and the results come back as one, since each value that crosses between the two costs more than a line of Lua. The solid motor's 13 rules take under a tenth of a millisecond per window, and the biprop's 83 about a third of one; suite 17 of the [test report](TEST_REPORT.md) measures both.

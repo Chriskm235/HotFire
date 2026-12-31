@@ -18,6 +18,7 @@
 import type { LuaEngine } from 'wasmoon';
 import { newLuaEngine } from '../../shared/lua-engine';
 import { DEFAULT_MODEL_RATE, channelOptions, defaultParams, timingOf } from '../../shared/spec/simulation';
+import { modulesFor, preloadModules } from '../../shared/spec/lua-modules';
 import type { EngineSpec, FailureModeDef, FaultTiming, SensorDef } from '../../shared/spec/types';
 import { BandPass } from './band-pass';
 import { Rng } from './random';
@@ -127,6 +128,7 @@ export class SpecSimulator {
       (g.get('hf_setup') as (dt: number, seed: number, rate: number) => void)(1 / (def.modelRate ?? DEFAULT_MODEL_RATE), seed, def.sampleRate);
       if (def.console) (g.get('hf_console') as () => void)();
       for (const c of spec.constants) g.set(c.id, c.value);
+      errors.push(...preloadModules(lua, modulesFor(spec, 'simulation')));
       const e = (g.get('hf_model') as (src: string) => string)(def.model);
       if (e) errors.push(e);
       const sym = g.get('hf_symptoms') as (...a: unknown[]) => string;

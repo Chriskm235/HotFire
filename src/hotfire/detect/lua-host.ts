@@ -9,6 +9,7 @@ import { newLuaEngine } from '../../shared/lua-engine';
 import type { ChannelSet } from '../../shared/spec/channel-set';
 import { expandRules, type ExpandedRule } from '../../shared/spec/failures';
 import type { FailuresDef } from '../../shared/spec/types';
+import { modulesFor, preloadModules } from '../../shared/spec/lua-modules';
 import PRELUDE from './prelude.lua?raw';
 
 /** Stand state for one window, as the host tracks it from the firing command. */
@@ -70,6 +71,7 @@ export class LuaHost {
       }
       if (set.firingCommand >= 0) (g.get('hf_command') as (id: string) => void)(set.channels[set.firingCommand].id);
       for (const [id, v] of set.constants) g.set(id, v);
+      errors.push(...preloadModules(lua, modulesFor(set.spec, 'detector')));
       if (def.library?.trim()) {
         const load = lua.doStringSync(`return function(src) local f, e = load(src, '=failures.library', 't'); if not f then return e end; local ok, err = pcall(f); return ok and '' or tostring(err) end`) as (src: string) => string;
         const e = load(def.library);

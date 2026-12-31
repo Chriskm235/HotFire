@@ -94,7 +94,7 @@ export async function lintScript(text: string, ctx: LuaContext): Promise<LuaDiag
   const { read, write } = globalsOf(ctx);
   const head = isBody(ctx.role) ? `return function(${BODY_ARGS[ctx.role].join(', ')}) ` : '';
   const src = head ? `${head}${text}\nend` : text;
-  const ws = await luacheck(src, read, write, ctx.role === 'library' || ctx.role === 'model');
+  const ws = await luacheck(src, read, write, ctx.role === 'library' || ctx.role === 'model' || ctx.role === 'module');
   const lines = text.split('\n').length;
   return ws
     .filter((w) => w.line <= lines)

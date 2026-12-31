@@ -1,8 +1,8 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-31T16:31:42.830Z
-- Result: **162 / 162 tests passed** (1142 individual checks)
+- Date: 2026-12-31T17:29:56.124Z
+- Result: **170 / 170 tests passed** (1234 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
 
@@ -1083,10 +1083,10 @@ _HotFire must work with any data source, and the Game Master must be replaceable
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| files found | true | 62 | — | PASS |
+| files found | true | 69 | — | PASS |
 | imports that cross between HotFire and the Game Master (shared may import only shared) | none | none | exact | PASS |
 
-> Read 62 files (38 HotFire, 10 Game Master, 14 shared) and 205 relative imports.
+> Read 69 files (44 HotFire, 10 Game Master, 15 shared) and 224 relative imports.
 
 ## 11 · Timeline: the whole run as block summaries, and scrubbing back through it
 
@@ -2070,12 +2070,12 @@ _The detector runs once per 100 ms monitor window on the main thread. All of a w
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| the solid motor: under 2 ms per window | true | 0.084 ms | — | PASS |
-| the biprop: under 2 ms per window | true | 0.392 ms | — | PASS |
+| the solid motor: under 2 ms per window | true | 0.124 ms | — | PASS |
+| the biprop: under 2 ms per window | true | 0.623 ms | — | PASS |
 
-> 0.084 ms per window for 13 rules and 11 channels
+> 0.124 ms per window for 13 rules and 11 channels
 
-> 0.392 ms per window for the biprop's 83 rules and 19 channels
+> 0.623 ms per window for the biprop's 83 rules and 19 channels
 
 ## 18 · Game Master simulation from an engine spec
 
@@ -2222,12 +2222,12 @@ _The Game Master runs in a worker and streams live. A second of the solid motor 
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| under 100 ms per simulated second | true | 9.8 ms | — | PASS |
-| the biprop: under 300 ms per simulated second | true | 76.2 ms | — | PASS |
+| under 100 ms per simulated second | true | 20.8 ms | — | PASS |
+| the biprop: under 300 ms per simulated second | true | 110.2 ms | — | PASS |
 
-> 9.8 ms of work per simulated second
+> 20.8 ms of work per simulated second
 
-> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 76.2 ms of work per simulated second
+> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 110.2 ms of work per simulated second
 
 ## 19 · Failure library and simulation editor
 
@@ -2477,3 +2477,162 @@ _The form shows each default greyed: the firing command's tag with on, off and p
 | … problems | none | none | exact | PASS |
 | a steady channel the spec does not have | failures.episodes.steady: no channel "NOPE" | failures.episodes.steady: no channel "NOPE" | exact | PASS |
 | a negative firing time is refused | true | failures.steadyAfter: must be a number of seconds ≥ 0 | failures.episodes.steady: no channel "NOPE" | — | PASS |
+
+## 20 · Lua modules, project files and GitHub
+
+Subject: `src/hotfire/library/lua-import.ts, script-project.ts, zip.ts, github.ts, git-sync.ts; src/shared/spec/lua-modules.ts`
+
+### ✅ A module is checked like any script, and loaded only on the side it is for
+
+_A script loads a module with require. The detector and the Game Master each put the spec's modules for their side in package.preload before any script runs, so the shared library and the model can require one at their top. A module for the other side must not be found, and one that does not compile must be named by its place, as every other script is._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| spec problems | none | none | exact | PASS |
+| the detector: the library requires it at its top | none | none | exact | PASS |
+| the Game Master: the model requires it at its top | none | none | exact | PASS |
+| loaded for the Game Master only: the detector's require fails | failures.library:1: module 'util.stats' not found: no field package.preload['util.stats'] | failures.library:1: module 'util.stats' not found: no field package.preload['util.stats'] | exact | PASS |
+| … and the Game Master still has it | none | none | exact | PASS |
+| loaded for the detector only: the model fails | simulation.model:1: module 'util.stats' not found: no field package.preload['util.stats'] | simulation.model:1: module 'util.stats' not found: no field package.preload['util.stats'] | exact | PASS |
+| a module that does not compile, named by its place | lua.modules[0] (util.stats):2: unexpected symbol near 'return' | lua.modules[0] (util.stats):2: unexpected symbol near 'return' | exact | PASS |
+| a bad name, a name of one of Lua's own libraries, a duplicate and a bad side | lua.modules[1] (bad name): name must be Lua names joined by dots, as require names it: "json", "pl.utils" | lua.modules[2] (string): "string" is one of Lua's own libraries | lua.modules[3] (ok.name): duplicate module name "ok.name" | lua.modules[4] (x): side must be "both", "detector" or "simulation" | lua.modules[1] (bad name): name must be Lua names joined by dots, as require names it: "json", "pl.utils" | lua.modules[2] (string): "string" is one of Lua's own libraries | lua.modules[3] (ok.name): duplicate module name "ok.name" | lua.modules[4] (x): side must be "both", "detector" or "simulation" | exact | PASS |
+
+### ✅ The editor knows the modules: require completes their names and marks one the spec does not have
+
+_A require of a module that is not in the spec, or that is loaded only for the other side, fails when the script runs: the editor must say so where it is typed. Lua's own libraries need no module. Renaming a module rewrites every require of it, and nothing else._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| a module the spec has, and Lua's own | none | none | exact | PASS |
+| a module it does not have | no module "util.stat" in this spec @ "util.stat" | no module "util.stat" in this spec @ "util.stat" | exact | PASS |
+| the Game Master's module, from a check | the module "gm.noise" is loaded only for the Game Master: set it to both @ "gm.noise" | the module "gm.noise" is loaded only for the Game Master: set it to both @ "gm.noise" | exact | PASS |
+| … not in a comment | none | none | exact | PASS |
+| after require ' in a check: the detector's modules | util.stats | util.stats | exact | PASS |
+| … in the model: both | util.stats, gm.noise | util.stats, gm.noise | exact | PASS |
+| a module is listed with the scripts | lua.modules.0.code=util.stats, lua.modules.1.code=gm.noise | lua.modules.0.code=util.stats, lua.modules.1.code=gm.noise | exact | PASS |
+| a module is plain Lua: its own globals, no warning | none | none | exact | PASS |
+| … and the API is not there | accessing undefined variable 'm' | accessing undefined variable 'm' | exact | PASS |
+| renamed: requires changed | 2 | 2 | exact | PASS |
+| … the library | local st = require 'hf.stats' -- 'util.stats' in a comment ⏎ local other = require 'util.statsx' | local st = require 'hf.stats' -- 'util.stats' in a comment ⏎ local other = require 'util.statsx' | exact | PASS |
+| … the model | local st = require("hf.stats") | local st = require("hf.stats") | exact | PASS |
+| … the module | hf.stats | hf.stats | exact | PASS |
+
+### ✅ Imported files are named the way Lua's require finds them, and a library's tests and examples are left out
+
+_A library's files become modules named from their path (pl/utils.lua is pl.utils, pl/init.lua is pl), without the lua/ or src/ folder many keep them in. Tests, specs, examples and build scripts are not part of it. A licence stated in a file's header is kept with it._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| stats.lua | stats | stats | exact | PASS |
+| pl/utils.lua | pl.utils | pl.utils | exact | PASS |
+| pl/init.lua | pl | pl | exact | PASS |
+| src/pl/path.lua | pl.path | pl.path | exact | PASS |
+| lua/json.lua | json | json | exact | PASS |
+| README.md | not a module | not a module | exact | PASS |
+| bad-name.lua | not a module | not a module | exact | PASS |
+| library files of a repository | pl/utils.lua, pl/data.lua | pl/utils.lua, pl/data.lua | exact | PASS |
+| an MIT header | MIT | MIT | exact | PASS |
+| … BSD-3-Clause | BSD-3-Clause | BSD-3-Clause | exact | PASS |
+| … none: a word MIT with no licence nearby |  |  | exact | PASS |
+| a folder picked | init, sub.two (MIT) | init, sub.two (MIT) | exact | PASS |
+| … skipped | mylib/test/two_test.lua, mylib/readme.txt | mylib/test/two_test.lua, mylib/readme.txt | exact | PASS |
+| added, then the same and a new version | b,a | same a · replaced b | b,a | same a · replaced b | exact | PASS |
+| … sorted by name, keeping their side | a:detector:2 b:detector:new | a:detector:2 b:detector:new | exact | PASS |
+
+### ✅ A library from GitHub is read at the commit its branch or tag is at, and says so
+
+_A module imported from GitHub keeps the repository, the path, the branch or tag asked for and the commit it was at, and the repository's licence, so it can be checked against its source and updated on purpose. A folder brings every library file under it. Every request goes to api.github.com._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| a file at a tag | stats · acme/luastats/src/stats.lua @ v1.2 = c0ffee · MIT | stats · acme/luastats/src/stats.lua @ v1.2 = c0ffee · MIT | exact | PASS |
+| … its code | -- stats
+return { n = 1 } | -- stats
+return { n = 1 } | exact | PASS |
+| a folder: named from the folder down | pl=src/pl/init.lua, pl.utils=src/pl/utils.lua | pl=src/pl/init.lua, pl.utils=src/pl/utils.lua | exact | PASS |
+| … its tests left out | spec/utils_spec.lua | spec/utils_spec.lua | exact | PASS |
+| … no licence file: none claimed | none | none | exact | PASS |
+| every request went to api.github.com | 0 | 0 | exact | PASS |
+| acme/pl | acme/pl   repo | acme/pl   repo | exact | PASS |
+| https://github.com/acme/pl.git | acme/pl   repo | acme/pl   repo | exact | PASS |
+| https://raw.githubusercontent.com/acme/pl/main/src/pl/init.lua | acme/pl main src/pl/init.lua file | acme/pl main src/pl/init.lua file | exact | PASS |
+| https://github.com/acme/pl/tree/dev | acme/pl dev  repo | acme/pl dev  repo | exact | PASS |
+
+### ✅ Every script leaves as a file named from its ids, with what an external editor needs, and comes back unchanged
+
+_The export is for auditing in an IDE and for git: one .lua file per script, named from the rule's or mode's id (so a diff shows what changed, not what moved), a manifest, a README, and configs for lua-language-server and luacheck that declare the API, the constants and the channel ids. Imported back as it is, nothing changes; a changed file changes only its script._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| a file for every script with Lua | 152 | 152 | exact | PASS |
+| … and the rest | .luacheckrc, .luarc.json, hotfire.json, README.md, types/hotfire.lua | .luacheckrc, .luarc.json, hotfire.json, README.md, types/hotfire.lua | exact | PASS |
+| a rule named from its id | 27 | 27 | exact | PASS |
+| a module in its folder | true | true | exact | PASS |
+| a file name from an id | pinned_ch | pinned_ch | exact | PASS |
+| the same spec, the same files (no date in them) | same | same | exact | PASS |
+| types/hotfire.lua compiles | compiles | compiles | exact | PASS |
+| … declares the channel ids | true | ---@meta
+-- HotFire's Lua API for biprop-100lbf, for lua-language-server: generated with the scripts, not run.
+-- Detector: the shared library, checks and tests. Game Master: the model and the symptoms.
+
+---A channel id of biprop-100lbf.
+---@alias ChannelId "PC"|"PINJ_OX"|"PINJ_FU"|"PT_OX"|"PT_FU"|" | — | PASS |
+| … and the constants | true | throatArea, minFlow, g0, psiToPa, oxNominal, fuNominal, pcNominal | — | PASS |
+| .luacheckrc compiles | compiles | compiles | exact | PASS |
+| .luarc.json: Lua 5.4, modules on the path | Lua 5.4 modules/?.lua modules/?/init.lua | Lua 5.4 modules/?.lua modules/?/init.lua | exact | PASS |
+| imported back as it is | 0 changed, 152 unchanged, 0 unmatched | 0 changed, 152 unchanged, 0 unmatched | exact | PASS |
+| … the spec | same | same | exact | PASS |
+| … changed | rules/burning-shut/check.lua | rules/burning-shut/check.lua | exact | PASS |
+| … cleared | rules/burning-shut/tests/sensor-bias.lua | rules/burning-shut/tests/sensor-bias.lua | exact | PASS |
+| … added | util.more | util.more | exact | PASS |
+| … matched nothing | rules/nope/check.lua | rules/nope/check.lua | exact | PASS |
+| … the check | return 0 | return 0 | exact | PASS |
+| … Windows line endings are not a change | 150 | 150 | exact | PASS |
+| … problems | none | none | exact | PASS |
+
+### ✅ A zip made in the page opens with its names and bytes intact, and a damaged one is refused
+
+_The export is a standard zip (deflated where that is smaller, UTF-8 names). Reading one checks every file against its CRC-32, so a damaged zip is refused rather than half imported._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| CRC-32 of "123456789" | cbf43926 | cbf43926 | exact | PASS |
+| smaller than its files (deflated) | true | 379 bytes for 3209 | — | PASS |
+| read back | [{"path":"a.lua","text":"return 1\n"},{"path":"modules/ünï/cödé.lua","text":"-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n"},{"path":"empty.lua","text":""}] | [{"path":"a.lua","text":"return 1\n"},{"path":"modules/ünï/cödé.lua","text":"-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n-- °C, σ, ≥\n"},{"path":"empty.lua","text":""}] | exact | PASS |
+| a damaged byte | a.lua is damaged (its checksum does not match) | a.lua is damaged (its checksum does not match) | exact | PASS |
+
+### ✅ Files are compared three ways: here, on GitHub, and when they last agreed
+
+_Git's own blob SHA-1 tells whether a file differs, without reading it. A file changed on one side only goes the other way; changed on both, it is a conflict, never overwritten without asking. Files in the repository that are not part of a project (a LICENSE) are left alone. After a pull or a push, the base moves to the new commit, except for a conflict still open._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| blob SHA of an empty file (as git hash-object) | e69de29bb2d1d6434b8b29ae775ad8c2e48c5391 | e69de29bb2d1d6434b8b29ae775ad8c2e48c5391 | exact | PASS |
+| … of "hello⏎" | ce013625030ba8dba906f756967f9e9ca394464a | ce013625030ba8dba906f756967f9e9ca394464a | exact | PASS |
+| … of "é⏎" (UTF-8) | c6003325155f475bd7c87731607525dce73be9cf | c6003325155f475bd7c87731607525dce73be9cf | exact | PASS |
+| changed on GitHub, on both, deleted here, new here | b.lua:remote c.lua:both d.lua:local e.lua:local | b.lua:remote c.lua:both d.lua:local e.lua:local | exact | PASS |
+| never synced: a file on both sides that differs is a conflict | a.lua:local b.lua:both c.lua:remote | a.lua:local b.lua:both c.lua:remote | exact | PASS |
+| the same: nothing | none | none | exact | PASS |
+| the next base: GitHub, but the open conflict keeps its old base | c2 {"a.lua":"1","b.lua":"X","c.lua":"0","d.lua":"4","LICENSE":"L"} | c2 {"a.lua":"1","b.lua":"X","c.lua":"0","d.lua":"4","LICENSE":"L"} | exact | PASS |
+| … pulled: the conflict is still one | c.lua:both d.lua:local e.lua:local | c.lua:both d.lua:local e.lua:local | exact | PASS |
+| first connection: a file the same on both sides is the base | {"commit":"c1","files":{"a.lua":"1"}} | {"commit":"c1","files":{"a.lua":"1"}} | exact | PASS |
+| … so editing it here is a change here, not a conflict | a.lua:local b.lua:both | a.lua:local b.lua:both | exact | PASS |
+| a line diff with one line of context |  b|-c|+C| d| …| h|+i |  b|-c|+C| d| …| h|+i | exact | PASS |
+| … its line numbers (old, new) | 2/2 3/ /3 4/4 / 8/8 /9 | 2/2 3/ /3 4/4 / 8/8 /9 | exact | PASS |
+| … a new file | +x|+y | +x|+y | exact | PASS |
+
+### ✅ A push is one commit on top of the commit last read, and the token goes only to api.github.com
+
+_Committing makes a tree on the branch's tree (new and changed files written, deleted ones removed), a commit whose parent is the head as last read, then moves the branch without force: if the branch has moved on since, GitHub refuses and the page says to refresh, so no one's commit is lost. The token is sent as a bearer token to api.github.com and nowhere else._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| the new commit | cccc | cccc | exact | PASS |
+| requests | POST /repos/acme/hf/git/trees · POST /repos/acme/hf/git/commits · PATCH /repos/acme/hf/git/refs/heads/main | POST /repos/acme/hf/git/trees · POST /repos/acme/hf/git/commits · PATCH /repos/acme/hf/git/refs/heads/main | exact | PASS |
+| … the tree: on the head, a file written, one deleted | true scripts/library.lua="x = 1\n" scripts/rules/old/check.lua=null | true scripts/library.lua="x = 1\n" scripts/rules/old/check.lua=null | exact | PASS |
+| … the commit: its parent the head | ["pppppppppppppppppppppppppppppppppppppppp"] | ["pppppppppppppppppppppppppppppppppppppppp"] | exact | PASS |
+| … the branch moved without force | false | false | exact | PASS |
+| … the token, on every request, to api.github.com only | true:Bearer tok true:Bearer tok true:Bearer tok | true:Bearer tok true:Bearer tok true:Bearer tok | exact | PASS |
+| the branch moved on: refused | The branch has moved on since it was read: refresh and push again | The branch has moved on since it was read: refresh and push again | exact | PASS |
+| no token, a private repository | No such repository, branch or file (a private repository needs a token) | No such repository, branch or file (a private repository needs a token) | exact | PASS |
+| … and no token sent | none | none | exact | PASS |

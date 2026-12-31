@@ -6,11 +6,12 @@
  */
 import type { EngineSpec } from '../../shared/spec/types';
 
-/** What a script is, from where it sits in the spec. */
-export type ScriptRole = 'library' | 'check' | 'test' | 'physics' | 'sensors' | 'model';
+/** What a script is, from where it sits in the spec. A module (lua.modules) is plain Lua, for require. */
+export type ScriptRole = 'library' | 'check' | 'test' | 'physics' | 'sensors' | 'model' | 'module';
 
 export function roleOf(path: string): ScriptRole {
   if (path === 'failures.library') return 'library';
+  if (path.startsWith('lua.modules.')) return 'module';
   if (path === 'simulation.model') return 'model';
   const leaf = path.slice(path.lastIndexOf('.') + 1);
   return leaf === 'test' ? 'test' : leaf === 'physics' ? 'physics' : leaf === 'sensors' ? 'sensors' : 'check';
@@ -18,12 +19,13 @@ export function roleOf(path: string): ScriptRole {
 
 export const isDetector = (r: ScriptRole) => r === 'library' || r === 'check' || r === 'test';
 /** A function body: a check, a test, a symptom. */
-export const isBody = (r: ScriptRole) => r !== 'library' && r !== 'model';
+export const isBody = (r: ScriptRole) => r !== 'library' && r !== 'model' && r !== 'module';
 
 /** The arguments of the function a body script is the inside of. */
 export const BODY_ARGS: Record<ScriptRole, string[]> = {
   library: [],
   model: [],
+  module: [],
   check: ['ch', 'now'],
   test: ['ch', 'now'],
   physics: ['level', 'age', 'p', 'mem'],
@@ -167,12 +169,22 @@ export interface LuaContext {
   defined: string[];
   /** fx.<key> names the spec's scripts use */
   fxKeys: string[];
+  /** The spec's Lua modules this script's side loads (require), and those only the other side loads */
+  modules?: string[];
+  otherModules?: string[];
 }
 
 /** The context for the script at `path` in `spec`. `defined` is filled in later, from luacheck. */
 export function contextOf(spec: EngineSpec, path: string, defined: string[] = []): LuaContext {
   const role = roleOf(path);
   const det = isDetector(role);
+  const side = det ? 'detector' : 'simulation';
+  const mods = spec.lua?.modules ?? [];
+  const here = (m: { side?: string }) => role === 'module' || (m.side ?? 'both') === 'both' || m.side === side;
+  const modules = mods.filter(here).map((m) => m.name);
+  const otherModules = mods.filter((m) => !here(m)).map((m) => m.name);
+  // a module is plain Lua: it knows nothing of the spec
+  if (role === 'module') return { role, channels: [], constants: [], knobs: [], phases: [], defined, fxKeys: [], modules, otherModules };
   const chans = det ? [...spec.sensors, ...spec.derived] : spec.sensors;
   const mm = /^failures\.modes\.(\d+)\./.exec(path);
   const knobs = mm ? (spec.failures?.modes[Number(mm[1])]?.symptoms?.params ?? []).map((q) => ({ key: q.key, label: q.label, unit: 'unit' in q ? q.unit : undefined })) : [];
@@ -189,14 +201,17 @@ export function contextOf(spec: EngineSpec, path: string, defined: string[] = []
     phases: det ? [] : (spec.simulation?.phases ?? []).map((p) => p.id),
     defined,
     fxKeys: [...fxKeys].sort(),
+    modules,
+    otherModules,
   };
 }
 
-export const apiOf = (role: ScriptRole): ApiEntry[] => (isDetector(role) ? DETECTOR_API : SIM_API);
+export const apiOf = (role: ScriptRole): ApiEntry[] => (role === 'module' ? [] : isDetector(role) ? DETECTOR_API : SIM_API);
 
 /** Every global a script of this role may read, the hooks it may define, and each read-only. */
 export function globalsOf(ctx: LuaContext): { read: string[]; write: string[] } {
   const api = apiOf(ctx.role).map((e) => e.name);
+  if (ctx.role === 'module') return { read: [], write: [] };
   const write = isDetector(ctx.role) ? (ctx.role === 'library' ? DETECTOR_HOOKS : []) : ['fx', ...(ctx.role === 'model' ? MODEL_HOOKS.map((h) => h.name) : [])];
   const read = [...new Set([...api, ...ctx.constants.map((c) => c.id), ...ctx.defined, ...(isDetector(ctx.role) ? DETECTOR_HOOKS : [])])].filter((n) => !write.includes(n));
   return { read, write };
@@ -254,9 +269,13 @@ function membersOf(obj: string, ctx: LuaContext): Completion[] | null {
 export function complete(before: string, lineStart: number, ctx: LuaContext, words: string[] = [], explicit = false): CompletionResult | null {
   const s = openString(before);
   if (s) {
-    // inside a string: a channel id (or a phase)
+    // inside a string: a module's name after require, else a channel id (or a phase)
     const typed = before.slice(s.start);
     if (/[^\w.\-]/.test(typed)) return null;
+    if (/\brequire\s*\(?\s*$/.test(before.slice(0, s.start - 1))) {
+      const ms = (ctx.modules ?? []).map((m): Completion => ({ label: m, type: 'variable', detail: 'module', boost: 1 }));
+      return ms.length ? { from: lineStart + s.start, options: ms } : null;
+    }
     const opts: Completion[] = ctx.channels.map((c) => ({ label: c.id, type: 'constant', detail: [c.tag && c.tag !== c.id ? c.tag : '', c.unit].filter(Boolean).join(' · '), info: c.name, boost: 1 }));
     for (const ph of ctx.phases) opts.push({ label: ph, type: 'text', detail: 'phase' });
     return opts.length ? { from: lineStart + s.start, options: opts } : null;
@@ -404,11 +423,32 @@ export function codeMask(text: string): Uint8Array {
   return mask;
 }
 
+/** Lua's own libraries, which require also finds */
+const LUA_REQUIRE = new Set(['string', 'table', 'math', 'utf8', 'coroutine', 'os', 'io', 'debug', 'package']);
+
+/** `require 'x'` of a module the spec does not have, or that only the other side loads. */
+export function unknownModules(text: string, ctx: LuaContext): LuaDiagnostic[] {
+  const mask = codeMask(text);
+  const out: LuaDiagnostic[] = [];
+  for (const x of text.matchAll(/\brequire\s*\(?\s*(['"])([^'"\n]*)\1/g)) {
+    if (mask[x.index!] !== 0) continue;
+    const name = x[2];
+    const at = x.index! + x[0].length - name.length - 1;
+    if (LUA_REQUIRE.has(name) || ctx.modules?.includes(name)) continue;
+    const message = ctx.otherModules?.includes(name)
+      ? `the module "${name}" is loaded only for the ${isDetector(ctx.role) ? 'Game Master' : 'detector'}: set it to both`
+      : `no module "${name}" in this spec`;
+    out.push({ from: at, to: at + name.length, severity: 'warning', message });
+  }
+  return out;
+}
+
 /** Channel ids in quotes, passed to a function that takes one, that the spec does not have. */
 export function unknownChannels(text: string, ctx: LuaContext): LuaDiagnostic[] {
   const takes = apiOf(ctx.role)
     .filter((e) => e.channel)
     .map((e) => e.name);
+  if (!takes.length) return [];
   const members = isDetector(ctx.role) ? ['before', 'perDuty'] : [];
   const known = new Set(ctx.channels.map((c) => c.id));
   const re = new RegExp(`(?:\\b(${takes.join('|')})|[.:](${members.join('|') || '$^'}))\\s*\\(\\s*(['"])([^'"\\n]*)\\3`, 'g');

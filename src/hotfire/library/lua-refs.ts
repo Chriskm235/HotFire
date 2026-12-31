@@ -32,7 +32,7 @@ export const LUA_GLOBALS = new Set(
 
 /** Names a script may not take or give up: the API of its side, the hooks, the spec's constants, Lua's own. */
 export function reservedNames(ctx: LuaContext): Set<string> {
-  return new Set([...apiOf(ctx.role).map((e) => e.name), ...(isDetector(ctx.role) ? DETECTOR_HOOKS : MODEL_HOOKS.map((h) => h.name)), ...ctx.constants.map((c) => c.id), ...LUA_GLOBALS]);
+  return new Set([...apiOf(ctx.role).map((e) => e.name), ...(ctx.role === 'module' ? [] : isDetector(ctx.role) ? DETECTOR_HOOKS : MODEL_HOOKS.map((h) => h.name)), ...ctx.constants.map((c) => c.id), ...LUA_GLOBALS]);
 }
 
 /**

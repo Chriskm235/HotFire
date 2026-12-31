@@ -45,6 +45,38 @@ export interface EngineSpec {
   failures?: FailuresDef;
   /** How the Game Master simulates the engine and stand. Optional: without it the Game Master cannot run this engine. */
   simulation?: SimulationDef;
+  /** Lua shared by the scripts: modules they load with require. Optional. */
+  lua?: LuaDef;
+}
+
+/** Lua the spec's scripts share. */
+export interface LuaDef {
+  /** Modules any script may load with `require 'name'`, in the detector, the Game Master or both. */
+  modules: LuaModuleDef[];
+}
+
+/** A Lua module: written here, or imported (from a file, a URL or a GitHub repository at a commit). */
+export interface LuaModuleDef {
+  /** What require names it: "json", "pl.utils" (letters, digits, _ and dots). */
+  name: string;
+  /** The module's Lua: it runs once, at the first require, and what it returns is the module. */
+  code: string;
+  /** Where it is loaded (default both). */
+  side?: 'both' | 'detector' | 'simulation';
+  /** Where it was imported from, so it can be updated. */
+  source?: LuaModuleSource;
+}
+
+export interface LuaModuleSource {
+  /** A URL it was fetched from (a raw file) */
+  url?: string;
+  /** A GitHub repository, "owner/repo", the path of the file in it, the branch or tag asked for, and the commit it was at */
+  repo?: string;
+  path?: string;
+  ref?: string;
+  commit?: string;
+  /** The licence, as GitHub or the file names it ("MIT") */
+  license?: string;
 }
 
 export interface GroupDef {

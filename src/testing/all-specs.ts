@@ -17,5 +17,6 @@ import { schematicSpecSuite } from './specs/schematic-spec.spec';
 import { failuresSpecSuite } from './specs/failures-spec.spec';
 import { simulationSuite } from './specs/simulation.spec';
 import { libraryEditorSuite } from './specs/library-editor.spec';
+import { luaProjectSuite } from './specs/lua-project.spec';
 
-export const ALL_SUITES = [calibrateSuite, derivedSuite, statsSuite, decimateSuite, fftSuite, finalizeSuite, pipelineSuite, faultsSuite, schematicSuite, ingestSuite, timelineSuite, consoleSuite, standSuite, detectSuite, engineSpecSuite, schematicSpecSuite, failuresSpecSuite, simulationSuite, libraryEditorSuite];
+export const ALL_SUITES = [calibrateSuite, derivedSuite, statsSuite, decimateSuite, fftSuite, finalizeSuite, pipelineSuite, faultsSuite, schematicSuite, ingestSuite, timelineSuite, consoleSuite, standSuite, detectSuite, engineSpecSuite, schematicSpecSuite, failuresSpecSuite, simulationSuite, libraryEditorSuite, luaProjectSuite];
