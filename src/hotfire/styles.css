@@ -590,8 +590,26 @@ svg.schem.se-icon { width: 30px; height: 24px; pointer-events: none; }
 .scripts-note.warn { color: var(--warning); }
 /* the editor (CodeMirror) sizes itself to 560 px; the box holds that space while it loads */
 .scripts-lua { min-width: 0; min-height: 562px; background: #161718; border-radius: 6px; }
+.scripts-code { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.scripts-code.with-outline { grid-template-columns: minmax(0, 1fr) 230px; }
+.scripts-outline-btn { margin-left: auto; padding: 1px 7px; font-size: 12px; line-height: 1.3; }
+/* the outline: as tall as the editor, its own scroll */
+.scripts-outline { position: relative;
+  height: 562px; box-sizing: border-box; overflow-y: auto; background: #161718; border: 1px solid var(--border);
+  border-radius: 6px; padding: 4px; display: flex; flex-direction: column;
+}
+.scripts-outline[hidden] { display: none; }
+.scripts-outline.stale { opacity: 0.5; }
+.scripts-outline p { margin: 6px; font-size: 11px; }
+.scripts-outline button {
+  display: grid; grid-template-columns: 1.2em auto 1fr; column-gap: 4px; align-items: baseline; text-align: left; flex: none;
+  background: transparent; border: 0; border-radius: 4px; padding: 2px 6px; font: 11px/1.5 var(--mono); color: var(--text-primary);
+}
+.scripts-outline button:hover { background: rgba(255, 255, 255, 0.05); }
+.scripts-outline button.on { background: #1d3550; }
+.scripts-outline .ol-detail { color: var(--text-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* the Lua editor's right-click menu and its rename box */
-.lua-menu, .lua-rename, .lua-refs {
+.lua-menu, .lua-rename, .lua-refs, .lua-pick {
   position: fixed; z-index: 50; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55); font-size: 12px;
 }
@@ -621,6 +639,22 @@ svg.schem.se-icon { width: 30px; height: 24px; pointer-events: none; }
 .lua-refs-line { color: var(--text-tertiary); text-align: right; padding-right: 10px; }
 .lua-refs-code { white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 .lua-refs-code mark { background: rgba(251, 179, 21, 0.28); color: inherit; border-radius: 2px; }
+.lua-pick { width: 520px; max-width: calc(100vw - 8px); padding: 6px; }
+.lua-pick-row { display: flex; gap: 8px; align-items: center; }
+.lua-pick-row .field { flex: 1; font: 12px var(--mono); padding: 5px 8px; }
+.lua-pick-all { display: inline-flex; gap: 4px; align-items: center; color: var(--text-secondary); font-size: 11px; white-space: nowrap; }
+.lua-pick-list { max-height: 340px; overflow-y: auto; margin-top: 6px; display: grid; }
+.lua-pick-item { display: grid; grid-template-columns: 1.4em auto 1fr auto; column-gap: 6px; align-items: baseline; padding: 3px 8px; border-radius: 5px; cursor: pointer; font-size: 12px; }
+.lua-pick-item.on, .lua-pick-item:hover { background: #1d3550; }
+.lua-pick-name { font-family: var(--mono); }
+.lua-pick-name b { color: var(--warning); font-weight: 600; }
+.lua-pick-detail { font-family: var(--mono); color: var(--text-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lua-pick-where { color: var(--text-tertiary); font-size: 11px; white-space: nowrap; }
+.lua-pick-none { padding: 6px 8px; color: var(--text-tertiary); }
+.lua-pick-kind, .scripts-outline .ol-kind { text-align: center; color: var(--text-tertiary); }
+.k-function, .k-local-function, .k-method { color: #c792ea; }
+.k-global { color: #82aaff; }
+.k-script { color: var(--text-secondary); }
 .lua-refs-skipped { padding: 6px 8px 2px; font-size: 11px; color: var(--warning); }
 .scripts-items h4 { display: flex; align-items: center; justify-content: space-between; }
 .scripts-items button.sub { padding-left: 20px; color: var(--text-secondary); }

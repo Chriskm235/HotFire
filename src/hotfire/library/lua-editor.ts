@@ -4,7 +4,8 @@
  * constants and knobs (Ctrl-Space, or as you type), a note on any API name under the pointer,
  * errors and warnings marked where they are, and a menu on right-click: go to a name's definition
  * (F12), list every reference to it across the scripts (Shift-F12), rename it everywhere it means
- * the same thing (F2), select its occurrences, cut, copy and paste. The scripts panel loads it the first time a script is opened, so the rest of the page
+ * the same thing (F2), select its occurrences, cut, copy and paste; and a picker that goes to any
+ * function, table or variable of this script or of every script (Ctrl+Shift+O). The scripts panel loads it the first time a script is opened, so the rest of the page
  * does not wait for it, and answers what a name is and where it is defined.
  */
 import { EditorSelection, EditorState, type Extension } from '@codemirror/state';
@@ -29,7 +30,8 @@ import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
 import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, type CompletionContext } from '@codemirror/autocomplete';
 import { lintGutter, lintKeymap, setDiagnostics } from '@codemirror/lint';
 import { tags as t } from '@lezer/highlight';
-import { codeMask, complete, describe, describeChannel, type LuaContext, type LuaDiagnostic } from './lua-api';
+import { SYMBOL_MARK, codeMask, complete, describe, describeChannel, type LuaContext, type LuaDiagnostic } from './lua-api';
+import { fuzzyMatch } from './lua-refs';
 
 const highlight = HighlightStyle.define([
   { tag: t.keyword, color: '#c792ea' },
@@ -116,6 +118,30 @@ export interface LuaReference {
 }
 export type LuaNav = (text: string, pos: number) => Promise<NavInfo | null>;
 
+/** A symbol the picker offers: a function, table, variable or field, or a whole script. */
+export interface PickItem {
+  /** function, local function, method, global, local, field, or script */
+  kind: string;
+  name: string;
+  /** A function's arguments */
+  detail: string;
+  /** Where it is: "line 12", "Shared library · line 12" */
+  where: string;
+  go: () => void;
+}
+
+export interface LuaEditorOptions {
+  /** The text changed by the person (or a rename) */
+  onChange: (text: string) => void;
+  /** What the name at a place is (the right-click menu, F12, F2, Shift+F12) */
+  nav?: LuaNav;
+  /** The symbols to pick from: this script's, or (all) every script's */
+  symbols?: (all: boolean) => Promise<PickItem[]>;
+  /** The cursor moved */
+  onCursor?: (pos: number) => void;
+}
+
+
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 const mod = (k: string) => (isMac ? `⌘${k}` : `Ctrl+${k}`);
 
@@ -126,11 +152,13 @@ export class LuaEditor {
   /** The open menu or rename box, and how to close it */
   private popup: { el: HTMLElement; close: () => void } | null = null;
 
+  private readonly nav?: LuaNav;
+
   constructor(
     parent: HTMLElement,
-    onChange: (text: string) => void,
-    private readonly nav?: LuaNav,
+    private readonly opts: LuaEditorOptions,
   ) {
+    this.nav = opts.nav;
     const source = (c: CompletionContext) => {
       if (!this.ctx) return null;
       const line = c.state.doc.lineAt(c.pos);
@@ -196,6 +224,7 @@ export class LuaEditor {
       keymap.of([
         { key: 'F12', run: () => (void this.goToDefinition(), true) },
         { key: 'F2', run: () => (void this.startRename(), true) },
+        { key: 'Mod-Shift-o', run: () => (void this.picker(false), true), preventDefault: true },
         {
           key: 'Shift-F12',
           run: () => {
@@ -221,7 +250,8 @@ export class LuaEditor {
       EditorView.lineWrapping,
       EditorView.contentAttributes.of({ 'aria-label': 'Lua', spellcheck: 'false' }),
       EditorView.updateListener.of((u) => {
-        if (u.docChanged) onChange(u.state.doc.toString());
+        if (u.docChanged) opts.onChange(u.state.doc.toString());
+        if (u.selectionSet || u.docChanged) opts.onCursor?.(u.state.selection.main.head);
       }),
     ]);
     this.view = new EditorView({ parent, state: EditorState.create({ doc: '', extensions }) });
@@ -300,6 +330,10 @@ export class LuaEditor {
     const away = (e: Event) => {
       if (!el.contains(e.target as Node)) close();
     };
+    // the page scrolling closes it; its own list scrolling does not
+    const scrolled = (e: Event) => {
+      if (!el.contains(e.target as Node)) close();
+    };
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -313,13 +347,13 @@ export class LuaEditor {
       el.remove();
       document.removeEventListener('pointerdown', away, true);
       document.removeEventListener('keydown', key, true);
-      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('scroll', scrolled, true);
       window.removeEventListener('blur', close);
       onClose?.();
     };
     document.addEventListener('pointerdown', away, true);
     document.addEventListener('keydown', key, true);
-    window.addEventListener('scroll', close, true);
+    window.addEventListener('scroll', scrolled, true);
     window.addEventListener('blur', close);
     this.popup = { el, close };
   }
@@ -367,6 +401,11 @@ export class LuaEditor {
       item(occ.length > 1 ? `Select all ${occ.length} occurrences` : 'Select it', '', occ.length ? () => this.view.dispatch({ selection: EditorSelection.create(occ.map((o) => EditorSelection.range(o.from, o.to))), scrollIntoView: true }) : null);
       sep();
     }
+    if (this.opts.symbols) {
+      item('Go to symbol…', mod('Shift+O'), () => void this.picker(false));
+      item('Go to symbol in all scripts…', '', () => void this.picker(true));
+      sep();
+    }
     const clip = navigator.clipboard;
     item('Cut', mod('X'), selected && clip ? () => void clip.writeText(selected).then(() => this.view.dispatch(this.view.state.replaceSelection(''), { userEvent: 'delete.cut' })) : null);
     item('Copy', mod('C'), selected && clip ? () => void clip.writeText(selected) : null);
@@ -381,6 +420,98 @@ export class LuaEditor {
     });
     this.float(el, x, y);
     items.find((b) => !b.disabled)?.focus();
+  }
+
+  /** The symbol picker: type to narrow, ↑ ↓ to choose, Enter to go; Ctrl+Shift+O again, or the box, switches to every script. */
+  private async picker(all: boolean): Promise<void> {
+    const get = this.opts.symbols;
+    if (!get) return;
+    const el = document.createElement('div');
+    el.className = 'lua-pick';
+    el.setAttribute('role', 'dialog');
+    el.innerHTML = `<div class="lua-pick-row"><input class="field" spellcheck="false" role="combobox" aria-expanded="true" aria-autocomplete="list" /><label class="lua-pick-all"><input type="checkbox" /> all scripts</label></div><div class="lua-pick-list" role="listbox"></div>`;
+    const input = el.querySelector<HTMLInputElement>('.lua-pick-row .field')!;
+    const box = el.querySelector<HTMLInputElement>('.lua-pick-all input')!;
+    const list = el.querySelector<HTMLElement>('.lua-pick-list')!;
+    let items: PickItem[] = [];
+    let shown: PickItem[] = [];
+    let at = 0;
+    const draw = () => {
+      const q = input.value;
+      const scored = items
+        .map((it, i) => ({ it, i, m: fuzzyMatch(q, it.name) }))
+        .filter((x) => x.m.score >= 0)
+        .sort((a, b) => (q.trim() ? b.m.score - a.m.score : 0) || a.i - b.i)
+        .slice(0, 200);
+      shown = scored.map((x) => x.it);
+      at = Math.min(at, Math.max(0, shown.length - 1));
+      list.replaceChildren(
+        ...scored.map(({ it, m }, k) => {
+          const b = document.createElement('div');
+          b.className = 'lua-pick-item' + (k === at ? ' on' : '');
+          b.setAttribute('role', 'option');
+          b.setAttribute('aria-selected', String(k === at));
+          const [glyph, kindName] = SYMBOL_MARK[it.kind] ?? ['·', it.kind];
+          const g = Object.assign(document.createElement('span'), { className: `lua-pick-kind k-${it.kind.replace(' ', '-')}`, textContent: glyph, title: kindName });
+          const name = document.createElement('span');
+          name.className = 'lua-pick-name';
+          let last = 0;
+          for (const h of m.hits) {
+            name.append(it.name.slice(last, h), Object.assign(document.createElement('b'), { textContent: it.name[h] }));
+            last = h + 1;
+          }
+          name.append(it.name.slice(last));
+          const det = Object.assign(document.createElement('span'), { className: 'lua-pick-detail', textContent: it.detail });
+          const where = Object.assign(document.createElement('span'), { className: 'lua-pick-where', textContent: it.where });
+          b.append(g, name, det, where);
+          b.addEventListener('mousedown', (e) => e.preventDefault());
+          b.addEventListener('click', () => pick(k));
+          return b;
+        }),
+      );
+      if (!shown.length) list.append(Object.assign(document.createElement('div'), { className: 'lua-pick-none', textContent: items.length ? 'Nothing matches.' : 'No symbols.' }));
+      list.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
+    };
+    const load = async (every: boolean) => {
+      all = every;
+      box.checked = every;
+      input.placeholder = every ? 'Go to a symbol in any script' : 'Go to a symbol in this script';
+      input.setAttribute('aria-label', input.placeholder);
+      items = await get(every).catch(() => []);
+      at = 0;
+      draw();
+    };
+    const pick = (k: number) => {
+      const it = shown[k];
+      if (!it) return;
+      this.closePopup();
+      it.go();
+    };
+    input.addEventListener('input', () => {
+      at = 0;
+      draw();
+    });
+    box.addEventListener('change', () => {
+      void load(box.checked);
+      input.focus();
+    });
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (shown.length) at = (at + (e.key === 'ArrowDown' ? 1 : shown.length - 1)) % shown.length;
+        draw();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        pick(at);
+      } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'o') {
+        e.preventDefault();
+        void load(!all);
+      }
+    });
+    const r = this.view.dom.getBoundingClientRect();
+    this.float(el, r.left + Math.max(8, (r.width - 520) / 2), r.top + 8);
+    input.focus();
+    await load(all);
   }
 
   /** Every reference to the name, by script, line and text; a click goes there. */

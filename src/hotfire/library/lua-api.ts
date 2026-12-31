@@ -422,3 +422,14 @@ export function unknownChannels(text: string, ctx: LuaContext): LuaDiagnostic[] 
   }
   return out;
 }
+
+/** A one-character mark for each kind of symbol (the outline, the picker), and the kind's name. */
+export const SYMBOL_MARK: Record<string, [string, string]> = {
+  function: ['ƒ', 'function'],
+  'local function': ['ƒ', 'local function'],
+  method: ['ƒ', 'function in a table'],
+  global: ['◆', 'global'],
+  local: ['◇', 'local'],
+  field: ['·', 'field'],
+  script: ['▤', 'script'],
+};

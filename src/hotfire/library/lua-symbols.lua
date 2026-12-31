@@ -2,12 +2,12 @@
 -- One row per name, rows separated by \30 and fields by \31: first and last character (1-based, counted in
 -- code points), the name, its binding (0: a global; n: the nth local, argument or loop variable declared),
 -- 1 where this is its declaration (for a global: an assignment to it), and its kind: local, arg, ref or global.
--- '' if the script does not parse.
+-- nil if the script does not parse.
 local parser = require 'luacheck.parser'
 local decoder = require 'luacheck.decoder'
 return function(src)
   local ok, ast = pcall(parser.parse, decoder.decode(src))
-  if not ok then return '' end
+  if not ok then return nil end
   local out, nb, scope = {}, 0, nil
   local function push() scope = { vars = {}, parent = scope } end
   local function pop() scope = scope.parent end

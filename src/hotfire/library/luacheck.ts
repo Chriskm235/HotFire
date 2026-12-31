@@ -7,6 +7,7 @@
  */
 import { newLuaEngine } from '../../shared/lua-engine';
 import SYMBOLS from './lua-symbols.lua?raw';
+import OUTLINE from './lua-outline.lua?raw';
 import { BODY_ARGS, globalsOf, isBody, placeDiagnostic, type LuaContext, type LuaDiagnostic, type ScriptRole } from './lua-api';
 
 const SOURCES = import.meta.glob('../../vendor/luacheck/luacheck/**/*.lua', { query: '?raw', import: 'default' }) as Record<string, () => Promise<string>>;
@@ -24,7 +25,9 @@ export interface LuacheckWarning {
 type Run = (src: string, read: string, write: string, allowDefined: boolean) => string;
 interface Loaded {
   run: Run;
-  symbols: (src: string) => string;
+  /** nil (null here) when the script does not parse */
+  symbols: (src: string) => string | null;
+  outline: (src: string) => string | null;
 }
 let loading: Promise<Loaded> | null = null;
 
@@ -59,7 +62,7 @@ function load(): Promise<Loaded> {
         .replace(/\.init$/, '');
       reg(name, await get());
     }
-    return { run: L.doStringSync(RUN) as Run, symbols: L.doStringSync(SYMBOLS) as (src: string) => string };
+    return { run: L.doStringSync(RUN) as Run, symbols: L.doStringSync(SYMBOLS) as (src: string) => string | null, outline: L.doStringSync(OUTLINE) as (src: string) => string | null };
   })();
   return loading;
 }
@@ -124,20 +127,10 @@ export async function luaSymbols(text: string, role: ScriptRole): Promise<LuaSym
   const head = isBody(role) ? `return function(${BODY_ARGS[role].join(', ')}) ` : '';
   const src = head ? `${head}${text}\nend` : text;
   const raw = (await load()).symbols(src);
-  if (!raw) return text.trim() ? null : [];
-  // the parser counts code points; JavaScript counts UTF-16 units
-  const cps = [...src];
-  let units: number[] | null = null;
-  if (cps.length !== src.length) {
-    units = new Array<number>(cps.length + 1);
-    let u = 0;
-    for (let i = 0; i < cps.length; i++) {
-      units[i] = u;
-      u += cps[i].length;
-    }
-    units[cps.length] = u;
-  }
-  const at = (cp: number) => (units ? units[cp] : cp) - head.length;
+  if (raw == null) return null;
+  if (!raw) return [];
+  const units = codeUnits(src);
+  const at = (cp: number) => units(cp) - head.length;
   return raw
     .split('\x1e')
     .map((row) => {
@@ -150,4 +143,46 @@ export async function luaSymbols(text: string, role: ScriptRole): Promise<LuaSym
     })
     .filter((x) => x.from < text.length + 1)
     .sort((a, b) => a.from - b.from);
+}
+
+/** The parser counts code points; JavaScript counts UTF-16 units. The unit offset of code point `cp` of `src`. */
+function codeUnits(src: string): (cp: number) => number {
+  const cps = [...src];
+  if (cps.length === src.length) return (cp) => cp;
+  const units = new Array<number>(cps.length + 1);
+  let u = 0;
+  for (let i = 0; i < cps.length; i++) {
+    units[i] = u;
+    u += cps[i].length;
+  }
+  units[cps.length] = u;
+  return (cp) => units[cp];
+}
+
+/** One entry of a script's outline. */
+export interface OutlineItem {
+  kind: 'function' | 'local function' | 'method' | 'global' | 'local' | 'field';
+  /** Dotted for a table's (BANDS.pcForFlow), a:b for a method */
+  name: string;
+  /** A function's arguments: "(id, overS)" */
+  detail: string;
+  /** 0 at the top level */
+  depth: number;
+  /** The name's place in the script, and its line (1-based) */
+  from: number;
+  to: number;
+  line: number;
+}
+
+/** The outline of a script (a body is read as it stands: it parses alone, as Lua compiles it); null if it does not parse. */
+export async function luaOutline(text: string): Promise<OutlineItem[] | null> {
+  if (!text.trim()) return [];
+  const raw = (await load()).outline(text);
+  if (raw == null) return null;
+  if (!raw) return [];
+  const units = codeUnits(text);
+  return raw.split('\x1e').map((row) => {
+    const [kind, name, detail, depth, o, e, line] = row.split('\x1f');
+    return { kind: kind as OutlineItem['kind'], name, detail, depth: Number(depth), from: units(Number(o) - 1), to: units(Number(e)), line: Number(line) };
+  });
 }

@@ -10,8 +10,8 @@ import { suite, test } from '../harness';
 import { luaSyntaxError, scriptsOf } from '../../hotfire/library/scripts-panel';
 import * as lib from '../../hotfire/library/library-edit';
 import { complete, contextOf, describe, syntaxDiagnostic, unknownChannels, type LuaContext } from '../../hotfire/library/lua-api';
-import { definedGlobals, lintScript, luaSymbols } from '../../hotfire/library/luacheck';
-import { declarationOf, globalUses, nameProblem, occurrencesOf, referencesIn, replaceRanges, symbolAt } from '../../hotfire/library/lua-refs';
+import { definedGlobals, lintScript, luaOutline, luaSymbols } from '../../hotfire/library/luacheck';
+import { declarationOf, fuzzyMatch, globalUses, nameProblem, occurrencesOf, referencesIn, replaceRanges, symbolAt } from '../../hotfire/library/lua-refs';
 import { checkFailures } from '../../hotfire/detect/lua-host';
 import { checkSimulation } from '../../gamemaster/sim/spec-sim';
 import { episodeWords } from '../../shared/spec/failures';
@@ -166,6 +166,8 @@ export const libraryEditorSuite = suite('19 · Failure library and simulation ed
       const ch = symbolAt(body, 10)!;
       t.equal("a check's ch: bound to the hidden argument", `${ch.name} ${ch.kind} hidden declaration: ${declarationOf(body, ch)?.hidden === true}`, 'ch ref hidden declaration: true');
       t.equal('a script that does not parse', String(await luaSymbols('if x then', 'library')), 'null');
+      t.equal('a script with no names at all parses: an empty list, not "does not compile"', JSON.stringify(await luaSymbols('return 0', 'library')), '[]');
+      t.equal('… and a check with none: only its hidden arguments', (await luaSymbols('return 0', 'check'))!.map((x) => `${x.name}${x.hidden ? ' (hidden)' : ''}`).join(', '), 'ch (hidden), now (hidden)');
 
       const spec = fresh();
       const ctx = contextOf(spec, 'failures.rules.8.check', await definedGlobals(spec.failures!.library!, 'library'));
@@ -237,6 +239,43 @@ export const libraryEditorSuite = suite('19 · Failure library and simulation ed
       const broken = scripts.map((x) => (x.path === 'failures.rules.0.check' ? { ...x, text: 'if x then' } : x));
       const skip = await referencesIn({ kind: 'global', name: 'pcRatio', all: false }, open, broken, luaSymbols);
       t.equal('a script that does not compile is named, not silently passed over', skip.skipped.join(', '), scripts.find((x) => x.path === 'failures.rules.0.check')!.label);
+    },
+  ),
+  test(
+    "The outline lists a script's functions, tables and variables where they are, and the picker's matching puts the likely one first",
+    "The outline beside the editor and the Go to symbol picker are how a person finds their way in a long script such as the biprop's shared library. Each entry must name what the script defines, with its arguments and at its own line, nested under the table or function it belongs to; a script that does not compile keeps its last outline rather than showing nothing. The picker's ranking must put a name that starts with the typed letters, or has them at its word starts, ahead of one that merely contains them.",
+    async (t) => {
+      const src = [
+        'BANDS = { low = 1, high = 2 }',
+        'local SIDE = {}',
+        'local function helper(a, b) return a + b end',
+        'function M.go(x) end',
+        'function obj:run(...)',
+        '  local function inner() end',
+        '  local skip = 1',
+        'end',
+        'BANDS = nil',
+        'if x then function late() end end',
+        "local s = 'ƒ → σ'; function after() end",
+      ].join('\n');
+      const o = (await luaOutline(src))!;
+      t.equal('kinds, names, arguments, depth and line', o.map((x) => `${'>'.repeat(x.depth)}${x.kind} ${x.name}${x.detail}@${x.line}`).join('; '), 'global BANDS@1; >field BANDS.low@1; >field BANDS.high@1; local SIDE@2; local function helper(a, b)@3; method M.go(x)@4; method obj:run(...)@5; >local function inner()@6; function late()@10; local s@11; function after()@11');
+      t.equal('each entry points at its name (after non-ASCII text too)', o.map((x) => src.slice(x.from, x.to)).join(' '), 'BANDS low high SIDE helper go run inner late s after');
+      t.equal('a script that does not parse', String(await luaOutline('function f(')), 'null');
+      t.equal('a script with no symbols', JSON.stringify(await luaOutline('return 0')), '[]');
+      const lib = validateSpec(bipropJson).spec!.failures!.library!;
+      const lo = (await luaOutline(lib))!;
+      const fns = lo.filter((x) => x.kind.includes('function')).length;
+      t.note(`The biprop's shared library: ${lo.length} entries, ${fns} of them functions.`);
+      const pr = lo.find((x) => x.name === 'pcRatio')!;
+      t.equal("… pcRatio, at its line", `${pr.kind} ${pr.name}${pr.detail} line ${pr.line}: ${lib.split('\n')[pr.line - 1].trim()}`, `function pcRatio() line ${pr.line}: function pcRatio()`);
+      const solid = validateSpec(solidJson).spec!.simulation!.model;
+      t.equal("the solid motor's model: its functions", (await luaOutline(solid))!.filter((x) => x.kind.includes('function')).map((x) => x.name).join(', '), 'restart, init, curve, cf, step');
+      const rank = (q: string, labels: string[]) => labels.map((l) => [l, fuzzyMatch(q, l).score] as const).filter(([, sc]) => sc >= 0).sort((a, b) => b[1] - a[1]).map(([l]) => l).join(', ') || 'none';
+      t.equal('"pcr": the start of the name first', rank('pcr', ['flowPcRatio', 'pcRatio', 'pulseOfRatio', 'pcRough']), 'pcRatio, pcRough, flowPcRatio');
+      t.equal('"nl": word starts', rank('nl', ['no-light · physics', 'cell-high · test: no-light', 'channel']), 'no-light · physics, cell-high · test: no-light, channel');
+      t.equal('letters out of order: no match', rank('dp', ['pcExpected']), 'none');
+      t.equal('the matched letters, for bolding', fuzzyMatch('pce', 'pcExpected').hits.join(','), '0,1,2');
     },
   ),
   test(

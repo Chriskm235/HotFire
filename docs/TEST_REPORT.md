@@ -1,8 +1,8 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-31T16:17:38.392Z
-- Result: **161 / 161 tests passed** (1130 individual checks)
+- Date: 2026-12-31T16:31:42.830Z
+- Result: **162 / 162 tests passed** (1142 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
 
@@ -1086,7 +1086,7 @@ _HotFire must work with any data source, and the Game Master must be replaceable
 | files found | true | 62 | — | PASS |
 | imports that cross between HotFire and the Game Master (shared may import only shared) | none | none | exact | PASS |
 
-> Read 62 files (38 HotFire, 10 Game Master, 14 shared) and 202 relative imports.
+> Read 62 files (38 HotFire, 10 Game Master, 14 shared) and 205 relative imports.
 
 ## 11 · Timeline: the whole run as block summaries, and scrubbing back through it
 
@@ -2070,12 +2070,12 @@ _The detector runs once per 100 ms monitor window on the main thread. All of a w
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| the solid motor: under 2 ms per window | true | 0.080 ms | — | PASS |
-| the biprop: under 2 ms per window | true | 0.368 ms | — | PASS |
+| the solid motor: under 2 ms per window | true | 0.084 ms | — | PASS |
+| the biprop: under 2 ms per window | true | 0.392 ms | — | PASS |
 
-> 0.080 ms per window for 13 rules and 11 channels
+> 0.084 ms per window for 13 rules and 11 channels
 
-> 0.368 ms per window for the biprop's 83 rules and 19 channels
+> 0.392 ms per window for the biprop's 83 rules and 19 channels
 
 ## 18 · Game Master simulation from an engine spec
 
@@ -2222,12 +2222,12 @@ _The Game Master runs in a worker and streams live. A second of the solid motor 
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| under 100 ms per simulated second | true | 9.9 ms | — | PASS |
-| the biprop: under 300 ms per simulated second | true | 74.8 ms | — | PASS |
+| under 100 ms per simulated second | true | 9.8 ms | — | PASS |
+| the biprop: under 300 ms per simulated second | true | 76.2 ms | — | PASS |
 
-> 9.9 ms of work per simulated second
+> 9.8 ms of work per simulated second
 
-> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 74.8 ms of work per simulated second
+> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 76.2 ms of work per simulated second
 
 ## 19 · Failure library and simulation editor
 
@@ -2316,6 +2316,8 @@ _The editor's right-click menu goes to where a name is declared and renames it w
 | places counted after a non-ASCII comment (→, σ) | m | m | exact | PASS |
 | a check's ch: bound to the hidden argument | ch ref hidden declaration: true | ch ref hidden declaration: true | exact | PASS |
 | a script that does not parse | null | null | exact | PASS |
+| a script with no names at all parses: an empty list, not "does not compile" | [] | [] | exact | PASS |
+| … and a check with none: only its hidden arguments | ch (hidden), now (hidden) | ch (hidden), now (hidden) | exact | PASS |
 | a new name: 2fast | A Lua name is letters, digits and _, not starting with a digit. | A Lua name is letters, digits and _, not starting with a digit. | exact | PASS |
 | a new name: end | end is a Lua keyword. | end is a Lua keyword. | exact | PASS |
 | a new name: slope | slope is already a name every script sees. | slope is already a name every script sees. | exact | PASS |
@@ -2346,6 +2348,25 @@ _The menu's list is how a person sees what an edit would touch, so it must agree
 | p.channel: only sensor-open's own scripts | true | true | exact | PASS |
 | the local r: its script alone | 6 in 1: lines 1, 2, 3, 4, 5, 6 | 6 in 1: lines 1, 2, 3, 4, 5, 6 | exact | PASS |
 | a script that does not compile is named, not silently passed over | pinned:{ch} · check | pinned:{ch} · check | exact | PASS |
+
+### ✅ The outline lists a script's functions, tables and variables where they are, and the picker's matching puts the likely one first
+
+_The outline beside the editor and the Go to symbol picker are how a person finds their way in a long script such as the biprop's shared library. Each entry must name what the script defines, with its arguments and at its own line, nested under the table or function it belongs to; a script that does not compile keeps its last outline rather than showing nothing. The picker's ranking must put a name that starts with the typed letters, or has them at its word starts, ahead of one that merely contains them._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| kinds, names, arguments, depth and line | global BANDS@1; >field BANDS.low@1; >field BANDS.high@1; local SIDE@2; local function helper(a, b)@3; method M.go(x)@4; method obj:run(...)@5; >local function inner()@6; function late()@10; local s@11; function after()@11 | global BANDS@1; >field BANDS.low@1; >field BANDS.high@1; local SIDE@2; local function helper(a, b)@3; method M.go(x)@4; method obj:run(...)@5; >local function inner()@6; function late()@10; local s@11; function after()@11 | exact | PASS |
+| each entry points at its name (after non-ASCII text too) | BANDS low high SIDE helper go run inner late s after | BANDS low high SIDE helper go run inner late s after | exact | PASS |
+| a script that does not parse | null | null | exact | PASS |
+| a script with no symbols | [] | [] | exact | PASS |
+| … pcRatio, at its line | function pcRatio() line 120: function pcRatio() | function pcRatio() line 120: function pcRatio() | exact | PASS |
+| the solid motor's model: its functions | restart, init, curve, cf, step | restart, init, curve, cf, step | exact | PASS |
+| "pcr": the start of the name first | pcRatio, pcRough, flowPcRatio | pcRatio, pcRough, flowPcRatio | exact | PASS |
+| "nl": word starts | no-light · physics, cell-high · test: no-light, channel | no-light · physics, cell-high · test: no-light, channel | exact | PASS |
+| letters out of order: no match | none | none | exact | PASS |
+| the matched letters, for bolding | 0,1,2 | 0,1,2 | exact | PASS |
+
+> The biprop's shared library: 109 entries, 52 of them functions.
 
 ### ✅ Renaming a failure mode renames it in every rule, quick anomaly and schematic part that names it
 

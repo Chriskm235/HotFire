@@ -135,3 +135,32 @@ export async function referencesIn(
   }
   return { refs, skipped };
 }
+
+/**
+ * How well `query` matches `label` for the symbol picker, or -1 if it does not: its characters must
+ * appear in order (case ignored). Matches at the start, after a . : _ or a lower-to-upper step, and
+ * runs of consecutive characters score higher; `hits` are the matched positions, for bolding.
+ */
+export function fuzzyMatch(query: string, label: string): { score: number; hits: number[] } {
+  const q = query.trim().toLowerCase();
+  if (!q) return { score: 0, hits: [] };
+  const l = label.toLowerCase();
+  const hits: number[] = [];
+  let score = 0;
+  let j = 0;
+  let run = 0;
+  for (let i = 0; i < l.length && j < q.length; i++) {
+    if (l[i] !== q[j]) {
+      run = 0;
+      continue;
+    }
+    const start = i === 0 || /[.:_\s\-·]/.test(label[i - 1]) || (/[a-z]/.test(label[i - 1]) && /[A-Z]/.test(label[i]));
+    run++;
+    score += 1 + (start ? 6 : 0) + (run > 1 ? 3 * run : 0);
+    hits.push(i);
+    j++;
+  }
+  if (j < q.length) return { score: -1, hits: [] };
+  // a shorter label, and one that starts with the query, ranks first
+  return { score: score - label.length * 0.05 + (l.startsWith(q) ? 10 : 0), hits };
+}

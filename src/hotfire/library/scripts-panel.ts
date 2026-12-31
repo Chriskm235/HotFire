@@ -9,16 +9,33 @@
  * is marked on its line at once, and read by luacheck for names no script defines, globals set by
  * mistake and unused locals. A right-click on a name goes to its definition (in this script, the
  * shared library or the model, or a constant's or channel's row on the Channels tab), finds every
- * reference to it, or renames it, everywhere it means the same thing.
+ * reference to it, or renames it, everywhere it means the same thing. An outline beside the editor
+ * lists the script's functions, tables and variables, and a picker goes to any of them, in this
+ * script or in every script.
  */
 import { FAILURE_CATEGORIES, type EngineSpec, type FailureModeDef, type RuleDef } from '../../shared/spec/types';
 import { episodeWords } from '../../shared/spec/failures';
 import { newLuaEngine } from '../../shared/lua-engine';
 import * as lib from './library-edit';
 import { help } from '../../shared/help';
-import { apiOf, codeMask, contextOf, describe, isBody, isDetector, roleOf, syntaxDiagnostic, unknownChannels, type LuaContext } from './lua-api';
+import { SYMBOL_MARK, apiOf, codeMask, contextOf, describe, isBody, isDetector, roleOf, syntaxDiagnostic, unknownChannels, type LuaContext } from './lua-api';
 import { declarationOf, globalUses, LUA_GLOBALS, nameProblem, occurrencesOf, replaceRanges, reservedNames, symbolAt } from './lua-refs';
-import type { LuaEditor, LuaReference, NavInfo } from './lua-editor';
+import type { LuaEditor, LuaReference, NavInfo, PickItem } from './lua-editor';
+import type { OutlineItem } from './luacheck';
+
+/** Each script's outline, by its text: worked out once per version of it. */
+const outlineCache = new Map<string, Promise<OutlineItem[] | null>>();
+function outlineOf(text: string): Promise<OutlineItem[] | null> {
+  let p = outlineCache.get(text);
+  if (!p) {
+    if (outlineCache.size > 400) outlineCache.clear();
+    p = import('./luacheck').then((lc) => lc.luaOutline(text)).catch(() => null);
+    outlineCache.set(text, p);
+  }
+  return p;
+}
+
+const OUTLINE_KEY = 'hotfire.outline';
 import { referencesIn, type Reach } from './lua-refs';
 
 type Found = NavInfo & { reach?: Reach };
@@ -206,6 +223,17 @@ export class ScriptsPanel {
   private pendingSelect: { path: string; from: number; to: number } | null = null;
   /** Said in the note after the next check, if it finds nothing (what a rename did) */
   private flashNote = '';
+  /** The outline beside the editor: shown or not (kept in this browser), and what it lists */
+  private outlineOn = (() => {
+    try {
+      return localStorage.getItem(OUTLINE_KEY) !== '0';
+    } catch {
+      return true;
+    }
+  })();
+  private outline: OutlineItem[] = [];
+  private cursorFrame = 0;
+  private cursorAt = 0;
 
   constructor(private readonly spec: ScriptsHost) {}
 
@@ -228,8 +256,12 @@ export class ScriptsPanel {
             <div class="scripts-bar">
               <span class="scripts-api"></span>
               <span class="scripts-note" role="status" aria-live="polite"></span>
+              <button type="button" class="scripts-outline-btn" data-do="outline" aria-pressed="${this.outlineOn}" aria-label="Outline" title="Outline">☰</button>
             </div>
-            <div class="scripts-lua"></div>
+            <div class="scripts-code${this.outlineOn ? ' with-outline' : ''}">
+              <div class="scripts-lua"></div>
+              <nav class="scripts-outline" aria-label="Outline"${this.outlineOn ? '' : ' hidden'}></nav>
+            </div>
           </div>
         </div>
       </div>`;
@@ -325,7 +357,7 @@ export class ScriptsPanel {
     void this.showScript(s.path, lua);
     h.querySelector<HTMLElement>('.scripts-api')!.innerHTML =
       s.kind === 'detector'
-        ? `Lua · the detector's API ${help('A check returns 0 (healthy), 1 (a warning) or 2 (an error), or <code>nil</code> when it cannot be made now. A test returns <code>likely(why)</code>, <code>ruled_out(why)</code> or <code>nil</code>. Both read the window statistics (<code>m(id)</code>, <code>sd(id)</code>, <code>lo</code>, <code>hi</code>, <code>slope</code>, …), the stand (<code>command</code>, <code>onFor</code>, <code>firing</code>, <code>off</code>) and the shared library. See <a href="https://github.com/Chriskm235/HotFire/blob/main/docs/FAILURES.md" target="_blank" rel="noopener">FAILURES.md</a>. <b>In the editor</b>: Ctrl-Space completes a name or a channel, Ctrl-F finds, Ctrl-/ comments a line out, the pointer over a name shows what it is, and a right-click on a name goes to its definition (F12), lists its references (Shift+F12) or renames it everywhere it means the same thing (F2). A wavy line marks an error (red) or a warning (yellow, from luacheck): point at it to read it.')}`
+        ? `Lua · the detector's API ${help('A check returns 0 (healthy), 1 (a warning) or 2 (an error), or <code>nil</code> when it cannot be made now. A test returns <code>likely(why)</code>, <code>ruled_out(why)</code> or <code>nil</code>. Both read the window statistics (<code>m(id)</code>, <code>sd(id)</code>, <code>lo</code>, <code>hi</code>, <code>slope</code>, …), the stand (<code>command</code>, <code>onFor</code>, <code>firing</code>, <code>off</code>) and the shared library. See <a href="https://github.com/Chriskm235/HotFire/blob/main/docs/FAILURES.md" target="_blank" rel="noopener">FAILURES.md</a>. <b>In the editor</b>: Ctrl-Space completes a name or a channel, Ctrl-F finds, Ctrl-/ comments a line out, the pointer over a name shows what it is, and a right-click on a name goes to its definition (F12), lists its references (Shift+F12) or renames it everywhere it means the same thing (F2). Ctrl+Shift+O goes to any function, table or variable, here or in any script; ☰ shows the outline. A wavy line marks an error (red) or a warning (yellow, from luacheck): point at it to read it.')}`
         : `Lua · the Game Master's API ${help('The model sets each sensor every step with <code>out(id, value, noise)</code>, <code>tone</code>, <code>band</code> and the rest, and reads <code>phase</code>, <code>tPhase</code> and <code>command</code>. Symptoms change the physics through <code>fx</code> or what a sensor reports with <code>pin</code>, <code>out</code> and <code>quiet</code>. See <a href="https://github.com/Chriskm235/HotFire/blob/main/docs/SIMULATION.md" target="_blank" rel="noopener">SIMULATION.md</a>. <b>In the editor</b>: Ctrl-Space completes a name or a channel, Ctrl-F finds, Ctrl-/ comments a line out, the pointer over a name shows what it is, and a right-click on a name goes to its definition (F12) or renames it everywhere it means the same thing (F2). A wavy line marks an error (red) or a warning (yellow, from luacheck): point at it to read it.')}`;
   }
 
@@ -690,12 +722,19 @@ export class ScriptsPanel {
 
   // ── buttons ───────────────────────────────────────────────────────────────
   private readonly onClick = (e: Event): void => {
+    const ol = (e.target as HTMLElement).closest<HTMLElement>('[data-ol]');
+    if (ol) {
+      const it = this.outline[Number(ol.dataset.ol)];
+      if (it) this.editor?.select(it.from, it.to);
+      return;
+    }
     const b = (e.target as HTMLElement).closest<HTMLElement>('[data-key], [data-do]');
     if (!b || !this.host?.contains(b) || (b as HTMLButtonElement).disabled) return;
     if (b.dataset.key !== undefined) {
       this.open(b.dataset.key);
       return;
     }
+    if (b.dataset.do === 'outline') return this.toggleOutline();
     const d = this.spec.draft();
     const i = Number(b.dataset.i);
     const act = b.dataset.do!;
@@ -836,16 +875,21 @@ export class ScriptsPanel {
     if (this.editor && this.editorIn === el) return this.editor;
     this.editorLoad ??= import('./lua-editor').then((m) => {
       this.editor?.destroy();
-      const ed = new m.LuaEditor(
-        el,
-        (text) => {
+      const ed = new m.LuaEditor(el, {
+        onChange: (text) => {
           this.writeScript(text);
           const flash = this.flashNote;
           this.flashNote = '';
           void this.lint(text, undefined, flash);
         },
-        (text, pos) => this.navAt(text, pos),
-      );
+        nav: (text, pos) => this.navAt(text, pos),
+        symbols: (all) => this.symbols(all),
+        onCursor: (pos) => {
+          this.cursorAt = pos;
+          cancelAnimationFrame(this.cursorFrame);
+          this.cursorFrame = requestAnimationFrame(() => this.markOutline());
+        },
+      });
       this.editor = ed;
       this.editorIn = el;
       this.editorLoad = null;
@@ -871,6 +915,82 @@ export class ScriptsPanel {
     this.pendingSelect = null;
     if (go?.path === path) ed.select(go.from, go.to);
     await this.lint(lua, ctx);
+  }
+
+  // ── the outline and the symbol picker ───────────────────────────────────────
+  /** List the open script's symbols; null: it does not compile, so the last list stays, greyed. */
+  private drawOutline(items: OutlineItem[] | null): void {
+    const nav = this.host?.querySelector<HTMLElement>('.scripts-outline');
+    if (!nav) return;
+    nav.classList.toggle('stale', items === null);
+    if (items === null) return;
+    this.outline = items;
+    nav.innerHTML = items.length
+      ? items
+          .map((it, i) => {
+            const [glyph, kind] = SYMBOL_MARK[it.kind] ?? ['·', it.kind];
+            // a field shows its own name: the indent says whose it is
+            const name = it.kind === 'field' ? it.name.slice(it.name.lastIndexOf('.') + 1) : it.name;
+            return `<button type="button" data-ol="${i}" style="padding-left:${6 + it.depth * 12}px" title="${esc(`${kind} ${it.name}${it.detail} · line ${it.line}`)}"><span class="ol-kind k-${it.kind.replace(' ', '-')}">${glyph}</span><span class="ol-name">${esc(name)}</span><span class="ol-detail">${esc(it.detail)}</span></button>`;
+          })
+          .join('')
+      : '<p class="muted">No symbols.</p>';
+    this.markOutline();
+  }
+
+  /** Mark the symbol the cursor is in or after. */
+  private markOutline(): void {
+    const nav = this.host?.querySelector<HTMLElement>('.scripts-outline');
+    if (!nav || nav.hidden) return;
+    let k = -1;
+    this.outline.forEach((it, i) => {
+      if (it.from <= this.cursorAt) k = i;
+    });
+    for (const b of nav.querySelectorAll<HTMLElement>('[data-ol]')) b.classList.toggle('on', Number(b.dataset.ol) === k);
+    // keep it in view, scrolling the outline alone (not the page)
+    const on = nav.querySelector<HTMLElement>('.on');
+    if (on) {
+      const top = on.offsetTop;
+      if (top < nav.scrollTop) nav.scrollTop = top - 4;
+      else if (top + on.offsetHeight > nav.scrollTop + nav.clientHeight) nav.scrollTop = top + on.offsetHeight - nav.clientHeight + 4;
+    }
+  }
+
+  private toggleOutline(): void {
+    this.outlineOn = !this.outlineOn;
+    try {
+      localStorage.setItem(OUTLINE_KEY, this.outlineOn ? '1' : '0');
+    } catch {
+      /* a private window: it holds for this page */
+    }
+    const h = this.host;
+    if (!h) return;
+    h.querySelector('.scripts-code')?.classList.toggle('with-outline', this.outlineOn);
+    h.querySelector<HTMLElement>('.scripts-outline')!.hidden = !this.outlineOn;
+    h.querySelector('.scripts-outline-btn')?.setAttribute('aria-pressed', String(this.outlineOn));
+    this.markOutline();
+  }
+
+  /** The picker's symbols: the open script's, or every script's (each script itself among them). */
+  private async symbols(all: boolean): Promise<PickItem[]> {
+    const s = this.script();
+    if (!s) return [];
+    const text = this.editor?.text() ?? this.text(s.path);
+    if (!all) {
+      const items = (await outlineOf(text)) ?? this.outline;
+      return items.map((it) => ({ kind: it.kind, name: it.name, detail: it.detail, where: `line ${it.line}`, go: () => this.editor?.select(it.from, it.to) }));
+    }
+    const out: PickItem[] = [];
+    for (const sc of scriptsOf(this.spec.draft())) {
+      const t = sc.path === s.path ? text : this.text(sc.path);
+      if (!t.trim()) continue;
+      out.push({ kind: 'script', name: sc.label, detail: '', where: sc.path, go: () => this.open(sc.path) });
+      const items = (await outlineOf(t)) ?? [];
+      // a check's or a test's own locals are many and alike: only a library's or a model's are listed
+      const body = isBody(roleOf(sc.path));
+      for (const it of items) if (!(body && it.kind === 'local')) out.push({ kind: it.kind, name: it.name, detail: it.detail, where: `${sc.label} · line ${it.line}`, go: () => this.goTo(sc.path, it.from, it.to) });
+    }
+    return out;
   }
 
   /** Open a script and select a range in it. */
@@ -1042,12 +1162,15 @@ export class ScriptsPanel {
     const ctx = known ?? (await this.context(s.path));
     const err = await luaSyntaxError(lua, isBody(ctx.role)).catch((e: unknown) => String(e));
     let marks = err ? [syntaxDiagnostic(err, lua)] : [];
+    let outline: OutlineItem[] | null = null;
     if (!err) {
       const lc = await import('./luacheck');
       const warn = await lc.lintScript(lua, ctx).catch(() => []);
       marks = [...warn, ...unknownChannels(lua, ctx)].sort((a, b) => a.from - b.from);
+      outline = await outlineOf(lua);
     }
     if (seq !== this.checkSeq || this.selected !== s.path) return;
+    this.drawOutline(outline);
     this.editor?.setContext(ctx);
     this.editor?.setDiagnostics(marks);
     this.note(err ? `Syntax: ${err}` : marks.length ? `${marks.length} warning${marks.length === 1 ? '' : 's'}` : flash, err ? 'bad' : marks.length ? 'warn' : '');
