@@ -13,7 +13,7 @@ import { bundleFileName, serializeBundle, validateSpec } from '../shared/spec/va
 import { checkFailures } from './detect/lua-host';
 import { ChannelSet } from '../shared/spec/channel-set';
 import { SchematicEditor } from './schematic/editor';
-import { ScriptsPanel } from './blocks/scripts-panel';
+import { ScriptsPanel } from './library/scripts-panel';
 import { help } from '../shared/help';
 
 /** The Edit tab's sub-tabs, by the id the page address uses (`#spec/schematic`). */
@@ -422,7 +422,6 @@ export class SpecView {
     }
     for (const p of this.host.querySelectorAll<HTMLElement>('[data-pane]')) p.hidden = p.dataset.pane !== sub;
     history.replaceState(null, '', `${location.pathname}${location.search}#spec/${sub}`);
-    if (sub === 'failures') this.scripts.shown();
   }
 
   /** Reload on the saved spec, at this tab, without the URL's ?engine= choice. */

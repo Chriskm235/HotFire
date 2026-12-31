@@ -22,7 +22,6 @@
     "webgpu": "^0.6.2"
   },
   "dependencies": {
-    "blockly": "^13.5.1",
     "wasmoon": "^1.16.0"
   }
 }

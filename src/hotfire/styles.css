@@ -563,7 +563,7 @@ svg.schem.se-icon { width: 30px; height: 24px; pointer-events: none; }
 .se-media summary { cursor: pointer; font-weight: 600; margin-bottom: 6px; }
 .se-media input[type='color'] { width: 40px; height: 24px; padding: 0; border: 1px solid var(--border); background: none; }
 
-/* script editor, blocks and Lua (Edit tab) */
+/* script editor: Lua (Edit tab) */
 .spec-scripts > p.muted { font-size: 12px; max-width: 110ch; margin: 6px 0 10px; }
 .scripts { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 12px; align-items: start; }
 .scripts-list { display: grid; gap: 6px; }
@@ -584,18 +584,13 @@ svg.schem.se-icon { width: 30px; height: 24px; pointer-events: none; }
 .scripts-text { display: grid; gap: 2px; font-size: 11px; color: var(--text-secondary); width: 18em; }
 .scripts-text.long { flex: 1; min-width: 22em; }
 .scripts-text .field { font-size: 12px; padding: 3px 6px; }
-.scripts-tabs { display: flex; gap: 4px; align-items: center; }
-.scripts-tabs button[aria-selected='true'] { border-color: var(--accent); color: var(--text-primary); background: rgba(51, 140, 237, 0.15); }
+.scripts-bar { display: flex; gap: 4px; align-items: center; font-size: 11px; color: var(--text-secondary); }
 .scripts-note { margin-left: 10px; font-size: 11px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .scripts-note.bad { color: var(--critical); }
-.scripts-blocks { height: 560px; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
 .scripts-lua {
   height: 560px; width: 100%; box-sizing: border-box; resize: vertical; font: 12px/1.5 var(--mono); tab-size: 2;
   background: #161718; color: var(--text-primary); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px;
 }
-.scripts-blocks[hidden], .scripts-lua[hidden] { display: none; }
-.scripts-blocks .blocklyToolboxDiv { border-right: 1px solid var(--border); }
-.scripts-blocks .blocklyTreeLabel { font: 12px var(--font); }
 .scripts-items h4 { display: flex; align-items: center; justify-content: space-between; }
 .scripts-items button.sub { padding-left: 20px; color: var(--text-secondary); }
 .scripts-items button.sub.on { color: var(--text-primary); }

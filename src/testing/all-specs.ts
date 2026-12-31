@@ -16,6 +16,6 @@ import { engineSpecSuite } from './specs/engine-spec.spec';
 import { schematicSpecSuite } from './specs/schematic-spec.spec';
 import { failuresSpecSuite } from './specs/failures-spec.spec';
 import { simulationSuite } from './specs/simulation.spec';
-import { blocksSuite } from './specs/blocks.spec';
+import { libraryEditorSuite } from './specs/library-editor.spec';
 
-export const ALL_SUITES = [calibrateSuite, derivedSuite, statsSuite, decimateSuite, fftSuite, finalizeSuite, pipelineSuite, faultsSuite, schematicSuite, ingestSuite, timelineSuite, consoleSuite, standSuite, detectSuite, engineSpecSuite, schematicSpecSuite, failuresSpecSuite, simulationSuite, blocksSuite];
+export const ALL_SUITES = [calibrateSuite, derivedSuite, statsSuite, decimateSuite, fftSuite, finalizeSuite, pipelineSuite, faultsSuite, schematicSuite, ingestSuite, timelineSuite, consoleSuite, standSuite, detectSuite, engineSpecSuite, schematicSpecSuite, failuresSpecSuite, simulationSuite, libraryEditorSuite];

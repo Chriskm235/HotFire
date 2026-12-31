@@ -4,17 +4,31 @@
  * A list on the left holds the failure modes and the rules, each with its scripts under it, then
  * the shared library and the simulation's model. A failure mode or a rule opens as a form: its
  * names, texts and settings, a rule's candidate causes, a mode's Game Master symptoms and knobs,
- * and buttons to add, duplicate, move and delete. A script opens as blocks or as Lua; both views
- * edit the same Lua in the draft, and the blocks are made from it each time a script is opened.
- *
- * Blockly is loaded the first time the block view is shown.
+ * and buttons to add, duplicate, move and delete. A script opens as Lua, checked by real Lua as
+ * it is typed so a syntax error names its line at once.
  */
 import { FAILURE_CATEGORIES, type EngineSpec, type FailureModeDef, type RuleDef } from '../../shared/spec/types';
 import { episodeWords } from '../../shared/spec/failures';
-import { LuaSyntaxError, parseLua } from './lua-parse';
-import type { BlockEditor, ScriptKind } from './block-editor';
+import { newLuaEngine } from '../../shared/lua-engine';
 import * as lib from './library-edit';
 import { help } from '../../shared/help';
+
+/** Whose Lua API a script uses: the detector's (checks, tests, the shared library) or the Game Master's. */
+export type ScriptKind = 'detector' | 'simulation';
+
+/** One Lua state that only compiles: `load` returns the error, or '' for a script that compiles. */
+let syntaxLoad: Promise<(src: string) => string> | null = null;
+/**
+ * The syntax error in a Lua script as real Lua 5.4 reports it ("line 3: unexpected symbol near 'end'"),
+ * or null if it compiles. It is only compiled, never run.
+ */
+export async function luaSyntaxError(lua: string): Promise<string | null> {
+  syntaxLoad ??= newLuaEngine().then(
+    (L) => L.doStringSync("return function(src) local f, e = load(src, '=script', 't') return e or '' end") as (src: string) => string,
+  );
+  const err = (await syntaxLoad)(lua);
+  return err ? err.replace(/^script:(\d+):\s*/, 'line $1: ') : null;
+}
 
 export interface ScriptsHost {
   draft(): EngineSpec;
@@ -138,9 +152,6 @@ const SIM = 'Simulation (Game Master)';
 export class ScriptsPanel {
   private host: HTMLElement | null = null;
   private selected = '';
-  private view: 'blocks' | 'lua' = 'blocks';
-  private editor: BlockEditor | null = null;
-  private loading: Promise<typeof import('./block-editor')> | null = null;
   private filter = '';
   /** A delete button waiting for its second click */
   private armed = '';
@@ -150,8 +161,6 @@ export class ScriptsPanel {
 
   /** Draw into `host` (the tab re-renders: the old block workspace goes with its element). */
   mount(host: HTMLElement): void {
-    this.editor?.dispose();
-    this.editor = null;
     this.host = host;
     const d = this.spec.draft();
     const entries = entriesOf(d);
@@ -166,13 +175,10 @@ export class ScriptsPanel {
         <div class="scripts-main">
           <div class="scripts-head"></div>
           <div class="scripts-editor">
-            <div class="scripts-tabs" role="tablist">
-              <button type="button" role="tab" data-view="blocks">Blocks</button>
-              <button type="button" role="tab" data-view="lua">Lua</button>
-              ${help("The block view is made from the Lua each time a script is opened and writes Lua back as you edit, so the bundle file stays plain Lua. Moving blocks around or only looking changes nothing. The engine's own calls are in the toolbox's first categories. Right-click a block for help, to duplicate it or to add a comment.")}
+            <div class="scripts-bar">
+              <span class="scripts-api"></span>
               <span class="scripts-note" role="status" aria-live="polite"></span>
             </div>
-            <div class="scripts-blocks"></div>
             <textarea class="scripts-lua" spellcheck="false" aria-label="Lua"></textarea>
           </div>
         </div>
@@ -182,25 +188,16 @@ export class ScriptsPanel {
       this.filter = (e.target as HTMLInputElement).value;
       this.drawList();
     });
-    host.querySelector('.scripts-tabs')!.addEventListener('click', (e) => {
-      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-view]');
-      if (b) this.setView(b.dataset.view as 'blocks' | 'lua');
-    });
     host.querySelector('.scripts-lua')!.addEventListener('input', (e) => {
       const text = (e.target as HTMLTextAreaElement).value;
       this.writeScript(text);
-      this.syntaxNote(text);
+      void this.syntaxNote(text);
     });
     const head = host.querySelector<HTMLElement>('.scripts-head')!;
     head.addEventListener('input', (e) => this.onField(e, false));
     head.addEventListener('change', (e) => this.onField(e, true));
     this.drawList();
     this.open(this.selected);
-  }
-
-  /** Its sub-tab was opened: a block workspace drawn while hidden needs its size again. */
-  shown(): void {
-    this.editor?.resize();
   }
 
   private text(path: string): string {
@@ -279,8 +276,13 @@ export class ScriptsPanel {
     head.innerHTML = `<div class="scripts-title">${back}<b>${esc(s.label)}</b> <code>${esc(s.path)}</code>${s.optional ? ` ${help('Optional: leave it empty for none.')}` : ''}</div>${s.texts
       .map(([p, label, long]) => `<label class="scripts-text${long ? ' long' : ''}">${esc(label)} <input class="field" data-f="${esc(p)}" data-kind="str" value="${esc(this.text(p))}" aria-label="${esc(label)}" /></label>`)
       .join('')}`;
-    h.querySelector<HTMLTextAreaElement>('.scripts-lua')!.value = this.text(s.path);
-    this.setView(this.view);
+    const lua = this.text(s.path);
+    h.querySelector<HTMLTextAreaElement>('.scripts-lua')!.value = lua;
+    h.querySelector<HTMLElement>('.scripts-api')!.innerHTML =
+      s.kind === 'detector'
+        ? `Lua · the detector's API ${help('A check returns 0 (healthy), 1 (a warning) or 2 (an error), or <code>nil</code> when it cannot be made now. A test returns <code>likely(why)</code>, <code>ruled_out(why)</code> or <code>nil</code>. Both read the window statistics (<code>m(id)</code>, <code>sd(id)</code>, <code>lo</code>, <code>hi</code>, <code>slope</code>, …), the stand (<code>command</code>, <code>onFor</code>, <code>firing</code>, <code>off</code>) and the shared library. See <a href="https://github.com/Chriskm235/HotFire/blob/main/docs/FAILURES.md" target="_blank" rel="noopener">FAILURES.md</a>.')}`
+        : `Lua · the Game Master's API ${help('The model sets each sensor every step with <code>out(id, value, noise)</code>, <code>tone</code>, <code>band</code> and the rest, and reads <code>phase</code>, <code>tPhase</code> and <code>command</code>. Symptoms change the physics through <code>fx</code> or what a sensor reports with <code>pin</code>, <code>out</code> and <code>quiet</code>. See <a href="https://github.com/Chriskm235/HotFire/blob/main/docs/SIMULATION.md" target="_blank" rel="noopener">SIMULATION.md</a>.')}`;
+    void this.syntaxNote(lua);
   }
 
   // ── forms ─────────────────────────────────────────────────────────────────
@@ -767,55 +769,6 @@ export class ScriptsPanel {
   };
 
   // ── scripts ───────────────────────────────────────────────────────────────
-  private setView(view: 'blocks' | 'lua'): void {
-    const h = this.host;
-    const s = this.script();
-    if (!h || !s) return;
-    const lua = this.text(s.path);
-    this.view = view;
-    if (view === 'blocks') {
-      let err: string | null = null;
-      try {
-        parseLua(lua);
-      } catch (e) {
-        err = e instanceof LuaSyntaxError ? `line ${e.message}` : String(e);
-      }
-      if (err) {
-        this.view = 'lua';
-        this.note(`Fix this Lua to see it as blocks: ${err}`, true);
-      }
-    }
-    for (const b of h.querySelectorAll<HTMLElement>('[data-view]')) b.setAttribute('aria-selected', String(b.dataset.view === this.view));
-    const blocks = h.querySelector<HTMLElement>('.scripts-blocks')!;
-    const ta = h.querySelector<HTMLTextAreaElement>('.scripts-lua')!;
-    blocks.hidden = this.view !== 'blocks';
-    ta.hidden = this.view !== 'lua';
-    if (this.view === 'lua') {
-      ta.value = lua;
-      if (!this.noteIsError) this.syntaxNote(lua);
-      this.noteIsError = false;
-      return;
-    }
-    void this.showBlocks(s, lua);
-  }
-
-  private async showBlocks(s: Script, lua: string): Promise<void> {
-    const blocks = this.host?.querySelector<HTMLElement>('.scripts-blocks');
-    if (!blocks) return;
-    if (!this.editor) {
-      this.note('Loading the block editor…');
-      this.loading ??= import('./block-editor');
-      const { BlockEditor } = await this.loading;
-      if (!blocks.isConnected) return;
-      this.editor = new BlockEditor(blocks, (out) => this.writeScript(out));
-    }
-    const d = this.spec.draft();
-    const channels = [...d.sensors, ...d.derived].map((c) => c.id);
-    const err = this.editor.load(lua, s.kind, channels, d.constants.map((c) => c.id));
-    this.editor.resize();
-    this.note(err ? `Fix this Lua to see it as blocks: ${err}` : '', !!err);
-  }
-
   /** Write the open script's new Lua into the draft. */
   private writeScript(lua: string): void {
     const s = this.script();
@@ -825,21 +778,18 @@ export class ScriptsPanel {
     this.drawList();
   }
 
-  private noteIsError = false;
   private note(text: string, error = false): void {
     const el = this.host?.querySelector<HTMLElement>('.scripts-note');
     if (!el) return;
     el.textContent = text;
     el.classList.toggle('bad', error);
-    this.noteIsError = error;
   }
 
-  private syntaxNote(lua: string): void {
-    try {
-      parseLua(lua);
-      this.note('');
-    } catch (e) {
-      this.note(`Syntax: ${e instanceof LuaSyntaxError ? `line ${e.message}` : String(e)}`, true);
-    }
+  /** Compile the script as it stands; only the newest answer is shown. */
+  private syntaxSeq = 0;
+  private async syntaxNote(lua: string): Promise<void> {
+    const seq = ++this.syntaxSeq;
+    const err = await luaSyntaxError(lua).catch((e: unknown) => String(e));
+    if (seq === this.syntaxSeq) this.note(err ? `Syntax: ${err}` : '', !!err);
   }
 }
