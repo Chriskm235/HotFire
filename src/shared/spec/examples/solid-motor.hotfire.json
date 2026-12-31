@@ -744,6 +744,17 @@
         "each": ["PC", "LC_F", "TC_FWD", "TC_AFT", "TC_NOZ", "ACC_AX", "ACC_RAD", "P_AMB"],
         "channels": ["{ch}"],
         "sensor": true,
+        "vars": {
+          "PC": {"rail": "PC >= 1996 or PC <= 4"},
+          "LC_F": {"rail": "LC_F >= 5987 or LC_F <= -487"},
+          "TC_FWD": {"rail": "TC_FWD >= 598.7 or TC_FWD <= -48.7"},
+          "TC_AFT": {"rail": "TC_AFT >= 598.7 or TC_AFT <= -48.7"},
+          "TC_NOZ": {"rail": "TC_NOZ >= 1397.1 or TC_NOZ <= -47.1"},
+          "ACC_AX": {"rail": "ACC_AX >= 199.2 or ACC_AX <= -199.2"},
+          "ACC_RAD": {"rail": "ACC_RAD >= 199.2 or ACC_RAD <= -199.2"},
+          "P_AMB": {"rail": "P_AMB >= 109.94 or P_AMB <= 80.06"}
+        },
+        "trigger": "{rail}",
         "check": "local a, b = range(ch)\nlocal e = 0.002 * (b - a)\nlocal now = tag(ch) .. ' ' .. f1(m(ch)) .. ' ' .. unit(ch)\nif lo(ch) >= b - e then return 2, tag(ch) .. ' pinned at the top of its range', now .. ', full scale ' .. f1(b) end\nif hi(ch) <= a + e then return 2, tag(ch) .. ' pinned at the bottom of its range', now .. ', range starts at ' .. f1(a) end\nreturn 0",
         "candidates": [
           {

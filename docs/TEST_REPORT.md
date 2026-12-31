@@ -1,8 +1,8 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-31T18:24:49.976Z
-- Result: **173 / 173 tests passed** (1255 individual checks)
+- Date: 2026-12-31T18:37:46.116Z
+- Result: **173 / 173 tests passed** (1256 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
 
@@ -1481,7 +1481,7 @@ _A broken sensor must not be mistaken for a broken engine. The detector checks e
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| sensor-open: anomaly "pinned:TC_WALL" raised | true | “TC-WALL pinned at full scale (1400.0 °C)” at T+ 0.70 s | — | PASS |
+| sensor-open: anomaly "pinned:TC_WALL" raised | true | “TC-WALL pinned at full scale (1400.0 °C)” at T+ 0.50 s | — | PASS |
 | sensor-open: verdict on “Sensor open circuit” | likely | likely | exact | PASS |
 | sensor-stuck: anomaly "pc-low" raised | true | “No combustion: chamber pressure near zero with propellant flowing” at T+ 2.10 s | — | PASS |
 | sensor-stuck: verdict on “Frozen sensor” | likely | likely | exact | PASS |
@@ -1592,7 +1592,7 @@ _Rough or missing combustion must be told apart from sensor noise: the detector 
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| hard-start: anomaly "hard-start" raised | true | “Pressure spike at ignition” at T+ 1.60 s | — | PASS |
+| hard-start: anomaly "hard-start" raised | true | “Pressure spike at ignition” at T+ 1.51 s | — | PASS |
 | hard-start: verdict on “Hard start” | likely | likely | exact | PASS |
 | chug: anomaly "noisy:PC" raised | true | “PC unusually noisy” at T+ 2.10 s | — | PASS |
 | chug: verdict on “Chugging (low-frequency instability)” | likely | likely | exact | PASS |
@@ -1690,8 +1690,8 @@ _An imported bundle can come from anywhere. A bad one must be refused whole, wit
 | solid motor example: problems | none | none | exact | PASS |
 | wrong format tag: refused, message mentions "format" | true | not a HotFire engine spec (its "format" must be "hotfire-engine-spec") | — | PASS |
 | newer version: refused, message mentions "version" | true | spec version 99 is not supported (this HotFire reads version 1) | — | PASS |
-| sensor id with a dash: refused, message mentions "sensors[3]" | true | sensors[3] (PT-OX): id "PT-OX" must start with a letter and use only letters, digits and _ (it is a name in formulas and scripts) (and 42 more) | — | PASS |
-| two sensors with one id: refused, message mentions "PC" | true | sensors[1] (PC): id "PC" is already used by sensor sensors[0] (PC) (and 14 more) | — | PASS |
+| sensor id with a dash: refused, message mentions "sensors[3]" | true | sensors[3] (PT-OX): id "PT-OX" must start with a letter and use only letters, digits and _ (it is a name in formulas and scripts) (and 44 more) | — | PASS |
+| two sensors with one id: refused, message mentions "PC" | true | sensors[1] (PC): id "PC" is already used by sensor sensors[0] (PC) (and 16 more) | — | PASS |
 | range with lo above hi: refused, message mentions "range" | true | sensors[0] (PC): range.lo must be below range.hi | — | PASS |
 | group that does not exist: refused, message mentions "nowhere" | true | sensors[0] (PC): group "nowhere" is not one of the spec's groups (derived, pressure, thrust, flow, temperature, vibration, facility) | — | PASS |
 | formula naming an unknown id: refused, message mentions "FUEL" | true | derived[0] (OF): expression uses "FUEL", which is not a sensor, a constant or an earlier derived channel | — | PASS |
@@ -1966,7 +1966,7 @@ _A library that names a mode, channel or part that does not exist would open ano
 | rail:PC: its channel and the sensor-open candidate's channel | PC / PC | PC / PC | exact | PASS |
 | a candidate with an unknown mode → “mode "gremlins" is not a failure mode id” | true | failures.rules[3] (cf-high).candidates[0]: mode "gremlins" is not a failure mode id | — | PASS |
 | a rule on an unknown channel → “"PC_TYPO" is not a channel id” | true | failures.rules[2] (hang-fire): channels: "PC_TYPO" is not a channel id | — | PASS |
-| {ch} in a rule with no each list → “the id uses {ch} but the rule has no each list” | true | failures.rules[0] (rail:{ch}): the id uses {ch} but the rule has no each list | failures.rules[0] (rail:{ch}): channels: "{ch}" uses {ch} but the rule has no each list | failures.rules[0] (rail:{ch}).candidates[0]: on: "{ch}" is not a channel id | — | PASS |
+| {ch} in a rule with no each list → “the id uses {ch} but the rule has no each list” | true | failures.rules[0] (rail:{ch}): vars needs an each list | failures.rules[0] (rail:{ch}): the id uses {ch} but the rule has no each list | failures.rules[0] (rail:{ch}): channels: "{ch}" uses {ch} but the rule has no each list | failures.rules[0] (rail:{ch}): trigger "{rail}": unexpected "{" | failures.rules[0] (rail:{ch}).candidates[0]: on: "{ch}" is not a channel id | — | PASS |
 | an each rule without {ch} in its id → “an each rule needs {ch} in its id” | true | failures.rules[1] (frozen): duplicate rule id "frozen" (an each rule needs {ch} in its id) | — | PASS |
 | a part not on the schematic → “is not a part of the schematic” | true | failures.rules[2] (hang-fire): part "launch-pad" is not a part of the schematic | — | PASS |
 | a duplicate mode id → “duplicate failure mode id "sensor-open"” | true | failures.modes[9] (sensor-open): duplicate failure mode id "sensor-open" | — | PASS |
@@ -2070,12 +2070,12 @@ _The detector runs once per 100 ms monitor window on the main thread. All of a w
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| the solid motor: under 2 ms per window | true | 0.077 ms | — | PASS |
-| the biprop: under 2 ms per window | true | 0.376 ms | — | PASS |
+| the solid motor: under 2 ms per window | true | 0.066 ms | — | PASS |
+| the biprop: under 2 ms per window | true | 0.313 ms | — | PASS |
 
-> 0.077 ms per window for 13 rules and 11 channels
+> 0.066 ms per window for 13 rules and 11 channels
 
-> 0.376 ms per window for the biprop's 83 rules and 19 channels
+> 0.313 ms per window for the biprop's 83 rules and 19 channels
 
 ## 18 · Game Master simulation from an engine spec
 
@@ -2222,12 +2222,12 @@ _The Game Master runs in a worker and streams live. A second of the solid motor 
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| under 100 ms per simulated second | true | 9.5 ms | — | PASS |
-| the biprop: under 300 ms per simulated second | true | 74.7 ms | — | PASS |
+| under 100 ms per simulated second | true | 9.0 ms | — | PASS |
+| the biprop: under 300 ms per simulated second | true | 66.0 ms | — | PASS |
 
-> 9.5 ms of work per simulated second
+> 9.0 ms of work per simulated second
 
-> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 74.7 ms of work per simulated second
+> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 66.0 ms of work per simulated second
 
 ## 19 · Failure library and simulation editor
 
@@ -2658,17 +2658,18 @@ _Five triggers (one rule, an each rule's two copies, one on a derived channel, o
 | the next readout: only what came after (nothing held) | 0 | 0 | exact | PASS |
 | after a reset, sample numbers start again | 5–5 ×1 | 5–5 ×1 | exact | PASS |
 
-### ✅ A trigger opens its anomaly at the very sample, with no persist time, and its tests run
+### ✅ A trigger times the anomaly its check opens, from the first sample of its run, and a check of 0 vetoes it
 
-_The rule's check never holds (return 0), so only the trigger can open it. A hit on samples 1,037 to 1,042 in the window ending at 1,100 must open an error that starts at sample 1,037, not at the window, and not after the default 0.2 s persist time. The candidate's test, which reads now, must run in that same window. With no more hits and the check clear, it must close after the rule's clear time (1 s)._
+_Three rules with the trigger PC > 1000. 'spike' holds when the window's max is over 1000: with the trigger it opens at once, at the trigger's first sample (1,037), not after the default 0.2 s persist time, and its test runs in that same window. 'flat' holds only once the whole window is over 1000 (as a pinned sensor's check does): it opens a window later, but still at sample 1,037, where the trigger's run of hits began. 'veto' never holds, so the trigger alone opens nothing. With no more hits and the checks clear, both close after the rules' clear time (1 s)._
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| events | opened@1037 likely@1100 cleared@2200 | opened@1037 likely@1100 cleared@2200 | exact | PASS |
-| … an error | error | error | exact | PASS |
-| … saying what held | PC > 1000 on 6 samples from 1.0370 s | PC > 1000 on 6 samples from 1.0370 s | exact | PASS |
-| … the test, run with now | the trigger held | the trigger held | exact | PASS |
-| no other rule opened | 0 | 0 | exact | PASS |
+| spike | opened@1037 likely@1100 cleared@2300 | opened@1037 likely@1100 cleared@2300 | exact | PASS |
+| flat: a window later, from where the run began | opened@1037 cleared@2300 | opened@1037 cleared@2300 | exact | PASS |
+| veto: the check never held | none | none | exact | PASS |
+| … spike: its check words it | error: Pc peaked at 1500.0 | error: Pc peaked at 1500.0 | exact | PASS |
+| … its test ran as it opened | the check held | the check held | exact | PASS |
+| without a trigger: the window, after its 0.2 s persist | opened@1100 | opened@1100 | exact | PASS |
 
 ### ✅ A trigger must be a formula that gives true or false, over channels and constants
 

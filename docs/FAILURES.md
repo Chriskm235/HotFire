@@ -62,24 +62,25 @@ The spec checks report every mistake by its place, for example *failures.rules[3
 
 ## How the detector uses them
 
-Each window, every check runs (a rule's [trigger](#triggers-every-sample), if it has one, is evaluated on every sample). A check that returns 1 or 2 for `persist` seconds opens an **anomaly**: a **warning** at level 1, an **error** at level 2. A warning escalates if the check later returns 2. All the candidates start as **possible**. While the anomaly shows, every candidate's test runs. A test may say **ruled out** or **likely**, and that verdict must hold for `hold` seconds before it is recorded. A ruled-out cause stays ruled out. When every cause but one is ruled out, the one left becomes likely: *every other cause has been ruled out*. Each verdict goes in the log with the reason the test gave, and the anomaly inspector shows them all, ranked. The anomaly closes after the check has returned 0 for `clear` seconds.
+Each window, every check runs (a rule's [trigger](#triggers-every-sample), if it has one, is evaluated on every sample, and times the anomaly). A check that returns 1 or 2 for `persist` seconds opens an **anomaly**: a **warning** at level 1, an **error** at level 2. A warning escalates if the check later returns 2. All the candidates start as **possible**. While the anomaly shows, every candidate's test runs. A test may say **ruled out** or **likely**, and that verdict must hold for `hold` seconds before it is recorded. A ruled-out cause stays ruled out. When every cause but one is ruled out, the one left becomes likely: *every other cause has been ruled out*. Each verdict goes in the log with the reason the test gave, and the anomaly inspector shows them all, ranked. The anomaly closes after the check has returned 0 for `clear` seconds.
 
 ## Triggers: every sample
 
-Checks run once per frame on the newest 100 ms window's statistics, so an anomaly opens within a frame of its persist time. For a condition that must be timed to the sample, a rule can also have a **trigger**: a formula in the language of derived channels (Lua syntax: channel ids, constants, arithmetic, comparisons, `and`, `or`, `not`, `math.abs` and the rest), which the GPU evaluates on **every sample**:
+Checks run once per frame on the newest 100 ms window's statistics, so an anomaly opens on a frame, after its persist time. To time it to the sample, a rule can also have a **trigger**: a formula in the language of derived channels (Lua syntax: channel ids, constants, arithmetic, comparisons, `and`, `or`, `not`, `math.abs` and the rest), which the GPU evaluates on **every sample**:
 
 ```json
-{ "id": "hard-start", "channels": ["PC"], "trigger": "PC > 160 and FV_CMD > 0.5", "check": "...", "candidates": [ ... ] }
-{ "id": "hot:{ch}", "each": ["TC_FWD", "TC_AFT"], "channels": ["{ch}"], "trigger": "{ch} > 500 and PC > minPc", ... }
+{ "id": "hard-start", "channels": ["PC", "LC_F", "ACC_X"], "trigger": "PC > 160 and FV_CMD > 0.5", "check": "...", ... }
+{ "id": "rail:{ch}", "each": ["PC", "LC_F"], "channels": ["{ch}"], "trigger": "{rail}",
+  "vars": { "PC": { "rail": "PC >= 1996 or PC <= 4" }, "LC_F": { "rail": "LC_F >= 5987 or LC_F <= -487" } }, ... }
 ```
 
 - All of a spec's triggers compile into one generated compute shader that runs on each new chunk, after the derived channels, so a trigger can use them. For each trigger the GPU keeps the first and last sample it held on and on how many, until the page reads it back once a frame; no sample is missed between two readouts.
-- The first sample a trigger holds on **opens the rule's anomaly at once, as an error, starting at that sample**. The rule's `persist` time does not apply. The detail reads *PC > 160 on 6 samples from 4.0517 s* unless the check gives its own.
-- The anomaly stays open while the trigger keeps holding or the check returns 1 or 2, and closes once neither has held for `clear` seconds.
-- The tests run in every window the trigger held in, with `now` true, as they do while the check holds.
-- In an `each` rule, `{ch}` and the rule's vars are filled in for each copy. A trigger must give true or false, and name only channels and constants. A library may have up to 1,024 triggers, counting each copy.
+- **The trigger times the anomaly; the check still judges it.** A trigger's *run* is the readouts in a row that each had a sample it held on. While it runs, a check that returns 1 or 2 opens the anomaly at once (the rule's `persist` time does not apply), **starting at the first sample of the run**. The check may take a window or two to be sure (a pinned sensor's window must be flat at the rail), and the anomaly still starts where the trigger first held.
+- A check that returns 0 or `nil` opens nothing, whatever the trigger says. So the trigger can be simple: `PC > 160` would also hold for a glitch to full scale, but the hard-start check only holds just after ignition.
+- Everything else is as without a trigger: the check's level, title and detail, the tests (from the window it opens in), and closing after `clear` seconds of the check returning 0.
+- In an `each` rule, `{ch}` and the rule's vars are filled in for each copy, so one rule can give each channel its own trigger. A trigger must give true or false, and name only channels and constants. A library may have up to 1,024 triggers, counting each copy.
 
-Write the check for the same condition: the trigger times the opening, and the check words the anomaly and keeps it open on what the window shows.
+The examples use triggers where the moment matters. The biprop's `pinned:{ch}` and `glitch:{ch}` trigger at each channel's rails (Pc and the injector pressures read 0 with the valve shut, so their low rail counts only with `FV_CMD > 0.5`), and `hard-start` on `PC > 160 and FV_CMD > 0.5`. The solid motor's `rail:{ch}` triggers at each channel's rails. In the Game Master's fault cases, a thermocouple that goes open at 0.5 s now opens at T+ 0.5002 s rather than 0.70 s, and a hard start at T+ 1.5062 s rather than 1.60 s.
 
 ## Checks
 

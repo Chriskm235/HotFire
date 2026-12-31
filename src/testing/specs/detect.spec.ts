@@ -44,7 +44,7 @@ async function runDetector(t: TestTools, mode: TestMode, seconds: number, fault?
     t.gpu.ctx.submit(enc);
     await engine.afterSubmit();
     const m = engine.latest!.monitor!;
-    for (const e of det.update({ end: m.end, sampleRate: FS, stats: m.stats, peak: m.peak })) {
+    for (const e of det.update({ end: m.end, sampleRate: FS, stats: m.stats, peak: m.peak, triggers: m.triggers })) {
       const d = detectorEntry(e);
       log.add(e.at, d.kind, d.text, d.detail, d.anomaly);
     }

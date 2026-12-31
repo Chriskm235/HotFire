@@ -21,18 +21,24 @@ import solidJson from '../../shared/spec/examples/solid-motor.hotfire.json';
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 const problems = (spec: unknown) => validateSpec(spec).errors.join(' | ') || 'none';
 
-/** The solid motor with four trigger rules added after its own. */
-function withTriggers(): EngineSpec {
+const rule = (r: Partial<RuleDef> & Pick<RuleDef, 'id' | 'channels'>): RuleDef => ({ title: r.id, check: 'return 0', candidates: [], ...r });
+
+/** The solid motor without its own triggers, and these rules added after its own. */
+function solidWith(...rules: RuleDef[]): EngineSpec {
   const spec = clone(solidJson) as unknown as EngineSpec;
-  const mode = spec.failures!.modes[0].id;
-  const rule = (r: Partial<RuleDef> & Pick<RuleDef, 'id' | 'channels'>): RuleDef => ({ title: r.id, check: 'return 0', candidates: [], ...r });
-  spec.failures!.rules.push(
-    rule({ id: 'spike', channels: ['PC'], trigger: 'PC > 1000', hold: 0, candidates: [{ mode, because: 'it would spike', test: "if now then return likely('the trigger held') end" }] }),
+  for (const r of spec.failures!.rules) delete r.trigger;
+  spec.failures!.rules.push(...rules);
+  return spec;
+}
+
+/** Four trigger rules, for the GPU's tally. */
+function withTriggers(): EngineSpec {
+  return solidWith(
+    rule({ id: 'spike', channels: ['PC'], trigger: 'PC > 1000' }),
     rule({ id: 'hot:{ch}', each: ['TC_FWD', 'TC_AFT'], channels: ['{ch}'], trigger: '{ch} > 500 and PC > minPc' }),
     rule({ id: 'thrust-lbf', channels: ['LC_F'], trigger: 'F_LBF > 1000' }),
     rule({ id: 'never', channels: ['PC'], trigger: 'PC < -1000' }),
   );
-  return spec;
 }
 
 const show = (h: TriggerHit | null | undefined) => (h ? `${h.first}–${h.last} ×${h.count}` : 'none');
@@ -99,29 +105,46 @@ export const triggersSuite = suite('21 · Per-sample rule triggers', 'src/shared
     },
   ),
   test(
-    'A trigger opens its anomaly at the very sample, with no persist time, and its tests run',
-    "The rule's check never holds (return 0), so only the trigger can open it. A hit on samples 1,037 to 1,042 in the window ending at 1,100 must open an error that starts at sample 1,037, not at the window, and not after the default 0.2 s persist time. The candidate's test, which reads now, must run in that same window. With no more hits and the check clear, it must close after the rule's clear time (1 s).",
+    'A trigger times the anomaly its check opens, from the first sample of its run, and a check of 0 vetoes it',
+    "Three rules with the trigger PC > 1000. 'spike' holds when the window's max is over 1000: with the trigger it opens at once, at the trigger's first sample (1,037), not after the default 0.2 s persist time, and its test runs in that same window. 'flat' holds only once the whole window is over 1000 (as a pinned sensor's check does): it opens a window later, but still at sample 1,037, where the trigger's run of hits began. 'veto' never holds, so the trigger alone opens nothing. With no more hits and the checks clear, both close after the rules' clear time (1 s).",
     async (t) => {
-      const spec = validateSpec(withTriggers()).spec!;
+      const mode = (solidJson as unknown as EngineSpec).failures!.modes[0].id;
+      const spec = validateSpec(
+        solidWith(
+          rule({ id: 'spike', channels: ['PC'], trigger: 'PC > 1000', hold: 0, check: "if hi('PC') > 1000 then return 2, nil, 'Pc peaked at ' .. f1(hi('PC')) end\nreturn 0", candidates: [{ mode, because: 'it would spike', test: "if now then return likely('the check held') end" }] }),
+          rule({ id: 'flat', channels: ['PC'], trigger: 'PC > 1000', check: "if lo('PC') > 1000 then return 2 end\nreturn 0" }),
+          rule({ id: 'veto', channels: ['PC'], trigger: 'PC > 1000' }),
+        ),
+      ).spec!;
       const set = new ChannelSet(spec);
       const det = (await SpecDetector.create(set)).detector!;
-      const k = det.rules.findIndex((r) => r.id === 'spike');
+      const ids = ['spike', 'flat', 'veto'];
+      const at = ids.map((id) => det.rules.findIndex((r) => r.id === id));
       const RATE = 1000;
-      const stats: WindowStats[] = set.channels.map(() => ({ n: 100, mean: 0, variance: 0, std: 0, min: 0, max: 0, exceedances: 0, firstExceedance: null, firstExceedanceAgo: null, axisLo: 0, axisHi: 1, limitLoFrac: null, limitHiFrac: null, windowSeconds: 0.1 }));
-      set.sensors.forEach((c, i) => {
-        const v = c.id === 'P_AMB' ? 101.3 : c.id.startsWith('TC') ? 22 : c.id === 'PC' ? 14.7 : 0;
-        Object.assign(stats[i], { mean: v, min: v, max: v });
-      });
+      const pc = set.index('PC');
+      const stats = (lo: number, hi: number): WindowStats[] =>
+        set.channels.map((c, i) => {
+          const v = c.id === 'P_AMB' ? 101.3 : c.id.startsWith('TC') ? 22 : c.id === 'PC' ? 14.7 : 0;
+          const [a, b] = i === pc ? [lo, hi] : [v, v];
+          return { n: 100, mean: (a + b) / 2, variance: 0, std: 0, min: a, max: b, exceedances: 0, firstExceedance: null, firstExceedanceAgo: null, axisLo: 0, axisHi: 1, limitLoFrac: null, limitHiFrac: null, windowSeconds: 0.1 };
+        });
       const events: DetectorEvent[] = [];
-      for (let end = 100; end <= 3000; end += 100)
-        events.push(...det.update({ end, sampleRate: RATE, stats, peak: null, triggers: end === 1100 ? new Map([[k, { first: 1037, last: 1042, count: 6 }]]) : undefined }));
-      const mine = events.filter((e) => 'anomaly' in e && e.anomaly.rule === 'spike');
-      t.equal('events', mine.map((e) => `${e.type}@${e.at}`).join(' '), 'opened@1037 likely@1100 cleared@2200');
-      const a = (mine[0] as { anomaly: import('../../hotfire/detect/detector').Anomaly }).anomaly;
-      t.equal('… an error', a.severity, 'error');
-      t.equal('… saying what held', a.detail, 'PC > 1000 on 6 samples from 1.0370 s');
-      t.equal('… the test, run with now', a.candidates[0].why, 'the trigger held');
-      t.equal('no other rule opened', events.filter((e) => e.type === 'opened' && 'anomaly' in e && (e as { anomaly: { rule: string } }).anomaly.rule !== 'spike').length, 0);
+      for (let end = 100; end <= 3000; end += 100) {
+        const hit = end === 1100 ? { first: 1037, last: 1099, count: 63 } : end === 1200 ? { first: 1100, last: 1199, count: 100 } : null;
+        const w = end === 1100 ? stats(14.7, 1500) : end === 1200 ? stats(1500, 1500) : stats(14.7, 14.7);
+        events.push(...det.update({ end, sampleRate: RATE, stats: w, peak: null, triggers: hit ? new Map(at.map((k) => [k, hit])) : undefined }));
+      }
+      const of = (id: string) => events.filter((e) => 'anomaly' in e && (e as { anomaly: { rule: string } }).anomaly.rule === id).map((e) => `${e.type}@${e.at}`).join(' ') || 'none';
+      t.equal('spike', of('spike'), 'opened@1037 likely@1100 cleared@2300');
+      t.equal('flat: a window later, from where the run began', of('flat'), 'opened@1037 cleared@2300');
+      t.equal('veto: the check never held', of('veto'), 'none');
+      const a = det.anomalies.find((x) => x.rule === 'spike')!;
+      t.equal('… spike: its check words it', `${a.severity}: ${a.detail}`, 'error: Pc peaked at 1500.0');
+      t.equal('… its test ran as it opened', a.candidates[0].why, 'the check held');
+      const plain = (await SpecDetector.create(new ChannelSet(validateSpec(solidWith(rule({ id: 'spike', channels: ['PC'], check: "if hi('PC') > 1000 then return 2 end\nreturn 0" }))).spec!))).detector!;
+      const ev2: DetectorEvent[] = [];
+      for (let end = 100; end <= 1600; end += 100) ev2.push(...plain.update({ end, sampleRate: RATE, stats: end >= 1100 && end <= 1400 ? stats(14.7, 1500) : stats(14.7, 14.7), peak: null }));
+      t.equal('without a trigger: the window, after its 0.2 s persist', ev2.filter((e) => e.type === 'opened' && (e as { anomaly: { rule: string } }).anomaly.rule === 'spike').map((e) => `opened@${e.at}`).join(' '), 'opened@1100');
     },
   ),
   test(

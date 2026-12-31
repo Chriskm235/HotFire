@@ -2077,6 +2077,24 @@
         "channels": ["{ch}"],
         "sensor": true,
         "persist": 0.1,
+        "vars": {
+          "PC": {"rail": "PC >= 299.7 or (PC <= 0.3 and FV_CMD > 0.5)"},
+          "PINJ_OX": {"rail": "PINJ_OX >= 499.5 or (PINJ_OX <= 0.5 and FV_CMD > 0.5)"},
+          "PINJ_FU": {"rail": "PINJ_FU >= 499.5 or (PINJ_FU <= 0.5 and FV_CMD > 0.5)"},
+          "PT_OX": {"rail": "PT_OX >= 499.5 or PT_OX <= 0.5"},
+          "PT_FU": {"rail": "PT_FU >= 499.5 or PT_FU <= 0.5"},
+          "FM_OX": {"rail": "FM_OX >= 199.79 or FM_OX <= -9.79"},
+          "FM_FU": {"rail": "FM_FU >= 199.79 or FM_FU <= -9.79"},
+          "LC_F": {"rail": "LC_F >= 998.8 or LC_F <= -198.8"},
+          "TC_WALL": {"rail": "TC_WALL >= 1398.55 or TC_WALL <= -48.55"},
+          "TC_THR": {"rail": "TC_THR >= 1398.55 or TC_THR <= -48.55"},
+          "TC_OXF": {"rail": "TC_OXF >= 99.85 or TC_OXF <= -49.85"},
+          "TC_FUF": {"rail": "TC_FUF >= 99.85 or TC_FUF <= -49.85"},
+          "ACC_X": {"rail": "ACC_X >= 99.8 or ACC_X <= -99.8"},
+          "ACC_Y": {"rail": "ACC_Y >= 99.8 or ACC_Y <= -99.8"},
+          "P_CELL": {"rail": "P_CELL >= 49.95 or P_CELL <= 0.05"}
+        },
+        "trigger": "{rail}",
         "check": "local p = pinned(ch)\nif p then return 2, tag(ch) .. ' pinned at ' .. railName(ch, p), 'flat at the rail, σ ' .. prec(sd(ch), 2) end\nreturn 0",
         "candidates": [
           {
@@ -2120,6 +2138,24 @@
         "sensor": true,
         "persist": 0,
         "clear": 3,
+        "vars": {
+          "PC": {"rail": "PC >= 299.7 or (PC <= 0.3 and FV_CMD > 0.5)"},
+          "PINJ_OX": {"rail": "PINJ_OX >= 499.5 or (PINJ_OX <= 0.5 and FV_CMD > 0.5)"},
+          "PINJ_FU": {"rail": "PINJ_FU >= 499.5 or (PINJ_FU <= 0.5 and FV_CMD > 0.5)"},
+          "PT_OX": {"rail": "PT_OX >= 499.5 or PT_OX <= 0.5"},
+          "PT_FU": {"rail": "PT_FU >= 499.5 or PT_FU <= 0.5"},
+          "FM_OX": {"rail": "FM_OX >= 199.79 or FM_OX <= -9.79"},
+          "FM_FU": {"rail": "FM_FU >= 199.79 or FM_FU <= -9.79"},
+          "LC_F": {"rail": "LC_F >= 998.8 or LC_F <= -198.8"},
+          "TC_WALL": {"rail": "TC_WALL >= 1398.55 or TC_WALL <= -48.55"},
+          "TC_THR": {"rail": "TC_THR >= 1398.55 or TC_THR <= -48.55"},
+          "TC_OXF": {"rail": "TC_OXF >= 99.85 or TC_OXF <= -49.85"},
+          "TC_FUF": {"rail": "TC_FUF >= 99.85 or TC_FUF <= -49.85"},
+          "ACC_X": {"rail": "ACC_X >= 99.8 or ACC_X <= -99.8"},
+          "ACC_Y": {"rail": "ACC_Y >= 99.8 or ACC_Y <= -99.8"},
+          "P_CELL": {"rail": "P_CELL >= 49.95 or P_CELL <= 0.05"}
+        },
+        "trigger": "{rail}",
         "check": "if pinned(ch) then return nil end\nlocal a, b, span, tol = rails(ch)\n-- a reading that lives near the rail can touch it for real\nlocal toHi = hi(ch) >= b - tol and math.abs(m(ch) - b) > 0.1 * span\nlocal toLo = lo(ch) <= a + tol and not lowRailNormal(ch) and math.abs(m(ch) - a) > 0.1 * span\nif toHi or toLo then\n  return 1, tag(ch) .. ' spikes to ' .. (toHi and 'full scale' or 'zero') .. ' and back', 'min ' .. f1(lo(ch)) .. ', max ' .. f1(hi(ch)) .. ', mean ' .. f1(m(ch)) .. ' ' .. unit(ch)\nend\nreturn 0",
         "candidates": [
           {
@@ -2888,6 +2924,7 @@
         "persist": 0,
         "clear": 1,
         "hold": 0,
+        "trigger": "PC > 160 and FV_CMD > 0.5",
         "check": "if sinceOn > BANDS.hardStartS then return 0 end\nlocal pk = hi('PC')\nlocal _, rhi = redline('PC')\nif pk > rhi then return 2, nil, 'Pc peaked at ' .. f1(pk) .. ' psia within ' .. round(sinceOn * 1000) .. ' ms of the valve opening (redline ' .. num(rhi) .. ' psia)' end\nreturn 0",
         "candidates": [
           {

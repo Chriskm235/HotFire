@@ -452,7 +452,7 @@ export interface RuleDef {
   each?: string[];
   /**
    * Extra placeholders for an each rule, by channel: { "FM_OX": { "side": "ox" } } makes "{side}" read "ox"
-   * in the copy for FM_OX (in the id, title, part, channels, on and because).
+   * in the copy for FM_OX (in the id, title, part, channels, trigger, on and because).
    */
   vars?: Record<string, Record<string, string>>;
   /** Other channels its Lua reads: the rule is skipped while a source does not send any of them (or its own). */
@@ -466,9 +466,10 @@ export interface RuleDef {
   hold?: number;
   /**
    * A per-sample tripwire: a formula (the language of derived channels, true or false) the GPU
-   * evaluates on every sample, e.g. "PC > 160" or "{ch} > hi". The first sample it holds on opens the
-   * anomaly at once, as an error, timed to that sample (no persist); it stays open while the trigger
-   * or the check holds. The check still words it, and the tests run as for any anomaly.
+   * evaluates on every sample, e.g. "PC > 160 and FV_CMD > 0.5" or "{rail}" with per-channel vars. It
+   * times the anomaly; the check still judges it. While the trigger is holding, a check that returns 1
+   * or 2 opens the anomaly at once (no persist time), starting at the first sample of the trigger's
+   * current run of hits. A check that returns 0 opens nothing.
    */
   trigger?: string;
   /**
