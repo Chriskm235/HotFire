@@ -16,17 +16,25 @@ import { help } from '../../shared/help';
 /** Whose Lua API a script uses: the detector's (checks, tests, the shared library) or the Game Master's. */
 export type ScriptKind = 'detector' | 'simulation';
 
-/** One Lua state that only compiles: `load` returns the error, or '' for a script that compiles. */
-let syntaxLoad: Promise<(src: string) => string> | null = null;
+/**
+ * One Lua state that only compiles, the way the detector and the Game Master do: the script alone,
+ * then (for a function body: a check, a test, a symptom) inside a function on its first line, which
+ * catches what only a function refuses, such as `...`. '' for a script that compiles.
+ */
+let syntaxLoad: Promise<(src: string, body: boolean) => string> | null = null;
 /**
  * The syntax error in a Lua script as real Lua 5.4 reports it ("line 3: unexpected symbol near 'end'"),
- * or null if it compiles. It is only compiled, never run.
+ * or null if it compiles; always a line of the script itself, as the spec checks report it. It is
+ * only compiled, never run. `body`: the script is a function body (checks, tests, symptoms).
  */
-export async function luaSyntaxError(lua: string): Promise<string | null> {
+export async function luaSyntaxError(lua: string, body = false): Promise<string | null> {
   syntaxLoad ??= newLuaEngine().then(
-    (L) => L.doStringSync("return function(src) local f, e = load(src, '=script', 't') return e or '' end") as (src: string) => string,
+    (L) =>
+      L.doStringSync(
+        "return function(src, body) local f, e = load(src, '=script', 't') if not f then return e end if body then f, e = load('return function() ' .. src .. '\\nend', '=script', 't') end return e or '' end",
+      ) as (src: string, body: boolean) => string,
   );
-  const err = (await syntaxLoad)(lua);
+  const err = (await syntaxLoad)(lua, body);
   return err ? err.replace(/^script:(\d+):\s*/, 'line $1: ') : null;
 }
 
@@ -789,7 +797,9 @@ export class ScriptsPanel {
   private syntaxSeq = 0;
   private async syntaxNote(lua: string): Promise<void> {
     const seq = ++this.syntaxSeq;
-    const err = await luaSyntaxError(lua).catch((e: unknown) => String(e));
+    const s = this.script();
+    const body = !!s && /\.(check|test|physics|sensors)$/.test(s.path);
+    const err = await luaSyntaxError(lua, body).catch((e: unknown) => String(e));
     if (seq === this.syntaxSeq) this.note(err ? `Syntax: ${err}` : '', !!err);
   }
 }

@@ -1,8 +1,8 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-30T05:53:04.177Z
-- Result: **156 / 156 tests passed** (1070 individual checks)
+- Date: 2026-12-31T15:19:07.220Z
+- Result: **157 / 157 tests passed** (1078 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
 
@@ -1990,7 +1990,7 @@ _Checks and tests are code someone typed in a browser. A syntax error must say w
 |---|---|---|---|---|
 | the solid motor's Lua compiles | none | none | exact | PASS |
 | a syntax error in hang-fire's check names the rule and line 3 | true | failures.rules[2] (hang-fire) check:3: unexpected symbol near 'end' | — | PASS |
-| a syntax error in a test names the candidate | true | failures.rules[3] (cf-high) candidates[1] test:2: unexpected symbol near 'end' | — | PASS |
+| a syntax error in a test names the candidate | true | failures.rules[3] (cf-high) candidates[1] test:1: unexpected symbol near <eof> | — | PASS |
 | a syntax error in the library names it | true | failures.library:2: <name> or '...' expected near <eof> | — | PASS |
 | a library with a compile error gives no detector | none | none | exact | PASS |
 | a run-time error is reported once (not every window) | 1 | 1 | exact | PASS |
@@ -2070,12 +2070,12 @@ _The detector runs once per 100 ms monitor window on the main thread. All of a w
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| the solid motor: under 2 ms per window | true | 0.066 ms | — | PASS |
-| the biprop: under 2 ms per window | true | 0.313 ms | — | PASS |
+| the solid motor: under 2 ms per window | true | 0.074 ms | — | PASS |
+| the biprop: under 2 ms per window | true | 0.351 ms | — | PASS |
 
-> 0.066 ms per window for 13 rules and 11 channels
+> 0.074 ms per window for 13 rules and 11 channels
 
-> 0.313 ms per window for the biprop's 83 rules and 19 channels
+> 0.351 ms per window for the biprop's 83 rules and 19 channels
 
 ## 18 · Game Master simulation from an engine spec
 
@@ -2222,12 +2222,12 @@ _The Game Master runs in a worker and streams live. A second of the solid motor 
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| under 100 ms per simulated second | true | 9.1 ms | — | PASS |
-| the biprop: under 300 ms per simulated second | true | 66.4 ms | — | PASS |
+| under 100 ms per simulated second | true | 9.4 ms | — | PASS |
+| the biprop: under 300 ms per simulated second | true | 71.9 ms | — | PASS |
 
-> 9.1 ms of work per simulated second
+> 9.4 ms of work per simulated second
 
-> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 66.4 ms of work per simulated second
+> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 71.9 ms of work per simulated second
 
 ## 19 · Failure library and simulation editor
 
@@ -2247,6 +2247,21 @@ _The editor lists every Lua script in the spec and checks each as it is typed. A
 | for i = 1 do end | line 1: ',' expected near 'do' | line 1: ',' expected near 'do' | exact | PASS |
 | local function (a) end | line 1: <name> expected near '(' | line 1: <name> expected near '(' | exact | PASS |
 | a script that compiles | compiles | compiles | exact | PASS |
+
+### ✅ The live note names the same line and error as the spec checks, for every kind of script
+
+_The editor checks a script as it is typed; the spec checks, the detector and the Game Master compile it again. They must agree, or the person is sent to a line that is not the one at fault. A missing end is the case that used to differ: wrapped in a function, Lua reported it on the wrapper's closing line, one past the script's last. Each case is a broken check, test or symptom; the spec checks' message, after its place, must equal the note._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| check, missing end: if command == 'on' then⏎  return 2 | line 2: 'end' expected (to close 'if' at line 1) near <eof> | line 2: 'end' expected (to close 'if' at line 1) near <eof> | exact | PASS |
+| symptom, missing end | line 2: 'end' expected (to close 'if' at line 1) near <eof> | line 2: 'end' expected (to close 'if' at line 1) near <eof> | exact | PASS |
+| check, only a function refuses ...: return select('#', ...) | line 1: cannot use '...' outside a vararg function near '...' | line 1: cannot use '...' outside a vararg function near '...' | exact | PASS |
+| symptom, only a function refuses ... | line 1: cannot use '...' outside a vararg function near '...' | line 1: cannot use '...' outside a vararg function near '...' | exact | PASS |
+| check, a bad expression: local x = = 1⏎return 0 | line 1: unexpected symbol near '=' | line 1: unexpected symbol near '=' | exact | PASS |
+| symptom, a bad expression | line 1: unexpected symbol near '=' | line 1: unexpected symbol near '=' | exact | PASS |
+| check, return not last: return 0⏎return 1 | line 2: <eof> expected near 'return' | line 2: <eof> expected near 'return' | exact | PASS |
+| symptom, return not last | line 2: <eof> expected near 'return' | line 2: <eof> expected near 'return' | exact | PASS |
 
 ### ✅ Renaming a failure mode renames it in every rule, quick anomaly and schematic part that names it
 

@@ -47,6 +47,31 @@ export const libraryEditorSuite = suite('19 · Failure library and simulation ed
     },
   ),
   test(
+    'The live note names the same line and error as the spec checks, for every kind of script',
+    'The editor checks a script as it is typed; the spec checks, the detector and the Game Master compile it again. They must agree, or the person is sent to a line that is not the one at fault. A missing end is the case that used to differ: wrapped in a function, Lua reported it on the wrapper\'s closing line, one past the script\'s last. Each case is a broken check, test or symptom; the spec checks\' message, after its place, must equal the note.',
+    async (t) => {
+      const solid = validateSpec(solidJson).spec!;
+      const set = new ChannelSet(solid);
+      const cases: Array<[string, string]> = [
+        ["if command == 'on' then\n  return 2", 'missing end'],
+        ['return select(\'#\', ...)', 'only a function refuses ...'],
+        ['local x = = 1\nreturn 0', 'a bad expression'],
+        ['return 0\nreturn 1', 'return not last'],
+      ];
+      for (const [src, what] of cases) {
+        const note = (await luaSyntaxError(src, true)) ?? 'compiles';
+        const lib = JSON.parse(JSON.stringify(solid.failures)) as NonNullable<EngineSpec['failures']>;
+        lib.rules[2].check = src;
+        const spec = (await checkFailures(set, lib)).find((e) => e.startsWith('failures.rules[2] (hang-fire) check:')) ?? '';
+        t.equal(`check, ${what}: ${src.replace(/\n/g, '⏎')}`, spec.replace(/^failures\.rules\[2\] \(hang-fire\) check:(\d+):\s*/, 'line $1: ') || 'compiles', note);
+        const sim = JSON.parse(JSON.stringify(solid)) as EngineSpec;
+        sim.failures!.modes[6].symptoms!.physics = src;
+        const gm = (await checkSimulation(sim)).find((e) => e.includes('symptoms.physics:')) ?? '';
+        t.equal(`symptom, ${what}`, gm.replace(/^.*symptoms\.physics:(\d+):\s*/, 'line $1: ') || 'compiles', note);
+      }
+    },
+  ),
+  test(
     'Renaming a failure mode renames it in every rule, quick anomaly and schematic part that names it',
     'A failure mode is named from three other places. If renaming it on the page left one of them behind, the spec would fail its checks, or worse, a part would stop linking to its failure.',
     async (t) => {

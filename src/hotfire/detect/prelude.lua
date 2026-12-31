@@ -123,7 +123,11 @@ end
 function hf_command(id) CMD = IDX[id] end
 
 local function compile(body, where)
-  -- on one line with the body, so error line numbers count the body's own lines
+  -- the body alone first, so a syntax error is reported on a line the script has (a missing
+  -- 'end' would otherwise land on the wrapper's closing line, one past the script's last)
+  local plain, pe = load(body, '=' .. where, 't')
+  if not plain then return nil, pe end
+  -- on one line with the body, so any other error's line numbers count the body's own lines
   local chunk, e = load('return function(ch, now) ' .. body .. '\nend', '=' .. where, 't')
   if not chunk then return nil, e end
   local ok, fn = pcall(chunk)

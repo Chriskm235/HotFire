@@ -175,6 +175,10 @@ function hf_symptoms(mode, physics, sensors, where)
     local src = sensors
     if k == 'physics' then src = physics end
     if src then
+      -- the body alone first, so a syntax error is reported on a line the script has (a missing
+      -- 'end' would otherwise land on the wrapper's closing line, one past the script's last)
+      local plain, pe = load(src, '=' .. where .. '.' .. k, 't')
+      if not plain then return tostring(pe) end
       -- the body starts on the header's line, so line numbers are the script's own
       local f, e = load('return function(level, age, p, mem) ' .. src .. '\nend', '=' .. where .. '.' .. k, 't')
       if not f then return tostring(e) end
