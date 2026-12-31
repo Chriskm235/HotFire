@@ -23,6 +23,9 @@ export type PageToWorker =
   | { type: 'mode'; mode: string }
   /** One of the spec's presets, by id. */
   | { type: 'inject'; preset: string }
+  /** Start the engine (a new stream from t = 0) or stop it (end the stream). It starts off. */
+  | { type: 'power'; on: boolean }
+  /** Pause or resume a running engine. */
   | { type: 'run'; running: boolean }
   | { type: 'console'; command: ConsoleCommand }
   /** sampleRate: the simulation's, or a whole division of it (every k-th sample is kept). */
@@ -30,7 +33,10 @@ export type PageToWorker =
 
 export interface SimState {
   type: 'state';
-  streamId: string;
+  /** null while the engine is off. */
+  streamId: string | null;
+  /** The engine is on and streaming (paused or not). */
+  on: boolean;
   sampleRate: number;
   t: number;
   phase: string;

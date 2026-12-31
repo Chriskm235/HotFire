@@ -19,7 +19,7 @@
       </div>
       <div class="phase gm-link" id="gm-link" role="status" aria-live="polite">
         <span class="phase-dot" aria-hidden="true"></span>
-        <span id="gm-link-text">Starting the simulator…</span>
+        <span id="gm-link-text">Loading the simulator…</span>
         <span class="phase-time" id="gm-link-time"></span>
       </div>
       <span class="gm-viewers" id="gm-viewers">No HotFire viewer</span>
@@ -28,7 +28,8 @@
           <span>Test mode</span>
           <select id="gm-mode" title="Run the full test sequence on a loop, or hold the stand in one phase"></select>
         </label>
-        <button type="button" id="gm-run" aria-pressed="false">Pause simulation</button>
+        <button type="button" class="primary gm-power" id="gm-power" title="Start the engine: the simulator streams to HotFire until you stop it">Start</button>
+        <button type="button" id="gm-run" aria-pressed="false" disabled>Pause</button>
         <div class="seg" role="group" aria-label="Quick anomalies" hidden></div>
         <button type="button" id="gm-random" title="Inject one fault picked at random, with random settings, starting 2–10 s from now">Random fault</button>
         <button type="button" id="gm-clear-all">Clear all faults</button>
@@ -37,7 +38,7 @@
     </header>
 
     <div class="gm-banner" id="gm-banner" hidden>
-      No HotFire viewer is listening. <button type="button" id="gm-banner-open">Open HotFire</button> <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-expanded="false">?</button><span class="help-pop" role="note" hidden>The simulator is running. Open HotFire in its own window (a hidden tab pauses its display), then inject faults here and watch them there.</span></span>
+      No HotFire viewer is listening. <button type="button" id="gm-banner-open">Open HotFire</button> <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-expanded="false">?</button><span class="help-pop" role="note" hidden>Open HotFire in its own window (a hidden tab pauses its display), then inject faults here and watch them there.</span></span>
     </div>
 
     <div class="gm-banner gm-note" id="gm-spec-note" role="status" hidden></div>
@@ -146,6 +147,30 @@
         <h2 id="op-log-h">Event log</h2>
         <ol class="op-log" id="op-log" aria-live="polite"></ol>
       </section>
+    </main>
+    <main class="mini" id="gm-mini" aria-label="Operator console" hidden>
+      <header class="mini-head">
+        <span class="brand-mark gm-mark" aria-hidden="true"></span>
+        <div><b>Operator console</b><span class="muted" id="mini-engine"></span></div>
+        <button type="button" class="mini-link" id="mini-full" title="The full Game Master: failure injection, plumbing, redlines, recordings">Game Master ↗</button>
+      </header>
+      <div class="mini-state" id="mini-state" role="status" aria-live="polite"><span class="mini-icon" id="mini-icon" aria-hidden="true">○</span><span id="mini-text">ENGINE OFF</span><span class="mini-clock mono" id="mini-clock"></span></div>
+      <div class="seg mini-mode" id="mini-mode" role="group" aria-label="Run" hidden>
+        <button type="button" data-mode="console" title="You arm and fire the stand">Manual</button>
+        <button type="button" data-mode="auto" title="The full test sequence, on a loop">Auto</button>
+      </div>
+      <button type="button" class="primary mini-power" id="mini-power">START</button>
+      <section class="mini-op" id="mini-op" aria-label="Firing control" hidden>
+        <label class="mini-burn">Burn<span class="op-in"><input type="number" id="mini-burn" min="0.1" max="30" step="0.1"><span class="unit">s</span></span></label>
+        <div class="mini-buttons">
+          <button type="button" id="mini-arm">ARM</button>
+          <button type="button" id="mini-fire" class="op-fire-btn">FIRE</button>
+        </div>
+        <button type="button" id="mini-abort" class="op-abort">ABORT <span class="op-kbd">Esc</span></button>
+        <button type="button" id="mini-reset" class="op-reset" hidden>RESET</button>
+      </section>
+      <p class="mini-why" id="mini-why" role="status"></p>
+      <p class="mini-note" id="mini-note" hidden>No HotFire viewer. <button type="button" class="mini-link" id="mini-open-viewer">Open HotFire ↗</button></p>
     </main>
     <script type="module" src="./src/gamemaster/main.ts"></script>
   </body>

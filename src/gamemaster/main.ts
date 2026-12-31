@@ -9,6 +9,9 @@
  * also gets the "Operator console" tab (console-ui.ts). This page controls it: test mode,
  * the failure library, the spec's one-click presets, recordings to download. It renders
  * the state the worker reports back.
+ *
+ * The engine starts off: nothing streams until Start (or ?start). gamemaster.html#mini shows the
+ * compact operator console instead (mini-console.ts), the small window HotFire opens to start a test.
  */
 import { BIPROP } from '../shared/channels';
 import { loadActiveSpec } from '../shared/spec/active-spec';
@@ -18,6 +21,7 @@ import { INGEST_CHANNEL } from '../shared/ingest-protocol';
 import { RECORDING_FORMATS, type RecordingFormat, type RecordingUnits } from './recording';
 import { STATE_MS, type PageToWorker, type ParamValue, type SimState, type WorkerToPage } from './worker-link';
 import { initConsole } from './console-ui';
+import { initMini } from './mini-console';
 import { help, installHelp } from '../shared/help';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -102,6 +106,7 @@ worker.onmessage = (e: MessageEvent<WorkerToPage>) => {
     renderStatus();
     renderFaults();
     operatorConsole.render(m);
+    mini.render(m);
   } else if (m.type === 'recording') {
     const url = URL.createObjectURL(new Blob([m.bytes], { type: m.mime }));
     const a = Object.assign(document.createElement('a'), { href: url, download: m.name });
@@ -123,13 +128,26 @@ worker.onerror = (e) => {
 };
 // If this page goes away, tell the viewers the stream has ended rather than letting it time out.
 addEventListener('pagehide', () => {
-  if (sim) new BroadcastChannel(INGEST_CHANNEL).postMessage({ hotfire: 1, type: 'end', stream: sim.streamId, reason: 'Game Master closed' });
+  if (sim?.streamId) new BroadcastChannel(INGEST_CHANNEL).postMessage({ hotfire: 1, type: 'end', stream: sim.streamId, reason: 'Game Master closed' });
 });
 
 // a separate window, not a tab: browsers pause animation in hidden tabs, which would freeze HotFire's display
 // a spec chosen by ?engine= is passed on, so the viewer runs the same engine
 const viewerUrl = activeSpec.origin === 'url' ? `./index.html?engine=${encodeURIComponent(spec.id)}` : './index.html';
-const openViewer = () => window.open(viewerUrl, 'hotfire-viewer', 'popup,width=1440,height=900');
+/** The HotFire window that opened this one (its "Start a test"), if it is still open. */
+const openerViewer = (): Window | null => {
+  try {
+    const w = window.opener as Window | null;
+    return w && !w.closed && !w.location.pathname.endsWith('/gamemaster.html') ? w : null;
+  } catch {
+    return null; // another origin
+  }
+};
+const openViewer = () => {
+  const w = openerViewer();
+  if (w) w.focus();
+  else window.open(viewerUrl, 'hotfire-viewer', 'popup,width=1440,height=900');
+};
 installHelp();
 $('gm-sub').textContent = `Simulating ${spec.name}`;
 if (spec !== activeSpec.set.spec) {
@@ -171,7 +189,8 @@ function showTab(tab: Tab, focus = false) {
     $(`gm-tab-${t}`).hidden = !on;
     if (on && focus) b.focus();
   }
-  history.replaceState(null, '', tab === 'console' ? '#console' : location.pathname + location.search);
+  // the compact view keeps its #mini
+  if (!document.body.classList.contains('mini')) history.replaceState(null, '', tab === 'console' ? '#console' : location.pathname + location.search);
 }
 for (const t of tabs) $(`tab-${t}`).addEventListener('click', () => showTab(t));
 $('gm-tab-faults').previousElementSibling!.addEventListener('keydown', (e) => {
@@ -180,16 +199,50 @@ $('gm-tab-faults').previousElementSibling!.addEventListener('keydown', (e) => {
   const cur = tabs.findIndex((t) => $(`tab-${t}`).getAttribute('aria-selected') === 'true');
   showTab(tabs[(cur + (k === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length], true);
 });
-if (location.hash === '#console') showTab('console');
-// HotFire's "Operator console" link sets #console on an already-open Game Master
-addEventListener('hashchange', () => location.hash === '#console' && showTab('console'));
+// ── views: the full Game Master, or the compact operator console (#mini) ────
+const FULL_SIZE: [number, number] = [1600, 1000];
+const MINI_SIZE: [number, number] = [400, 600];
+function showView(mini: boolean) {
+  const was = document.body.classList.contains('mini');
+  document.body.classList.toggle('mini', mini);
+  $('gm-mini').hidden = !mini;
+  document.title = mini ? `Operator console · ${spec.name}` : 'Game Master · simulated hot-fire data for HotFire';
+  // a window this page did not open as a popup ignores this
+  if (was !== mini) resizeTo(...(mini ? MINI_SIZE : FULL_SIZE));
+  // the compact console starts the stand under the operator, unless a test is already running
+  if (mini && hasConsole && (!sim || (!sim.on && sim.mode === 'auto')) && !startMode) setMode('console');
+}
+const fromHash = () => {
+  if (location.hash === '#mini') return showView(true);
+  showView(false);
+  if (location.hash === '#console') showTab('console');
+  else if (location.hash === '#faults') showTab('faults');
+};
+// HotFire's links set #console, #mini or #faults on an already-open Game Master
+addEventListener('hashchange', fromHash);
 const operatorConsole = initConsole((command) => send({ type: 'console', command }), setMode);
+const mini = initMini({
+  engine: spec.name,
+  hasConsole,
+  power: (on) => send({ type: 'power', on }),
+  setMode,
+  command: (command) => send({ type: 'console', command }),
+  openViewer: () => openViewer(),
+  full: () => {
+    showView(false);
+    showTab(sim?.mode === 'console' ? 'console' : 'faults');
+  },
+});
 // ?mode=burn (or prefire, coast, pulse, purge) starts with the stand held in that phase; ?mode=console hands it to the operator console.
 const startMode = new URLSearchParams(location.search).get('mode');
 if (startMode && ((hasConsole && startMode === 'console') || HOLDS.some((p) => p.id === startMode))) {
   setMode(startMode);
   modeSelect.value = startMode;
 }
+// ?start turns the engine on at once (links and screenshots); otherwise it waits for Start
+if (new URLSearchParams(location.search).has('start')) send({ type: 'power', on: true });
+fromHash();
+$('gm-power').addEventListener('click', () => send({ type: 'power', on: !sim?.on }));
 
 const runBtn = $<HTMLButtonElement>('gm-run');
 runBtn.addEventListener('click', () => send({ type: 'run', running: !(sim?.running ?? true) }));
@@ -202,15 +255,20 @@ const quickUpdaters = [...presetBar.querySelectorAll<HTMLButtonElement>('button[
 function renderStatus() {
   if (!sim) return;
   const linked = sim.viewers > 0;
-  $('gm-link').classList.toggle('linked', linked && sim.running);
+  $('gm-link').classList.toggle('linked', linked && sim.on && sim.running);
   $('gm-link').classList.toggle('firing', sim.firing && sim.running);
   $('gm-banner').hidden = linked;
-  $('gm-link-text').textContent = sim.running ? sim.phase : `PAUSED · ${sim.phase}`;
+  $('gm-link-text').textContent = !sim.on || sim.running ? sim.phase : `PAUSED · ${sim.phase}`;
+  const pw = $('gm-power');
+  pw.textContent = sim.on ? 'Stop' : 'Start';
+  pw.classList.toggle('on', sim.on);
+  pw.title = sim.on ? 'Stop the engine: end the stream; the next start is a new run from t = 0' : 'Start the engine: the simulator streams to HotFire until you stop it';
+  runBtn.disabled = !sim.on;
   $('gm-link-time').textContent = sim.clock;
   $('gm-viewers').textContent =
     sim.viewers === 0 ? 'No HotFire viewer' : `Streaming to ${sim.showing} of ${sim.viewers} HotFire viewer${sim.viewers === 1 ? '' : 's'}`;
   $('gm-viewers').classList.toggle('on', sim.showing > 0);
-  runBtn.textContent = sim.running ? 'Pause simulation' : 'Resume simulation';
+  runBtn.textContent = sim.running ? 'Pause' : 'Resume';
   runBtn.setAttribute('aria-pressed', String(!sim.running));
   if (document.activeElement !== modeSelect) {
     modeSelect.value = sim.mode;

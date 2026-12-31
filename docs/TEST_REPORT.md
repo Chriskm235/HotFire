@@ -1,7 +1,7 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-31T18:37:46.116Z
+- Date: 2026-12-31T19:06:05.374Z
 - Result: **173 / 173 tests passed** (1256 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
@@ -1083,10 +1083,10 @@ _HotFire must work with any data source, and the Game Master must be replaceable
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| files found | true | 71 | — | PASS |
+| files found | true | 72 | — | PASS |
 | imports that cross between HotFire and the Game Master (shared may import only shared) | none | none | exact | PASS |
 
-> Read 71 files (45 HotFire, 10 Game Master, 16 shared) and 233 relative imports.
+> Read 72 files (45 HotFire, 11 Game Master, 16 shared) and 236 relative imports.
 
 ## 11 · Timeline: the whole run as block summaries, and scrubbing back through it
 
@@ -2070,12 +2070,12 @@ _The detector runs once per 100 ms monitor window on the main thread. All of a w
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| the solid motor: under 2 ms per window | true | 0.066 ms | — | PASS |
-| the biprop: under 2 ms per window | true | 0.313 ms | — | PASS |
+| the solid motor: under 2 ms per window | true | 0.073 ms | — | PASS |
+| the biprop: under 2 ms per window | true | 0.375 ms | — | PASS |
 
-> 0.066 ms per window for 13 rules and 11 channels
+> 0.073 ms per window for 13 rules and 11 channels
 
-> 0.313 ms per window for the biprop's 83 rules and 19 channels
+> 0.375 ms per window for the biprop's 83 rules and 19 channels
 
 ## 18 · Game Master simulation from an engine spec
 
@@ -2222,12 +2222,12 @@ _The Game Master runs in a worker and streams live. A second of the solid motor 
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| under 100 ms per simulated second | true | 9.0 ms | — | PASS |
-| the biprop: under 300 ms per simulated second | true | 66.0 ms | — | PASS |
+| under 100 ms per simulated second | true | 10.3 ms | — | PASS |
+| the biprop: under 300 ms per simulated second | true | 74.7 ms | — | PASS |
 
-> 9.0 ms of work per simulated second
+> 10.3 ms of work per simulated second
 
-> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 66.0 ms of work per simulated second
+> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 74.7 ms of work per simulated second
 
 ## 19 · Failure library and simulation editor
 

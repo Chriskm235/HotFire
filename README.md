@@ -12,8 +12,8 @@ The **Game Master** is a separate tool that generates the data: a simulated test
 
 Built to explore GPU-side reduction of high-rate hot-fire telemetry, and test design that a test engineer can audit line by line.
 
-**▶ [HotFire](https://chriskm235.github.io/HotFire/)** (needs a WebGPU browser; see [Browser notes](#browser-notes)). Open it, then choose **Open the Game Master** for simulated data.
-**▶ [Game Master](https://chriskm235.github.io/HotFire/gamemaster.html?mode=burn)**: the simulator and failure console. **Open HotFire ↗** opens a viewer it streams to.
+**▶ [HotFire](https://chriskm235.github.io/HotFire/)** (needs a WebGPU browser; see [Browser notes](#browser-notes)). Open it, then choose **Start a test**: a small operator console opens with the simulated engine off. Press **START**, then **ARM** and **FIRE**.
+**▶ [Game Master](https://chriskm235.github.io/HotFire/gamemaster.html?mode=burn&start)**: the simulator and failure console. **Open HotFire ↗** opens a viewer it streams to.
 **▶ [Run the GPU unit tests on your own GPU](https://chriskm235.github.io/HotFire/tests.html)**
 **▶ [Ingest API reference](docs/API.md)**, and a [`postMessage` example](https://chriskm235.github.io/HotFire/examples/postmessage.html)
 
@@ -331,7 +331,9 @@ Filter by **All**, **State and milestones**, **Warnings and errors** or **Diagno
 
 ## Game Master: simulator and failure injection
 
-Open [`gamemaster.html`](https://chriskm235.github.io/HotFire/gamemaster.html), or **Data source → Open the Game Master** in HotFire. It simulates the engine spec HotFire runs (they share the browser's storage, and `?engine=` works on both pages). It runs the spec's own model and failure symptoms ([see above](#simulating-an-engine-from-its-spec)); a spec without a `simulation` section gets the example biprop's. The rest of this section describes the biprop. A Web Worker runs the simulated DAQ: **16 channels at 20 kHz** in engineering units from a ~100 lbf MMH/MON-3 thruster on a vacuum stand. The test sequence is pre-fire, a 3 s steady-state burn, coast, a 50 ms / 100 ms pulse train, then purge. **Test mode** loops the full sequence, holds the stand in any one phase (`?mode=burn`, `prefire`, `coast`, `pulse` or `purge`), or hands it to the **Operator console** (`?mode=console`). A chip shows how many HotFire viewers are listening; a viewer opened later picks up the stream on its own.
+Open [`gamemaster.html`](https://chriskm235.github.io/HotFire/gamemaster.html), or **Game Master ↗** in HotFire. It simulates the engine spec HotFire runs (they share the browser's storage, and `?engine=` works on both pages). It runs the spec's own model and failure symptoms ([see above](#simulating-an-engine-from-its-spec)); a spec without a `simulation` section gets the example biprop's. The rest of this section describes the biprop. A Web Worker runs the simulated DAQ: **16 channels at 20 kHz** in engineering units from a ~100 lbf MMH/MON-3 thruster on a vacuum stand. The test sequence is pre-fire, a 3 s steady-state burn, coast, a 50 ms / 100 ms pulse train, then purge. **Test mode** loops the full sequence, holds the stand in any one phase (`?mode=burn`, `prefire`, `coast`, `pulse` or `purge`), or hands it to the **Operator console** (`?mode=console`). A chip shows how many HotFire viewers are listening; a viewer opened later picks up the stream on its own.
+
+**The engine starts off.** Nothing streams until you press **Start** (or open the page with `?start`). **Stop** ends the stream, so HotFire shows it ended, and the next start is a new run from t = 0. **Pause** freezes a running engine.
 
 Pick a failure, tune it, choose when it starts (immediately or at the next ignition, after an optional delay), how fast it grows, and when it ends (when cleared, after a set time, or at shutdown). **Hard start** and **Fuel starvation** are one-click anomalies that trip the Pc and O/F redlines on the next firing (the spec's `presets`). **Random fault** picks one with random settings and a 2–10 s delay. HotFire shows only that its data comes from the Game Master, never which faults are active, so it works as an operator training drill. Each fault card lists the clues the operator should find.
 
@@ -353,9 +355,22 @@ The faults change the model's physics or what one sensor reports: each is a fail
 
 **Download a recording** simulates a fresh run in the current test mode, with the faults that are live, and saves it as CSV, TSV, NDJSON, JSON or WAV, in engineering units or ADC counts (through each sensor's calibration), at the full rate or a whole fraction of it. Load it in HotFire with **Data source → Recording** to try the file formats.
 
+### Starting a test: the compact console
+
+HotFire's **Start a test** (on its empty screen, and in **Data source**) and **Operator console ↗** open the Game Master as a small window ([`gamemaster.html#mini`](https://chriskm235.github.io/HotFire/gamemaster.html#mini), [`mini-console.ts`](src/gamemaster/mini-console.ts)) with the engine off. It has only what starting a test needs:
+
+- the stand's state and clock;
+- **Manual** (you fire it) or **Auto** (the full sequence on a loop);
+- **START** / **STOP**;
+- in Manual, the burn length, **ARM** (it turns the arm key and confirms the test cell clear for you), **FIRE** and **ABORT** (or Esc).
+
+Below the buttons, one line names what ARM is waiting for, such as a tank still pressurising, or why the stand aborted. **Game Master ↗** turns the same window into the full Game Master, so the test keeps running. If a full Game Master is already open, **Operator console ↗** switches it to its console tab instead. A spec the console cannot drive (the solid motor) gets only START / STOP.
+
+![The compact operator console 1.1 s into a manual 3 s burn](docs/mini-console.png)
+
 ### Operator console
 
-The **Operator console** tab is the screen a test-stand operator fires the engine from. HotFire's top bar links to it (**Operator console ↗**). If the Game Master is already open, the link switches it to this tab without reloading it. No one opens the main valve by hand. The operator sets the stand up while it is SAFE, turns the arm key, and arms once every permissive is met. Then they press FIRE, and the controller ([`sim/console.ts`](src/gamemaster/sim/console.ts)) runs the countdown and the loaded sequence. It shuts the engine down on its own if a redline is exceeded.
+The **Operator console** tab is the screen a test-stand operator fires the engine from. It has everything the compact console leaves out: plumbing, setpoints, pulse trains, permissives, redlines and the event log. No one opens the main valve by hand. The operator sets the stand up while it is SAFE, turns the arm key, and arms once every permissive is met. Then they press FIRE, and the controller ([`sim/console.ts`](src/gamemaster/sim/console.ts)) runs the countdown and the loaded sequence. It shuts the engine down on its own if a redline is exceeded.
 
 ![The operator console 2 s into a 3 s burn: every redline watched, the main valve open, HotFire recording](docs/console.png)
 
@@ -542,6 +557,7 @@ src/hotfire/                 the viewer: reads data, never makes it
 src/gamemaster/              the simulator: makes data, never displays it
   main.ts                    Game Master page: tabs, fault console, test mode, recordings
   console-ui.ts              Operator console tab: firing control, plumbing, sequence, readings, redlines, log
+  mini-console.ts            Compact operator console (#mini): START / STOP, ARM, FIRE, ABORT in a small window
   worker.ts                  Web Worker: runs the spec's simulation and streams it over the ingest protocol
   worker-link.ts             messages between the page and its worker
   stream-chunks.ts           splits each block of samples at the stand's state changes

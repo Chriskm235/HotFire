@@ -569,17 +569,21 @@ async function start() {
     }
   };
   /**
-   * Open the Game Master in its own window, or bring it forward if it is already open.
-   * Asking for the console only changes the page's #hash, so an open Game Master switches
-   * tabs without reloading and the test in progress keeps running.
+   * Open the Game Master in its own window, or bring it forward if it is already open. 'console' is the
+   * compact operator console (gamemaster.html#mini, a small window) unless a full Game Master is already
+   * open, which switches to its console tab. Only the page's #hash changes, so an open Game Master
+   * switches views without reloading and the test in progress keeps running.
    */
-  const openGm = (tab: 'faults' | 'console' = 'faults') => {
+  const openGm = (view: 'faults' | 'console' = 'faults') => {
     // the Game Master that opened this viewer (its "Open HotFire" button), else our own named window
-    const w = isGm(window.opener) ? (window.opener as Window) : window.open('', 'hotfire-gm', 'popup,width=1600,height=1000');
+    const known = isGm(window.opener) ? (window.opener as Window) : null;
+    const w = known ?? window.open('', 'hotfire-gm', view === 'console' ? 'popup,width=400,height=600' : 'popup,width=1600,height=1000');
     if (!w) return;
     if (isGm(w)) {
-      if (tab === 'console') w.location.hash = 'console';
-    } else w.location.href = `./gamemaster.html${tab === 'console' ? '#console' : ''}`;
+      const compact = w.location.hash === '#mini';
+      if (view === 'faults') w.location.hash = 'faults';
+      else if (!compact) w.location.hash = 'console';
+    } else w.location.href = `./gamemaster.html${view === 'console' ? '#mini' : ''}`;
     w.focus();
   };
   const openDialog = () => {
@@ -589,6 +593,7 @@ async function start() {
   $('btn-source').addEventListener('click', openDialog);
   $('empty-source').addEventListener('click', openDialog);
   $('empty-gm').addEventListener('click', () => openGm());
+  $('empty-console').addEventListener('click', () => openGm('console'));
   $('btn-console').addEventListener('click', () => openGm('console'));
   $('src-gm').addEventListener('click', () => {
     openGm();
@@ -804,7 +809,8 @@ async function start() {
       $('phase-time').textContent = '';
       pill.classList.remove('firing');
     } else {
-      const text = s.status?.text ? `${s.meta.source} · ${s.status.text}` : s.meta.source;
+      // an ended stream's last status ("STEADY-STATE BURN") is no longer true
+      const text = s.status?.text && health !== 'ended' ? `${s.meta.source} · ${s.status.text}` : s.meta.source;
       $('phase-name').textContent = text;
       const quiet = (performance.now() - s.lastDataAt) / 1000;
       $('phase-time').textContent =

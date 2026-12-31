@@ -9,6 +9,9 @@
  * discretes change (the console's arm state and valves), placed at the exact sample they change on.
  * Nothing here reaches into HotFire, and HotFire has no simulator code.
  *
+ * The engine starts off: nothing is streamed until the page sends { type: 'power', on: true }. Each start
+ * is a new stream from t = 0; turning it off ends the stream and readies a fresh simulation for the next.
+ *
  * The page sends the spec first ({ type: 'init' }); commands that arrive before the simulation is ready wait.
  */
 import { INGEST_CHANNEL, SOURCE_TIMEOUT_MS, isProtocolMessage, type SourceMessage, type StreamMessage, type ViewerMessage } from '../shared/ingest-protocol';
@@ -30,36 +33,50 @@ let sim: SpecSimulator | null = null;
 let stand: StandConsole | null = null;
 let spec: EngineSpec | null = null;
 let running = true;
+/** The stream while the engine is on; null while it is off, when nothing is sent. */
+let streamId: string | null = null;
+/** The test mode, kept across a stop so the next start runs the same way. */
+let mode = 'auto';
 const pending: PageToWorker[] = [];
+
+/** A fresh simulation from t = 0, in the current test mode. */
+async function makeSim(): Promise<boolean> {
+  const made = await SpecSimulator.create(spec!, Date.now() & 0xffff);
+  if (!made.sim) {
+    toPage({ type: 'sim-error', message: made.errors.join('\n') });
+    return false;
+  }
+  sim = made.sim;
+  stand = consoleFor(spec!);
+  sim.setDriver(stand);
+  applyMode(mode);
+  return true;
+}
 
 self.onmessage = async (e: MessageEvent<PageToWorker | { type: 'init'; spec: EngineSpec }>) => {
   const m = e.data;
   if (m.type === 'init') {
     spec = m.spec;
-    const made = await SpecSimulator.create(m.spec, Date.now() & 0xffff);
-    if (!made.sim) {
-      toPage({ type: 'sim-error', message: made.errors.join('\n') });
-      return;
-    }
-    sim = made.sim;
-    stand = consoleFor(m.spec);
-    sim.setDriver(stand);
-    start(sim);
-    for (const p of pending.splice(0)) handle(p);
+    if (!(await makeSim())) return;
+    loop();
+    drain();
     return;
   }
   if (!sim) pending.push(m);
   else handle(m);
 };
+const drain = () => {
+  while (sim && pending.length) handle(pending.shift()!);
+};
 
-function start(s: SpecSimulator) {
-  const streamId = `gm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-  const bc = new BroadcastChannel(INGEST_CHANNEL);
-  const post = (m: SourceMessage) => bc.postMessage(m);
-  const STREAM: StreamMessage = {
+const bc = new BroadcastChannel(INGEST_CHANNEL);
+const post = (m: SourceMessage) => bc.postMessage(m);
+
+function loop() {
+  const streamMessage = (s: SpecSimulator, id: string): StreamMessage => ({
     hotfire: 1,
     type: 'stream',
-    id: streamId,
+    id,
     source: 'Game Master',
     sampleRate: s.sampleRate,
     units: 'eu',
@@ -67,15 +84,16 @@ function start(s: SpecSimulator) {
     dtype: 'float32',
     layout: 'planar',
     pacing: 'live',
-  };
-  const postState = (st: StandSnapshot) => post({ hotfire: 1, type: 'state', stream: streamId, stand: st.stand, valves: st.valves });
+  });
+  const postState = (st: StandSnapshot) => streamId && post({ hotfire: 1, type: 'state', stream: streamId, stand: st.stand, valves: st.valves });
 
   // ── viewers ───────────────────────────────────────────────────────────────
   const viewers = new Map<string, { seen: number; showing: string | null }>();
   let lastAnnounce = -Infinity;
   const announce = () => {
+    if (!streamId || !sim) return;
     lastAnnounce = performance.now();
-    post(STREAM);
+    post(streamMessage(sim, streamId));
     if (stand) postState(stand.discretes()); // a viewer joining now learns the stand's state from the next sample
   };
   bc.onmessage = (e: MessageEvent) => {
@@ -84,31 +102,51 @@ function start(s: SpecSimulator) {
     const v = m as ViewerMessage;
     viewers.set(v.viewerId, { seen: performance.now(), showing: v.showing });
     // A viewer that is not showing us has not heard our stream message (or switched away): announce again, at most once a second.
-    if (v.showing !== streamId && performance.now() - lastAnnounce > 1000) announce();
+    if (streamId && v.showing !== streamId && performance.now() - lastAnnounce > 1000) announce();
   };
-  announce();
+  onPower = (on) => {
+    if (on && !streamId) {
+      streamId = `gm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      running = true;
+      last = performance.now();
+      carry = 0;
+      announce();
+    } else if (!on && streamId) {
+      post({ hotfire: 1, type: 'end', stream: streamId, reason: 'Engine off' });
+      streamId = null;
+      // the next start is a new run from t = 0; commands wait until it is ready
+      const old = sim;
+      sim = null;
+      void makeSim().then((ok) => {
+        if (ok) old?.close();
+        else sim = old;
+        drain();
+      });
+    }
+  };
 
-  const period = sequenceSeconds(s.spec.simulation!);
-  const underConsole = () => stand !== null && s.testMode === 'console';
+  const period = sequenceSeconds(spec!.simulation!);
+  const underConsole = () => stand !== null && sim!.testMode === 'console';
   const phaseName = () => {
+    if (!streamId) return 'ENGINE OFF';
     if (underConsole()) return `OPERATOR · ${STATE_LABEL[stand!.state]}${stand!.held ? ' · HOLD' : ''}`;
-    return s.status().name;
+    return sim!.status().name;
   };
   const clock = () => {
-    if (underConsole()) return stand!.clock(s.t) || 'operator control';
-    const st = s.status();
-    return st.held ? `held ${st.tPhase.toFixed(1)} s` : `T+${(s.t % period).toFixed(2)} s`;
+    if (!streamId) return '';
+    if (underConsole()) return stand!.clock(sim!.t) || 'operator control';
+    const st = sim!.status();
+    return st.held ? `held ${st.tPhase.toFixed(1)} s` : `T+${(sim!.t % period).toFixed(2)} s`;
   };
 
   // ── real-time loop ────────────────────────────────────────────────────────
-  let last = performance.now();
-  let carry = 0;
   let lastStatus = 0;
   setInterval(() => {
     const now = performance.now();
     const dt = Math.min(MAX_CATCH_UP_S, (now - last) / 1000);
     last = now;
-    if (!running) return;
+    const s = sim;
+    if (!running || !streamId || !s) return;
     carry += dt * s.sampleRate;
     const n = Math.floor(carry / s.perStep) * s.perStep; // whole model steps
     carry -= n;
@@ -127,20 +165,23 @@ function start(s: SpecSimulator) {
 
   // ── state for the page ────────────────────────────────────────────────────
   setInterval(() => {
+    const s = sim;
+    if (!s) return;
     const now = performance.now();
     for (const [id, v] of viewers) if (now - v.seen > SOURCE_TIMEOUT_MS) viewers.delete(id);
-    const showing = [...viewers.values()].filter((v) => v.showing === streamId).length;
+    const showing = streamId ? [...viewers.values()].filter((v) => v.showing === streamId).length : 0;
     if (stand) stand.daqLinked = showing > 0;
     const faults = s.faults;
     const con = stand?.snapshot(s.t);
     const state: SimState = {
       type: 'state',
       streamId,
+      on: streamId !== null,
       sampleRate: s.sampleRate,
       t: s.t,
       phase: phaseName(),
       clock: clock(),
-      firing: underConsole() ? con!.mainValve === 1 : s.status().command > 0.5,
+      firing: !streamId ? false : underConsole() ? con!.mainValve === 1 : s.status().command > 0.5,
       running,
       mode: s.testMode,
       armed: faults.filter((f) => f.state !== 'ended' && f.source.startsWith(PRESET_SOURCE)).map((f) => f.source.slice(PRESET_SOURCE.length)),
@@ -153,10 +194,26 @@ function start(s: SpecSimulator) {
   }, STATE_MS);
 }
 
+/** Set by loop(): turn the engine on (a new stream) or off (end it). */
+let onPower: (on: boolean) => void = () => {};
+let last = performance.now();
+let carry = 0;
+
+function applyMode(next: string) {
+  const s = sim!;
+  if (next === 'console' && stand && s.testMode !== 'console') stand.takeControl(s.t);
+  if (next !== 'console') stand?.releaseControl(s.t);
+  s.setMode(next);
+  mode = next;
+}
+
 // ── commands from the page ──────────────────────────────────────────────────
 function handle(m: PageToWorker) {
   const s = sim!;
   switch (m.type) {
+    case 'power':
+      onPower(m.on);
+      break;
     case 'add':
       s.addFault(m.spec.kind, m.spec.params, m.spec.timing, 'gm', m.uid);
       break;
@@ -167,9 +224,7 @@ function handle(m: PageToWorker) {
       s.clearAllFaults();
       break;
     case 'mode':
-      if (m.mode === 'console' && stand && s.testMode !== 'console') stand.takeControl(s.t);
-      if (m.mode !== 'console') stand?.releaseControl(s.t);
-      s.setMode(m.mode);
+      applyMode(m.mode);
       break;
     case 'inject':
       if (s.spec.simulation!.presets?.some((x) => x.id === m.preset)) s.inject(m.preset);

@@ -32,7 +32,7 @@
           <button type="button" data-window="10" aria-pressed="true">10 s</button>
           <button type="button" data-window="20">20 s</button>
         </div>
-        <button type="button" id="btn-console" title="Open the Game Master's operator console: arm and fire the simulated stand, then watch the firing here">Operator console ↗</button>
+        <button type="button" id="btn-console" title="Start, arm and fire the simulated engine from a small console window, and watch it here">Operator console ↗</button>
         <button type="button" id="btn-source" title="Choose where HotFire reads data from">Data source</button>
         <a class="link" href="./tests.html">Run GPU unit tests →</a>
       </nav>
@@ -78,8 +78,8 @@
       <section class="src-now" id="src-now" aria-live="polite"></section>
       <div class="src-options">
         <section>
-          <h3>Simulated test <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-expanded="false">?</button><span class="help-pop" role="note" hidden>The Game Master simulates the stand and its failures, and streams the data here.</span></span></h3>
-          <div class="inline-row"><button type="button" class="primary" id="src-gm">Open the Game Master ↗</button><button type="button" id="src-console">Operator console ↗</button></div>
+          <h3>Simulated test <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-expanded="false">?</button><span class="help-pop" role="note" hidden>The Game Master simulates the stand and its failures, and streams the data here. The engine starts off: <b>Start a test</b> opens a small console to start it, arm and fire.</span></span></h3>
+          <div class="inline-row"><button type="button" class="primary" id="src-console">Start a test ↗</button><button type="button" id="src-gm">Game Master ↗</button></div>
         </section>
         <section>
           <h3>Recording <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-expanded="false">?</button><span class="help-pop" role="note" hidden>Replays in real time. CSV / TSV with a header row, JSON, NDJSON, WAV, or raw binary.</span></span></h3>
@@ -94,9 +94,10 @@
 
     <main id="app">
       <section class="empty-state" id="empty-state" aria-labelledby="empty-h">
-        <h2 id="empty-h">No data source <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-expanded="false">?</button><span class="help-pop" role="note" hidden>HotFire displays hot-fire telemetry from any source. To see it work, start a simulated test in the Game Master, or load a recording.</span></span></h2>
+        <h2 id="empty-h">No data source <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-expanded="false">?</button><span class="help-pop" role="note" hidden>HotFire displays hot-fire telemetry from any source. To see it work, <b>Start a test</b>: a small operator console opens with the simulated engine off. Press START, then ARM and FIRE. Or load a recording.</span></span></h2>
         <div class="empty-actions">
-          <button type="button" class="primary" id="empty-gm">Open the Game Master ↗</button>
+          <button type="button" class="primary" id="empty-console">Start a test ↗</button>
+          <button type="button" id="empty-gm">Game Master ↗</button>
           <button type="button" id="empty-source">Other data sources…</button>
         </div>
       </section>
