@@ -1,7 +1,8 @@
 /**
  * Rewrites the example spec projects (src/shared/spec/examples/<name>/) as the project writer gives them,
  * after a change to the writer or the README it writes: HOTFIRE_WRITE_EXAMPLES=1 npx vitest run test/write-examples.test.ts
- * Suite 22 checks that the folders are exactly what the writer gives.
+ * The folders are the HotFire-Examples repository, a git submodule: commit the change there, then
+ * commit the submodule's new commit here. Suite 22 checks that the folders are exactly what the writer gives.
  */
 import { test } from 'vitest';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';

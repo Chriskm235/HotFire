@@ -85,10 +85,10 @@ Everything HotFire knows about an engine comes from its engine spec. It is kept 
 
 ![The Edit tab's Channels sub-tab: the draft's checks with Discard and Apply, and the running biprop spec as editable tables of sensors, each with ID, tag, unit, range, calibration, redlines and expected reading ± tolerance](docs/spec.png)
 
-**Two examples, built in.**
+**Two examples, built in.** They live in their own repository, [HotFire-Examples](https://github.com/Chriskm235/HotFire-Examples), one [project](#the-spec-as-a-project) folder each, which HotFire includes as a git submodule at `src/shared/spec/examples/` and builds in. In a clone made without `--recurse-submodules`, `git submodule update --init` fetches them.
 
-- **100 lbf MMH/MON-3 biprop thruster** ([`examples/biprop-100lbf/`](src/shared/spec/examples/biprop-100lbf)): the stand the Game Master simulates, converted from HotFire's old fixed channel table. A test checks every calibration, redline and chart setting against that table. O/F, Isp and c* are derived channels.
-- **98 mm solid rocket motor** ([`examples/solid-motor/`](src/shared/spec/examples/solid-motor)): chamber pressure, a load cell, case and nozzle thermocouples, two accelerometers, ambient pressure and the igniter command. With no propellant flow to meter, the GPU derives the **thrust coefficient** Cf = F / ((Pc − Pa)·At) and thrust in lbf instead. [**Try it**](https://chriskm235.github.io/HotFire/?engine=solid-98mm&replay=./examples/solid-98mm.csv) with its 7 s example recording ([`public/examples/solid-98mm.csv`](public/examples/solid-98mm.csv), made by [`scripts/solid-recording.mjs`](scripts/solid-recording.mjs)), or choose **Run it** and then **▶ Example run** on the Edit tab.
+- **100 lbf MMH/MON-3 biprop thruster** ([`examples/biprop-100lbf/`](https://github.com/Chriskm235/HotFire-Examples/tree/main/biprop-100lbf)): the stand the Game Master simulates, converted from HotFire's old fixed channel table. A test checks every calibration, redline and chart setting against that table. O/F, Isp and c* are derived channels.
+- **98 mm solid rocket motor** ([`examples/solid-motor/`](https://github.com/Chriskm235/HotFire-Examples/tree/main/solid-motor)): chamber pressure, a load cell, case and nozzle thermocouples, two accelerometers, ambient pressure and the igniter command. With no propellant flow to meter, the GPU derives the **thrust coefficient** Cf = F / ((Pc − Pa)·At) and thrust in lbf instead. [**Try it**](https://chriskm235.github.io/HotFire/?engine=solid-98mm&replay=./examples/solid-98mm.csv) with its 7 s example recording ([`public/examples/solid-98mm.csv`](public/examples/solid-98mm.csv), made by [`scripts/solid-recording.mjs`](scripts/solid-recording.mjs)), or choose **Run it** and then **▶ Example run** on the Edit tab.
 
 ![The solid motor example after replaying its recording, reviewed at T+ 4.5 s near the end of the burn: Cf holds about 1.457, chamber pressure shows the ignition spike, the spectrum finds the 180 Hz radial tone, and the failure detector, running the spec's Lua library, finds no anomaly](docs/solid.png)
 
@@ -328,7 +328,7 @@ Anomalies appear as warning or error symbols on the engine schematic, on each af
 
 ![Helium ingestion injected during a burn: the detector flags chamber pressure low for the metered flow, and the inspector names helium ingestion as the likely cause after ruling out seven others](docs/anomaly.png)
 
-**Possible causes.** Each anomaly lists the failure modes that could produce it, taken from the failure modes in the biprop spec's library ([`examples/biprop-100lbf/`](src/shared/spec/examples/biprop-100lbf)). They use the same ids as the Game Master's fault library, and a test checks the two match both ways. HotFire still never imports the Game Master and never knows which fault is injected. Each candidate has its own evidence test on the other channels. Some examples:
+**Possible causes.** Each anomaly lists the failure modes that could produce it, taken from the failure modes in the biprop spec's library ([`examples/biprop-100lbf/`](https://github.com/Chriskm235/HotFire-Examples/tree/main/biprop-100lbf)). They use the same ids as the Game Master's fault library, and a test checks the two match both ways. HotFire still never imports the Game Master and never knows which fault is injected. Each candidate has its own evidence test on the other channels. Some examples:
 
 - A manifold leak loses propellant steadily, so a low Pc with a steady flow points to a leak. When Pc and the flow both wander, the cause is helium bubbles instead.
 - Thrust that agrees with Pc rules out a fault in the Pc transducer.
@@ -380,7 +380,7 @@ On the solid motor ([**try it**](https://chriskm235.github.io/HotFire/gamemaster
 | Engine & stand hardware | throat erosion, loss of film cooling, loose thrust-stand mount, mysterious vibration |
 | Facility | vacuum pump trip |
 
-The faults change the model's physics or what one sensor reports: each is a failure mode's Lua symptoms in [the biprop's spec](src/shared/spec/examples/biprop-100lbf). HotFire does not know they exist: it sees only the sensor readings, as it would on a real stand.
+The faults change the model's physics or what one sensor reports: each is a failure mode's Lua symptoms in [the biprop's spec](https://github.com/Chriskm235/HotFire-Examples/tree/main/biprop-100lbf). HotFire does not know they exist: it sees only the sensor readings, as it would on a real stand.
 
 **Download a recording** simulates a fresh run in the current test mode, with the faults that are live, and saves it as CSV, TSV, NDJSON, JSON or WAV, in engineering units or ADC counts (through each sensor's calibration), at the full rate or a whole fraction of it. Load it in HotFire with **Data source → Recording** to try the file formats.
 
@@ -491,6 +491,7 @@ The Game Master is a data source, not part of HotFire: the spec's Lua model and 
 ## Run it
 
 ```bash
+git clone --recurse-submodules https://github.com/Chriskm235/HotFire.git   # the examples are a submodule
 npm install
 npm run dev        # http://localhost:5173 (HotFire); /gamemaster.html (Game Master)
 npm test           # GPU unit tests in Node, writes TEST_REPORT.md
@@ -535,7 +536,8 @@ src/shared/                  the contract: the only code both tools import
                              expansion), simulation (simulation and symptom checks), active-spec (which
                              spec runs: ?engine=, the one saved in this browser, or the example),
                              project (the spec as a folder of files and back), examples (the
-                             built-in examples, read from examples/<id>/)
+                             built-in examples, read from examples/<id>/: the
+                             HotFire-Examples repository, a git submodule)
   channels.ts                the example biprop's channel set and its fixed channel indices
   operating-point.ts         the stand's nominal operating point and feed-system model
   stand.ts                   the stand's discretes: firing-control states and valve tags

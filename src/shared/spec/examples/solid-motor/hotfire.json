@@ -1,9 +1,0 @@
-{
-  "format": "hotfire-engine-project",
-  "version": 1,
-  "id": "solid-98mm",
-  "name": "98 mm solid rocket motor (static fire)",
-  "description": "A 98 mm ammonium-perchlorate composite motor fired horizontally on a thrust stand at sea level: one chamber pressure transducer at the forward closure, a load cell, thermocouples on the case and the nozzle housing, two accelerometers on the forward closure, and the igniter command. No propellant flow to meter, so the GPU derives the thrust coefficient instead of Isp.",
-  "roles": { "firingCommand": "IGN_CMD", "spectrum": "ACC_RAD" },
-  "headline": ["PC", "LC_F", "F_LBF", "CF", "TC_NOZ"]
-}

@@ -1,7 +1,7 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2027-01-02T01:04:35.677Z
+- Date: 2027-01-02T01:16:55.773Z
 - Result: **178 / 178 tests passed** (1297 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
@@ -2070,12 +2070,12 @@ _The detector runs once per 100 ms monitor window on the main thread. All of a w
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| the solid motor: under 2 ms per window | true | 0.079 ms | — | PASS |
-| the biprop: under 2 ms per window | true | 0.371 ms | — | PASS |
+| the solid motor: under 2 ms per window | true | 0.070 ms | — | PASS |
+| the biprop: under 2 ms per window | true | 0.355 ms | — | PASS |
 
-> 0.079 ms per window for 13 rules and 11 channels
+> 0.070 ms per window for 13 rules and 11 channels
 
-> 0.371 ms per window for the biprop's 83 rules and 19 channels
+> 0.355 ms per window for the biprop's 83 rules and 19 channels
 
 ## 18 · Game Master simulation from an engine spec
 
@@ -2222,12 +2222,12 @@ _The Game Master runs in a worker and streams live. A second of the solid motor 
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| under 100 ms per simulated second | true | 9.4 ms | — | PASS |
-| the biprop: under 300 ms per simulated second | true | 69.9 ms | — | PASS |
+| under 100 ms per simulated second | true | 9.2 ms | — | PASS |
+| the biprop: under 300 ms per simulated second | true | 69.2 ms | — | PASS |
 
-> 9.4 ms of work per simulated second
+> 9.2 ms of work per simulated second
 
-> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 69.9 ms of work per simulated second
+> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 69.2 ms of work per simulated second
 
 ## 19 · Failure library and simulation editor
 

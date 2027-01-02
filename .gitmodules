@@ -1,0 +1,3 @@
+[submodule "src/shared/spec/examples"]
+	path = src/shared/spec/examples
+	url = https://github.com/Chriskm235/HotFire-Examples.git

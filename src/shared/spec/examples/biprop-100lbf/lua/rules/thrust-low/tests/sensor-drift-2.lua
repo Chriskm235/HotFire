@@ -1,1 +1,0 @@
-return sensorVerdict(pcAgreesWithFlow, function() local r = pcRatio(); local tf = m('LC_F') / (THRUST_PER_PSIA * pcExpected()); if r ~= nil and r > 1.05 and math.abs(tf - 1) < 0.04 then return 'thrust matches the metered flow; only Pc reads high (' .. pct(r) .. ')' end end)

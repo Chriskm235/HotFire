@@ -1,9 +1,0 @@
-{
-  "id": "vacuum-pump",
-  "name": "Vacuum pump trip",
-  "category": "Facility",
-  "summary": "The cell’s vacuum pumps stop. Exhaust and outgassing accumulate in the cell.",
-  "symptoms": {
-    "clues": "P-CELL stops recovering and climbs through its 20 torr redline while firing. Thrust falls by back-pressure × nozzle exit area even though Pc is normal."
-  }
-}

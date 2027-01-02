@@ -1,9 +1,0 @@
-{
-  "format": "hotfire-engine-project",
-  "version": 1,
-  "id": "biprop-100lbf",
-  "name": "100 lbf MMH/MON-3 bipropellant thruster",
-  "description": "A ~445 N (100 lbf-class) hypergolic MMH/MON-3 bipropellant thruster on a vacuum test stand: regulated helium pressurisation, ox and fuel run tanks, feed lines with filters and turbine flowmeters, a main propellant valve, and a vacuum cell with its pumps. 16 DAQ channels at 20 kHz; the GPU derives O/F, Isp and c* per sample.",
-  "roles": { "firingCommand": "FV_CMD", "spectrum": "ACC_X" },
-  "headline": ["PC", "LC_F", "ISP", "OF", "CSTAR"]
-}

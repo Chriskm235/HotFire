@@ -1,1 +1,0 @@
-if firing and (pcRatio() or 1) > 0.97 and math.abs(m('FM_OX') / NOMINAL.ox - 1) < 0.05 and math.abs(m('FM_FU') / NOMINAL.fu - 1) < 0.05 then return ruled_out('Pc matches the metered flow and the flows are nominal: no propellant is going missing') end
