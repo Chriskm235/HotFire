@@ -3,7 +3,7 @@
  * (see ingest/) and shows it; it never generates data itself. The Game Master
  * (src/gamemaster/) is one such source.
  */
-import { loadActiveSpec } from '../shared/spec/active-spec';
+import { EXAMPLES, loadActiveSpec } from '../shared/spec/active-spec';
 import { SpecView } from './spec-view';
 import { GpuContext } from './gpu/context';
 import { TelemetryEngine, type Readout } from './gpu/engine';
@@ -11,6 +11,7 @@ import { ChartRenderer, type ChartSpec } from './gpu/charts';
 import { SourceHub, type StreamState } from './ingest/hub';
 import { listenLocal, loadRecording, WebSocketSource } from './ingest/transports';
 import { createApi } from './ingest/api';
+import { initPastRuns } from './past-runs';
 import type { StreamDefaults } from './ingest/adapter';
 import { DTYPES, type DType } from '../shared/ingest-protocol';
 import { Schematic } from './schematic';
@@ -645,7 +646,8 @@ async function start() {
   function renderSourcePanel() {
     const s = hub.active;
     wsBtn.textContent = socket ? 'Disconnect' : 'Connect';
-    if (socket) wsInput.value = socket.url;
+    // a replay is not a live feed to reconnect to, so it does not take the Live WebSocket field
+    if (socket?.reconnect) wsInput.value = socket.url;
     const err = hub.lastError ? `<p class="err">⚠ ${esc(hub.lastError.transport)}: ${esc(hub.lastError.message)}</p>` : '';
     if (!s) {
       $('src-now').innerHTML = `<b>Nothing connected.</b> Choose a source below, drop a file on the page, or send data to the API.${err}`;
@@ -701,6 +703,26 @@ async function start() {
       hub.error(String((e as Error).message), 'URL');
     }
   }
+  // Past runs: the recordings a HotFire server kept, replayed over its WebSocket. A run of another
+  // example engine reopens HotFire on that engine; any other spec replays here, matching channels by name.
+  initPastRuns({
+    specId: set.spec.id,
+    replay: (url) => {
+      try {
+        useSocket(new WebSocketSource(hub, url, defaults, viewer));
+        dialog.close();
+      } catch (e) {
+        hub.error(String((e as Error).message), 'Replay');
+      }
+    },
+    openOn: (id, url) => {
+      if (!EXAMPLES.some((e) => e.spec.id === id)) return useSocket(new WebSocketSource(hub, url, defaults, viewer));
+      const q = new URLSearchParams(location.search);
+      q.set('engine', id);
+      q.set('source', url);
+      location.href = `${location.pathname}?${q}`;
+    },
+  });
   const replayParam = params.get('replay');
   if (replayParam) void loadRecording(hub, replayParam, defaults);
 

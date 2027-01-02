@@ -11,7 +11,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit && tsc --noEmit -p server",
     "soak": "vitest run --config vitest.soak.config.ts",
-    "relay": "npm start -w server"
+    "relay": "node server/src/main.ts relay",
+    "server": "node server/src/main.ts all"
   },
   "license": "MIT",
   "devDependencies": {

@@ -111,6 +111,9 @@ Every message is a plain object with `hotfire: 1` and a `type`.
 | `dtype` | | `"float32"` | Binary element type: `float32` `float64` `int16` `uint16` `int32` `uint32`, little-endian |
 | `layout` | | `"interleaved"` | Binary order: `interleaved` (c0 c1 c2 c0 c1 c2 …) or `planar` (all of c0, then all of c1, …) |
 | `pacing` | | `"live"` | `"live"`: show data as it arrives. `"replay"`: play it at `sampleRate`, so a file sent all at once takes its real length |
+| `spec` | | | `{ "id", "name", "hash" }`: the engine spec the data is for. The [recorder](SERVER.md#recorder) keeps it with the run, and HotFire's Past runs opens a run on its engine. |
+| `firing` | | | The channel that is above 0.5 while the engine is commanded to fire. The recorder finds the run's firings from it. |
+| `relay` | | | Added by the [relay](SERVER.md#relay) when a viewer joins mid-run: `{ "samplesBefore": n }`, the samples per channel the stream had sent before. |
 
 A new `stream` takes over the display: the viewer clears its buffer and starts again at the new rate.
 

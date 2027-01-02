@@ -97,6 +97,26 @@ export interface StreamMessage {
   layout?: Layout;
   /** Default 'live'. */
   pacing?: Pacing;
+  /**
+   * The engine spec the data comes from, if the source knows it. HotFire does not need it; a recorder keeps it
+   * with the run, so a recording can be traced to the spec (and its exact version, by hash) that made it.
+   */
+  spec?: StreamSpec;
+  /** The channel (one of `channels`) that is the firing command, 0/1. A recorder lists a run's firings from it. */
+  firing?: string;
+  /**
+   * Set by a relay, only on the `stream` message it sends a viewer that joins while the stream is live: how many
+   * samples per channel of the stream went by before this viewer joined. A recorder uses it to place the samples
+   * that follow, and to size the gap if it was away.
+   */
+  relay?: { samplesBefore: number };
+}
+
+export interface StreamSpec {
+  id: string;
+  name?: string;
+  /** SHA-256 (hex) of the spec as the source loaded it. */
+  hash?: string;
 }
 
 /** Numbers in one of four shapes; use whichever is natural for the sender. */

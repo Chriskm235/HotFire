@@ -91,9 +91,15 @@
         </section>
         <section>
           <h3>Live WebSocket <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-expanded="false">?</button><span class="help-pop" role="note" hidden>A DAQ gateway or relay sending JSON, CSV, NDJSON text or binary frames.</span></span></h3>
-          <div class="inline-row"><input class="field" id="src-ws" type="url" placeholder="ws://localhost:8080" aria-label="WebSocket URL" /><button type="button" id="src-ws-go">Connect</button></div>
+          <div class="inline-row"><input class="field" id="src-ws" type="url" placeholder="ws://localhost:8090/v1/live" aria-label="WebSocket URL" /><button type="button" id="src-ws-go">Connect</button></div>
         </section>
       </div>
+      <section class="src-runs" aria-labelledby="src-runs-h">
+        <h3 id="src-runs-h">Past runs <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-expanded="false">?</button><span class="help-pop" role="note" hidden>Runs a HotFire server recorded (<code>npm run server</code> or <code>docker compose up</code>): everything a source published to its relay. <b>Replay</b> plays one in real time, and the timeline, schematic and failure detector work as they do live. A run from another engine opens with that engine. ⚠ marks a run with a gap the recorder missed.</span></span></h3>
+        <div class="inline-row"><input class="field" id="src-api" type="url" placeholder="http://localhost:8091" aria-label="HotFire server URL" /><button type="button" id="src-api-go">List</button></div>
+        <p class="muted" id="src-runs-msg" role="status"></p>
+        <ol class="src-runs-list" id="src-runs-list"></ol>
+      </section>
     </dialog>
 
     <main id="app">

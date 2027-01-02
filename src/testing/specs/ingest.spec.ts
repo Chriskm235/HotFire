@@ -357,7 +357,7 @@ export const ingestSuite = suite('10 · Data ingest API: formats, streams and th
     },
   ),
   test(
-    'HotFire, the Game Master and the relay server never import each other: they meet only in src/shared/',
+    'HotFire, the Game Master and the backend server never import each other: they meet only in src/shared/',
     'HotFire must work with any data source, the Game Master must be replaceable by a real DAQ, and the relay must pass on any source. This reads every import line of the three, so the separation cannot erode unnoticed.',
     async (t) => {
       const files = import.meta.glob(['../../hotfire/**/*.ts', '../../gamemaster/**/*.ts', '../../shared/**/*.ts', '../../../server/src/**/*.ts'], {
@@ -394,7 +394,7 @@ export const ingestSuite = suite('10 · Data ingest API: formats, streams and th
         }
       }
       const n = (a: string) => Object.keys(files).filter((p) => app(p) === a).length;
-      t.note(`Read ${Object.keys(files).length} files (${n('hotfire')} HotFire, ${n('gamemaster')} Game Master, ${n('server')} relay server, ${n('shared')} shared) and ${count} relative imports.`);
+      t.note(`Read ${Object.keys(files).length} files (${n('hotfire')} HotFire, ${n('gamemaster')} Game Master, ${n('server')} backend server, ${n('shared')} shared) and ${count} relative imports.`);
       t.isTrue('files found', n('hotfire') > 10 && n('gamemaster') > 3 && n('server') >= 2 && n('shared') >= 3, `${Object.keys(files).length}`);
       t.equal('imports that cross between HotFire, the Game Master and the relay (shared may import only shared)', bad.join('; ') || 'none', 'none');
     },

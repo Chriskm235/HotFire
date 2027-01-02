@@ -68,7 +68,11 @@ export function listenLocal(hub: SourceHub, viewer: ViewerInfo): () => void {
  * heartbeat up the socket every VIEWER_HEARTBEAT_MS, as a JSON text frame, so the far end (a relay server, and
  * through it the source) knows this viewer is there and which stream it shows. A source that does not want it
  * can ignore text frames it receives.
+ *
+ * A replay from a HotFire server (…/v1/runs/{id}/replay) plays once: when it ends, the socket is not reopened.
  */
+export const isReplayUrl = (url: string) => /\/v1\/runs\/[^/?#]+\/replay(?:[?#]|$)/.test(url);
+
 export class WebSocketSource {
   private ws: WebSocket | null = null;
   private adapter: Adapter | null = null;
@@ -77,14 +81,18 @@ export class WebSocketSource {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private beat: ReturnType<typeof setInterval> | null = null;
   state: 'connecting' | 'open' | 'closed' = 'connecting';
+  /** Reopened when it closes (a live feed), or played once (a replay). */
+  readonly reconnect: boolean;
 
   constructor(
     private readonly hub: SourceHub,
     readonly url: string,
     private readonly defaults: StreamDefaults = {},
     private readonly viewer?: ViewerInfo,
+    opts: { reconnect?: boolean } = {},
   ) {
     if (!/^wss?:\/\//i.test(url)) throw new DecodeError(`a WebSocket URL starts with ws:// or wss://, got "${url}"`);
+    this.reconnect = opts.reconnect ?? !isReplayUrl(url);
     this.connect();
   }
 
@@ -108,12 +116,14 @@ export class WebSocketSource {
       if (this.viewer) this.beat = setInterval(() => this.heartbeat(ws), VIEWER_HEARTBEAT_MS);
     };
     ws.onmessage = (e) => adapter.receive(e.data);
-    ws.onclose = () => {
+    ws.onclose = (e) => {
+      // a replay the server could not play says why in its close reason
+      if (!this.reconnect && e.code !== 1000 && e.reason) this.hub.error(e.reason, `WebSocket ${this.url}`);
       if (this.beat) clearInterval(this.beat);
       this.beat = null;
       adapter.finish('connection closed');
       this.state = 'closed';
-      if (!this.stopped) {
+      if (!this.stopped && this.reconnect) {
         this.timer = setTimeout(() => this.connect(), this.retryMs);
         this.retryMs = Math.min(10_000, this.retryMs * 2);
       }

@@ -743,3 +743,13 @@ svg.schem.se-icon { width: 30px; height: 24px; pointer-events: none; }
 .spec-project .proj-row { flex-wrap: wrap; align-items: end; gap: 6px 10px; }
 .spec-project .lib-note { margin: 0; }
 .spec-project .git-files { max-height: 420px; }
+
+/* ── Data source: past runs on a HotFire server ── */
+.src-runs { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+.src-runs #src-runs-msg:empty { display: none; }
+.src-runs-list { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.src-runs-list li { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; padding: 6px 8px; border-radius: 6px; background: var(--surface-2); font-size: 12px; }
+.src-runs-list .run-what { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.src-runs-list .run-meta { grid-column: 1; color: var(--text-secondary); font-family: var(--mono); font-size: 11px; }
+.src-runs-list .run-gap { color: var(--warning); }
+.src-runs-list button { grid-row: 1 / span 2; grid-column: 2; font-size: 12px; padding: 3px 10px; }

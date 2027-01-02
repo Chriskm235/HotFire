@@ -53,7 +53,8 @@ export class Adapter {
       const rest = this.csv.push('', true);
       if (rest) this.table(rest);
     }
-    if (this.stream) this.send({ hotfire: 1, type: 'end', stream: this.stream, reason });
+    // a stream that ended by its own `end` keeps that reason
+    if (this.stream && this.hub.streams.get(this.stream)?.ended === null) this.send({ hotfire: 1, type: 'end', stream: this.stream, reason });
   }
 
   private send(m: SourceMessage) {

@@ -34,7 +34,7 @@ Built to explore GPU-side reduction of high-rate hot-fire telemetry, and test de
 
 - **HotFire** ([`src/hotfire/`](src/hotfire)) contains no simulator code. It shows whichever source is active, says where the data comes from and how healthy it is (live, stalled, ended), and lists unknown or missing channels in its **Data source** panel. A channel a source does not send shows *no data* and raises no alarms.
 - **The Game Master** ([`src/gamemaster/`](src/gamemaster)) runs the running engine spec's own Lua simulation in a Web Worker and streams it, in engineering units, to every HotFire viewer in the browser. It can also **download a recording** of the current test mode and faults, in any of the formats HotFire reads.
-- **The relay server** ([`server/`](server)) takes the same protocol over a WebSocket and passes it to HotFire viewers on any machine: [below](#telemetry-backend-the-relay-server).
+- **The backend** ([`server/`](server)) takes the same protocol over a WebSocket, passes it to HotFire viewers on any machine, records every run, and serves past runs back over a REST API and as replays: [below](#telemetry-backend-relay-recording-and-replay).
 - **The contract** ([`src/shared/`](src/shared)) is all they share: the engine spec format and the example specs, the stand's operating point, and the protocol types. A test fails if any of the three imports another.
 
 ## Feeding HotFire your own data
@@ -43,7 +43,7 @@ The full reference is in [`docs/API.md`](docs/API.md). In short:
 
 | Way in | For | Example |
 |---|---|---|
-| WebSocket (HotFire is the client) | A DAQ gateway, or the [relay server](#telemetry-backend-the-relay-server) | `?source=ws://192.168.1.20:8080`; [`examples/websocket-source.mjs`](examples/websocket-source.mjs) is a dependency-free server |
+| WebSocket (HotFire is the client) | A DAQ gateway, or the [relay server](#telemetry-backend-relay-recording-and-replay) | `?source=ws://192.168.1.20:8080`; [`examples/websocket-source.mjs`](examples/websocket-source.mjs) is a dependency-free server |
 | `window.postMessage` | A page that opens or embeds HotFire, from any origin | [`examples/postmessage.html`](examples/postmessage.html) |
 | `BroadcastChannel('hotfire-ingest-v1')` | Pages or workers of the same origin | The Game Master |
 | `window.HotFire` | The console, an extension, a test harness | `HotFire.openStream({ sampleRate: 1000 }).push({ columns: { PC: [125.1, 125.3] } })` |
@@ -59,9 +59,9 @@ The full reference is in [`docs/API.md`](docs/API.md). In short:
 
 Values may be engineering units or raw ADC counts; counts are calibrated on the GPU with the polynomials in the engine spec. Channel names are matched loosely against each sensor's ID, tag, name and other column names in the spec (`PC`, `pc`, `PC [psia]` and `Chamber pressure` are the same channel), so a source can send any subset. Empty or non-numeric values hold the previous value, so no NaN reaches the GPU. Live streams are drawn as soon as they arrive; recordings replay at their own sample rate.
 
-## Telemetry backend: the relay server
+## Telemetry backend: relay, recording and replay
 
-HotFire is a static site and the Game Master reaches only the tabs of its own browser. The relay server ([`server/`](server), [`docs/SERVER.md`](docs/SERVER.md)) is the first part of a backend for the control room: sources publish to it over a WebSocket, and it passes the stream to every HotFire viewer that connects, on any machine.
+HotFire is a static site and the Game Master reaches only the tabs of its own browser. The backend ([`server/`](server), [`docs/SERVER.md`](docs/SERVER.md)) serves the control room: sources publish to its **relay** over a WebSocket, and it passes the stream to every HotFire viewer that connects, on any machine. Its **recorder** keeps every run, and its **API** serves them back.
 
 ```
  Game Master, DAQ bridge ── ws://host:8090/v1/publish ─▶ relay ─▶ ws://host:8090/v1/live ─▶ HotFire viewers
@@ -69,10 +69,12 @@ HotFire is a static site and the Game Master reaches only the tabs of its own br
 ```
 
 ```bash
-npm run relay        # or: docker compose up   (HOTFIRE_PUBLISH_TOKEN=… to require a token)
+npm run server       # relay :8090, recorder, API :8091; PGlite and a folder in .hotfire-data/, nothing to install
+npm run relay        # the relay alone
+docker compose up    # three containers, with PostgreSQL and MinIO   (HOTFIRE_PUBLISH_TOKEN=… to require a token)
 ```
 
-In the Game Master, **Relay server → Publish**; in HotFire, open `?source=ws://localhost:8090/v1/live`.
+In the Game Master, **Relay server → Publish**; in HotFire, open `?source=ws://localhost:8090/v1/live`. Afterwards, **Data source → Past runs → List**, then **Replay**.
 
 ![The Game Master's Relay server panel, publishing to ws://localhost:8090/v1/publish, beside HotFire's Data source panel showing the stream arriving from ws://localhost:8090/v1/live](docs/relay.png)
 
@@ -81,6 +83,13 @@ In the Game Master, **Relay server → Publish**; in HotFire, open `?source=ws:/
 - **Built for a control room.** Viewers can join mid-run and pick it up at the next sample. A viewer that falls 16 MiB behind is cut off (HotFire reconnects on its own) rather than sent a stream with a hole in it, and never slows the source. A publish token keeps strangers from publishing, one source cannot take over another's stream, and every refused message is answered with the reason. A HotFire tab that hears the Game Master both directly and through the relay takes it once.
 - **Observable.** `/healthz`, Prometheus `/metrics` (frames, bytes and samples in and out, refusals, slow viewers, the largest viewer backlog) and one JSON log line per event.
 - **Fast.** In a test, 30 s of the cryogenic engine (26 channels at 10 kHz) reach 4 viewers in about 0.4 s: 80 times real time, about 340 MB/s out, with everything in one Node process.
+
+![HotFire's Data source panel: Past runs lists a 19.5 s run of the 25 kN LOX/LH2 expander-cycle engine, with one firing, and a Replay button](docs/past-runs.png)
+
+- **Every run recorded, exactly.** The recorder is one more viewer of the relay. It keeps the samples as sent, in 1 s blocks with a SHA-256 each (a folder or S3), and the stand changes, phases, firings and gaps as rows (PGlite or PostgreSQL). What it missed (it joined late, lost the relay or restarted) is a gap with its exact sample range, and a restarted recorder picks the same run up again.
+- **Replayed through HotFire itself.** **Past runs** replays a run over the same protocol, with every stand change on its sample, so it goes through the same GPU pipeline and detector as the live run did; a run of another example engine reopens HotFire on that engine. A test sends the cryogenic engine from the Game Master's simulator through relay, recorder and API back into HotFire's hub, bit for bit.
+- **A REST API for everything else.** Runs a page at a time, with filters; each run's gaps, firings and events; samples raw or as min/max buckets for any range, so a one-sample spike always shows; an OpenAPI 3.1 document. A block that fails its checksum is never served, and the error says which. Bad requests get a 400 that says what is wrong.
+- **Runs anywhere.** One image, three roles; `docker compose up` runs them with PostgreSQL and MinIO, and CI runs the tests on both PGlite and PostgreSQL + MinIO, then the whole compose stack.
 
 Next for the backend: recording each firing (PostgreSQL and object storage), a REST API for past firings with replay in HotFire, a message broker between services, and the deployment files (Kubernetes and Terraform).
 
@@ -469,7 +478,7 @@ The tests are written to be read by an engineer who does not write WebGPU. Each 
 
 Expected values are either worked out by hand in the test file or come from a deliberately simple **float64 CPU reference** ([`src/testing/reference.ts`](src/testing/reference.ts)). The tests call the **production shaders**, with no mocks, through a thin wrapper ([`src/testing/gpu-kit.ts`](src/testing/gpu-kit.ts)).
 
-185 tests and 1385 checks in 23 suites ([`src/testing/specs/`](src/testing/specs)), plus the relay server's 8 tests. Highlights:
+185 tests and 1385 checks in 23 suites ([`src/testing/specs/`](src/testing/specs)), plus the backend's 15 (8 for the relay, 7 for recording and replay). Highlights:
 
 - **Numerical stability.** On a 10⁶ offset with σ = 1 noise, the naive float32 formula `E[x²] − E[x]²` returns a variance of 255,852,544. The shader's shifted Welford/Chan reduction matches float64 to 8 significant digits. The test shows both numbers.
 - **Parallel edge cases.** Window lengths of 1, 255, 256, 257, 4095, 4096, 4097 and 8193 (the workgroup and chunk boundaries). Ring buffers that wrap. Empty windows. Each of 4 channels in one dispatch must see only its own data.
@@ -480,6 +489,7 @@ Expected values are either worked out by hand in the test file or come from a de
 - **Game Master faults.** 19 of the 21 faults have a test (all but loose mount and lost film cooling). Each checks that the operator's clue really appears in the GPU's numbers, with the expected value worked out from the model's equations: e.g. a 781.25 Hz, 6 g tone gives an FFT peak of exactly 781.25 Hz at 6.00 g; a 30 % fuel clog at the filter lowers the injector pressure to Pc + 31·r², at the orifices it raises it to tank − 87·r²; throat erosion drops Pc by 1 / 1.10 while thrust stays put; 20 % helium in the ox line leaves the flowmeter reading about nominal (liquid ÷ 0.8) while Pc falls to 125 × liquid flow ÷ 151.
 - **Engine schematic.** All 16 of the biprop's raw channels are drawn on a part whose inspector lists them; every connection and failure-mode link points at something real; every set point, pressure drop and redline quoted in the explanations matches the shared operating point; line speed is exactly measured flow ÷ nominal, 0 for noise on a closed line, capped for a failed sensor.
 - **Relay server.** On real sockets, with the Game Master's link and HotFire's own client on either side ([`test/relay.test.ts`](test/relay.test.ts), 8 tests): the cryogenic engine arrives bit for bit with each stand change on its sample, and the viewer's heartbeat gets back; a viewer joining mid-run gets the stream, the merged stand state and the status; two sources share a viewer socket with each frame counted to its own stream; bad tokens, bad messages, partial samples and another source's stream id are refused with the reason; a source that disconnects ends its streams; a viewer that stops reading is cut off while another gets all 60 MB; and 30 s of the cryogenic engine reach 4 viewers more than 10 times faster than real time. HotFire takes a stream that arrives by two routes once, and hands it to the other route if its own goes quiet.
+- **Recording and replay.** End to end, with the real pieces ([`test/runs.test.ts`](test/runs.test.ts), 7 tests): the Game Master's simulator through relay, recorder and API back into HotFire's hub, bit for bit on all 26 channels with every stand change on its sample, and from part way with the stand state at that moment; raw samples and min/max buckets against a float64 reference, spike included; a block with one bit flipped is refused by name and stops a replay; a late join, a dropped connection and a recorder restart give gaps with their exact ranges; a run that ends while no recorder is running is closed; paging, filters and every error; the OpenAPI document against the routes served. CI runs them on PGlite and a folder, and again on PostgreSQL and MinIO.
 - **Ingest API.** The same numbers sent as CSV, TSV, JSON columns, records, rows, NDJSON, interleaved float32, planar uint16 and hand-built WAV files give the same samples. Every Game Master recording format reads back as the data it was made from. Channel names match however they are written; gaps hold the last value; bad stream fields are refused with a message naming them; replays are paced at their sample rate and an over-full live queue drops the oldest samples and counts them. On the GPU, engineering units pass through unchanged and counts are calibrated. A last test reads every source file and fails if HotFire, the Game Master and the relay server import each other.
 - **Operator console.** ARM is refused, naming what is missing, until every permissive is met, and the plumbing locks once armed. The valve opens exactly countdown × 20,000 samples after FIRE (plus any HOLD) and stays open exactly the loaded number of samples. HotFire's GPU sees Pc, thrust and O/F within 1–2 % of nominal. A 5-pulse train is 5 × 1,000 open samples, 3,000 apart. The post-fire purge reads 35 psia in both manifolds and the stand returns to SAFE after 3 s. A hard start aborts 0.5 ms after Pc first passes 160 psia, about 6 ms after T−0. No light aborts after exactly 0.35 s. A burnt-out thermocouple aborts after 100 ms, and with its redline inhibited the burn runs to the end. A vented tank falls to 14.7 + 235·e⁻⁴ psia in 6 s and refills at 60 psi/s. Losing the DAQ mid-countdown recycles it.
 - **The cryogenic engine.** At its rated point the GPU's derived channels match the design numbers worked out from the spec's constants within 1 %: MR 5.476, Isp 374.9 s, c* 2,294 m/s, the jacket's 3.18 MW, and both pumps' NPSP to 0.03 bar. Chill-down takes both pump inlets below their permissive temperatures, and Pc is within 5 % of 40 bar 1.5 s after the valves open. Two healthy firings raise no anomaly. Under the console ARM is refused while the LH2 bleed is shut, the bleeds close at T−0, and the valves open exactly countdown × 10,000 samples after FIRE. A warm fuel-pump inlet aborts the burn on the NPSP-F redline. Each of 15 injected failures opens its rule with the true cause likely.
@@ -538,7 +548,8 @@ npm run dev        # http://localhost:5173 (HotFire); /gamemaster.html (Game Mas
 npm test           # GPU unit tests in Node, writes TEST_REPORT.md
 npm run build      # static site in dist/
 npm run soak       # long-run memory and frame-time check (20 min; SOAK_MINUTES=60 for longer)
-npm run relay      # relay server on ws://localhost:8090 (docs/SERVER.md); or: docker compose up
+npm run server     # backend: relay ws://localhost:8090, API http://localhost:8091 (docs/SERVER.md)
+npm run relay      # the relay alone; or the whole backend in containers: docker compose up
 node examples/websocket-source.mjs   # example WebSocket source on ws://localhost:8080 (--csv, --rate, --port)
 ```
 
@@ -547,7 +558,7 @@ Then open `http://localhost:5173/?source=ws://localhost:8080` to watch the WebSo
 ### Browser notes
 
 - **WebGPU is required** for HotFire. Current Chrome or Edge on desktop is the safest choice. Safari 26+ and Firefox 141+ (on Windows) also have WebGPU. Without it the page says so instead of drawing. The Game Master does not need WebGPU.
-- **The Game Master and HotFire must be in the same browser**, because they talk over a `BroadcastChannel`, unless the Game Master publishes to the [relay server](#telemetry-backend-the-relay-server). HotFire and the full Game Master open as ordinary tabs, so they can share a window or be dragged apart to sit side by side; the compact console is a popup that expands into a tab. HotFire keeps taking data and detecting while its tab is hidden: a worker's timer, which browsers do not throttle, runs its GPU work 20 times a second until the tab is shown again.
+- **The Game Master and HotFire must be in the same browser**, because they talk over a `BroadcastChannel`, unless the Game Master publishes to the [relay server](#telemetry-backend-relay-recording-and-replay). HotFire and the full Game Master open as ordinary tabs, so they can share a window or be dragged apart to sit side by side; the compact console is a popup that expands into a tab. HotFire keeps taking data and detecting while its tab is hidden: a worker's timer, which browsers do not throttle, runs its GPU work 20 times a second until the tab is shown again.
 - **One viewer at a time** is best. Several viewers all run the full pipeline on the same GPU, which lowers the frame rate of each.
 - **WebSockets from the live site** must be `wss://`, except to `localhost`, because the site is served over `https`.
 
@@ -594,6 +605,7 @@ src/vendor/luacheck/         luacheck 1.2.0's checker, unchanged (MIT, its LICEN
 src/hotfire/                 the viewer: reads data, never makes it
   main.ts                    page, frame loop, data-source panel, health and "no data" display
   spec-view.ts               Edit tab: header, sub-tabs, channel tables, live checks
+  past-runs.ts               Data source → Past runs: the backend's recorded runs, replayed over its WebSocket
   ingest/                    transports (WebSocket, postMessage, BroadcastChannel, files),
                              adapter, decoders (CSV/TSV, JSON, NDJSON, binary, WAV),
                              channel-name matching, source hub, sample queue, window.HotFire API
@@ -644,11 +656,15 @@ src/gamemaster/              the simulator: makes data, never displays it
   sim/sim-prelude.lua        the Lua API models and symptom scripts call, the sequence, each failure's lifecycle
   sim/band-pass.ts           resonator for coloured noise
 
-server/                      the relay server (docs/SERVER.md): its own npm workspace, run by Node as TypeScript
+server/                      the backend (docs/SERVER.md): its own npm workspace, run by Node as TypeScript
   src/relay.ts               WebSocket relay: checks, passes on, late joins, slow viewers, /healthz, /metrics, /v1/streams
+  src/recorder.ts            records every stream the relay carries: blocks, events, firings, gaps, resuming after a restart
+  src/api.ts                 REST API for past runs and their samples, and replays over the ingest protocol
+  src/openapi.ts             the API's OpenAPI 3.1 document
+  src/store/                 the database (PGlite or PostgreSQL), the block store (a folder or S3), sample decoding
   src/metrics.ts             a small Prometheus registry
-  src/main.ts                configuration from the environment, JSON logs, clean shutdown
-  Dockerfile                 the relay image (docker-compose.yml at the root runs it)
+  src/main.ts                roles (relay, recorder, api, all), configuration from the environment, JSON logs, clean shutdown
+  Dockerfile                 the backend image (docker-compose.yml at the root runs it with PostgreSQL and MinIO)
 
 examples/                    a WebSocket source (Node) and a postMessage source (page)
 public/icon-*.svg            the tab icons: the Schematic tab's drawing on flame orange (HotFire) and console blue (Game Master)
@@ -656,12 +672,13 @@ public/examples/             the solid motor's example recordings (healthy, and 
                              its drawing as a draw.io file
 scripts/solid-recording.mjs  writes those recordings
 docs/API.md                  ingest API reference
-docs/SERVER.md               the relay server: endpoints, guarantees, refusals, configuration, metrics
+docs/SERVER.md               the backend: relay, recorder, API, storage, configuration, metrics
 docs/FAILURES.md             failure-library format and the Lua API its checks and tests call
 docs/SIMULATION.md           simulation format and the Lua API of models and symptom scripts
 src/testing/                 harness, CPU reference, GPU test kit, specs
 test/gpu.test.ts             Vitest entry point (Node + Dawn)
 test/relay.test.ts           the relay server's tests, on real sockets
+test/runs.test.ts            recording and replay, end to end (PGlite and a folder; PostgreSQL and MinIO in CI)
 test/soak.ts                 long-run soak test (npm run soak)
 ```
 

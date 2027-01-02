@@ -3,3 +3,4 @@ dist/
 /TEST_REPORT.md
 .claude/
 *.log
+.hotfire-data/

@@ -1,4 +1,4 @@
-# The relay image needs only these; everything else stays out of the build context.
+# The backend image needs only these; everything else stays out of the build context.
 *
 !package.json
 !package-lock.json

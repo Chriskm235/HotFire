@@ -1,7 +1,7 @@
 {
   "name": "hotfire-server",
   "version": "0.1.0",
-  "description": "HotFire's telemetry backend: a WebSocket relay between data sources and HotFire viewers.",
+  "description": "HotFire telemetry backend: a WebSocket relay, a recorder and a REST API for recorded runs.",
   "type": "module",
   "private": true,
   "license": "MIT",
@@ -13,9 +13,13 @@
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1200.0",
+    "@electric-sql/pglite": "^0.6.4",
+    "pg": "^8.23.1",
     "ws": "^8.23.4"
   },
   "devDependencies": {
+    "@types/pg": "^8.23.1",
     "@types/ws": "^8.18.2"
   }
 }

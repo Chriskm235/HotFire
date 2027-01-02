@@ -14,8 +14,9 @@
  *    a binary frame belongs to the stream announced last on that socket, so before a frame of a different stream
  *    the relay repeats that stream's `stream` message (a repeat is a no-op to HotFire, it only switches the
  *    socket's current stream);
- *  - a viewer that joins mid-run gets each live stream's `stream` message, its stand state so far (merged, as
- *    HotFire merges it) and its latest `status`, so it picks the run up at the next sample;
+ *  - a viewer that joins mid-run gets each live stream's `stream` message (with `relay.samplesBefore`, the samples
+ *    it missed), its stand state so far (merged, as HotFire merges it) and its latest `status`, so it picks the
+ *    run up at the next sample;
  *  - a viewer that falls too far behind is disconnected (1013, try again) rather than sent a stream with a hole in
  *    it; HotFire reconnects on its own and picks the run up again;
  *  - /healthz, /metrics (Prometheus) and /v1/streams (the live streams, as JSON) over plain HTTP.
@@ -168,7 +169,8 @@ export async function startRelay(opts: RelayOptions = {}): Promise<Relay> {
   const catchUp = (v: Viewer) => {
     const live = [...streams.values()].sort((a, b) => a.startedAt - b.startedAt);
     for (const s of live) {
-      sendText(v, s.text);
+      // the one place a stream message says how far the stream has got: a recorder places what follows by it
+      sendText(v, JSON.stringify({ ...JSON.parse(s.text), relay: { samplesBefore: s.samples } }));
       v.current = s.id;
       if (s.stand) sendText(v, JSON.stringify({ hotfire: 1, type: 'state', stream: s.id, ...s.stand }));
       if (s.status) sendText(v, s.status);
@@ -251,9 +253,19 @@ export async function startRelay(opts: RelayOptions = {}): Promise<Relay> {
     if (s.publisher !== p) return refuse(p, 'stream-taken', `stream "${id}" belongs to another source`, id);
     const out = m.stream === id ? text : JSON.stringify({ ...m, stream: id });
     switch (m.type) {
-      case 'samples':
+      case 'samples': {
         if ('data' in m) return refuse(p, 'binary-in-json', 'send binary samples as binary frames, not in JSON', id);
+        const n = Array.isArray(m.rows)
+          ? m.rows.length
+          : Array.isArray(m.records)
+            ? m.records.length
+            : m.columns && typeof m.columns === 'object'
+              ? Math.max(0, ...Object.values(m.columns as Record<string, { length?: number }>).map((c) => c?.length ?? 0))
+              : 0;
+        s.samples += n;
+        samplesIn.inc(n);
         break;
+      }
       case 'status':
         s.status = out;
         break;

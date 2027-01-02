@@ -49,6 +49,12 @@ const toPage = (m: WorkerToPage, transfer: Transferable[] = [], to?: MessagePort
 let sim: SpecSimulator | null = null;
 let stand: StandConsole | null = null;
 let spec: EngineSpec | null = null;
+/** SHA-256 of the spec as the page sent it, so a recording can be traced to the exact version. */
+let specHash: string | null = null;
+const sha256Hex = async (text: string) => {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
+};
 let running = true;
 /** The stream while the engine is on; null while it is off, when nothing is sent. */
 let streamId: string | null = null;
@@ -88,6 +94,7 @@ async function onPage(m: FromPage, from?: MessagePort) {
   if (m.type === 'init') {
     if (spec) return; // another page of a running SharedWorker: it hears the state like the others
     spec = m.spec;
+    specHash = await sha256Hex(JSON.stringify(spec));
     if (!(await makeSim())) return;
     loop();
     drain();
@@ -135,6 +142,9 @@ function loop() {
     dtype: 'float32',
     layout: 'planar',
     pacing: 'live',
+    // for a recorder: which spec (and exact version) made this run, and which channel is the firing command
+    spec: { id: s.spec.id, name: s.spec.name, ...(specHash ? { hash: specHash } : {}) },
+    ...(s.spec.roles.firingCommand && s.sensors.some((c) => c.id === s.spec.roles.firingCommand) ? { firing: s.spec.roles.firingCommand } : {}),
   });
   const postState = (st: StandSnapshot) => streamId && post({ hotfire: 1, type: 'state', stream: streamId, stand: st.stand, valves: st.valves });
 

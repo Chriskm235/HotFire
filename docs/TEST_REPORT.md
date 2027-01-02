@@ -1,7 +1,7 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2027-01-02T03:55:50.360Z
+- Date: 2027-01-02T04:39:55.972Z
 - Result: **185 / 185 tests passed** (1385 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
@@ -1094,16 +1094,16 @@ _With a relay server, a HotFire tab can hear the Game Master twice: directly on 
 | samples after the takeover | [4, 4] | [4, 4] | exact | PASS |
 | an end from the old route does not end it | none | none | exact | PASS |
 
-### ✅ HotFire, the Game Master and the relay server never import each other: they meet only in src/shared/
+### ✅ HotFire, the Game Master and the backend server never import each other: they meet only in src/shared/
 
 _HotFire must work with any data source, the Game Master must be replaceable by a real DAQ, and the relay must pass on any source. This reads every import line of the three, so the separation cannot erode unnoticed._
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| files found | true | 80 | — | PASS |
+| files found | true | 87 | — | PASS |
 | imports that cross between HotFire, the Game Master and the relay (shared may import only shared) | none | none | exact | PASS |
 
-> Read 80 files (46 HotFire, 12 Game Master, 3 relay server, 19 shared) and 263 relative imports.
+> Read 87 files (47 HotFire, 12 Game Master, 9 backend server, 19 shared) and 280 relative imports.
 
 ## 11 · Timeline: the whole run as block summaries, and scrubbing back through it
 
@@ -2090,12 +2090,12 @@ _The detector runs once per 100 ms monitor window on the main thread. All of a w
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| the solid motor: under 2 ms per window | true | 0.083 ms | — | PASS |
-| the biprop: under 2 ms per window | true | 0.472 ms | — | PASS |
+| the solid motor: under 2 ms per window | true | 0.068 ms | — | PASS |
+| the biprop: under 2 ms per window | true | 0.323 ms | — | PASS |
 
-> 0.083 ms per window for 13 rules and 11 channels
+> 0.068 ms per window for 13 rules and 11 channels
 
-> 0.472 ms per window for the biprop's 83 rules and 19 channels
+> 0.323 ms per window for the biprop's 83 rules and 19 channels
 
 ## 18 · Game Master simulation from an engine spec
 
@@ -2244,12 +2244,12 @@ _The Game Master runs in a worker and streams live. A second of the solid motor 
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| under 100 ms per simulated second | true | 11.2 ms | — | PASS |
-| the biprop: under 300 ms per simulated second | true | 93.4 ms | — | PASS |
+| under 100 ms per simulated second | true | 8.7 ms | — | PASS |
+| the biprop: under 300 ms per simulated second | true | 66.1 ms | — | PASS |
 
-> 11.2 ms of work per simulated second
+> 8.7 ms of work per simulated second
 
-> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 93.4 ms of work per simulated second
+> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 66.1 ms of work per simulated second
 
 ## 19 · Failure library and simulation editor
 
