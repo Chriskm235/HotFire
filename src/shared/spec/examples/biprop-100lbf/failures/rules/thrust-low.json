@@ -1,0 +1,34 @@
+{
+  "id": "thrust-low",
+  "part": "stand",
+  "title": "Thrust low for the chamber pressure",
+  "channels": ["LC_F", "PC"],
+  "needs": ["PC", "FM_OX", "FM_FU", "FV_CMD", "LC_F", "P_CELL", "PT_OX", "PT_FU", "TC_WALL"],
+  "persist": 0.3,
+  "candidates": [
+    {
+      "mode": "vacuum-pump",
+      "because": "back-pressure in a cell whose pumps stopped pushes against the nozzle exit"
+    },
+    {
+      "mode": "sensor-bias",
+      "on": "LC_F",
+      "because": "wrong calibration coefficients on LC-F make it read steadily wrong"
+    },
+    {
+      "mode": "sensor-drift",
+      "on": "LC_F",
+      "because": "LC-F creeping away from the truth would read wrong while the physics is fine"
+    },
+    {
+      "mode": "sensor-bias",
+      "on": "PC",
+      "because": "wrong calibration coefficients on PC make it read steadily wrong"
+    },
+    {
+      "mode": "sensor-drift",
+      "on": "PC",
+      "because": "PC creeping away from the truth would read wrong while the physics is fine"
+    }
+  ]
+}

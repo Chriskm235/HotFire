@@ -6,7 +6,7 @@ import { SchematicFormulas, formulaEnv, homeOf, inspectOf, linksOf, validateSche
 import type { EngineSpec, SchematicDef } from '../../shared/spec/types';
 import { exportDrawio, importDrawio, parseXml } from '../../hotfire/schematic/drawio';
 import { schematicSvg } from '../../hotfire/schematic/draw';
-import solidJson from '../../shared/spec/examples/solid-motor.hotfire.json';
+import { SOLID_JSON as solidJson } from '../../shared/spec/examples';
 import solidDrawio from '../../../public/examples/solid-motor.drawio?raw';
 
 /**

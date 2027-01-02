@@ -7,7 +7,7 @@ import type { Anomaly, DetectorEvent } from '../../hotfire/detect/detector';
 import type { WindowStats } from '../../hotfire/gpu/kernels/finalize';
 import { checkFailures } from '../../hotfire/detect/lua-host';
 import { SpecDetector } from '../../hotfire/detect/spec-detector';
-import solidJson from '../../shared/spec/examples/solid-motor.hotfire.json';
+import { SOLID_JSON as solidJson } from '../../shared/spec/examples';
 import { BIPROP } from '../../shared/channels';
 import { FEED_MODEL, NOMINAL, nominalPerformance } from '../../shared/operating-point';
 

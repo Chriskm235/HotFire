@@ -1,0 +1,41 @@
+{
+  "id": "leak",
+  "name": "Propellant leak",
+  "category": "Feed system",
+  "summary": "Propellant escapes into the vacuum cell, either from the feed line (always) or from the injector manifold (only while the valve is open).",
+  "symptoms": {
+    "clues": "Feed-line leak: the flowmeter reads flow with the valve shut, the run tank sags and P-CELL rises between firings. Manifold leak: the flowmeter looks normal but Pc, thrust, Isp and c* are low for the metered flow, and P-CELL runs high.",
+    "params": [
+      {
+        "label": "Propellant",
+        "key": "side",
+        "type": "choice",
+        "default": "ox",
+        "options": [
+          { "label": "Oxidiser (MON-3)", "value": "ox" },
+          { "label": "Fuel (MMH)", "value": "fu" }
+        ]
+      },
+      {
+        "label": "Location",
+        "key": "location",
+        "type": "choice",
+        "default": "feed",
+        "options": [
+          { "label": "Feed line (upstream of main valve)", "value": "feed" },
+          { "label": "Injector manifold (downstream)", "value": "manifold" }
+        ]
+      },
+      {
+        "label": "Leak rate",
+        "unit": "g/s",
+        "key": "rate",
+        "type": "number",
+        "min": 1,
+        "max": 40,
+        "step": 1,
+        "default": 12
+      }
+    ]
+  }
+}

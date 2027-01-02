@@ -1,0 +1,62 @@
+[
+  {
+    "sensor": "IGN_CMD",
+    "part": "firing",
+    "label": ["IGN", "CMD"],
+    "x": 375,
+    "y": 50,
+    "value": "below",
+    "states": ["SAFE", "FIRE"]
+  },
+  {
+    "sensor": "PC",
+    "part": "motor",
+    "x": 340,
+    "y": 150,
+    "tap": [340, 190]
+  },
+  {
+    "sensor": "ACC_AX",
+    "part": "motor",
+    "label": ["ACC", "AX/RD"],
+    "also": "ACC_RAD",
+    "x": 480,
+    "y": 150,
+    "tap": [480, 190],
+    "rms": true
+  },
+  {
+    "sensor": "TC_FWD",
+    "part": "motor",
+    "x": 290,
+    "y": 315,
+    "tap": [290, 270],
+    "value": "below",
+    "heat": { "cold": 20, "hot": 200 }
+  },
+  {
+    "sensor": "TC_AFT",
+    "part": "motor",
+    "x": 560,
+    "y": 315,
+    "tap": [560, 270],
+    "value": "below"
+  },
+  {
+    "sensor": "TC_NOZ",
+    "part": "nozzle",
+    "x": 680,
+    "y": 315,
+    "tap": [680, 262],
+    "value": "below"
+  },
+  {
+    "sensor": "LC_F",
+    "part": "cell",
+    "x": 175,
+    "y": 315,
+    "tap": [175, 250],
+    "value": "below"
+  },
+  { "sensor": "P_AMB", "part": "bay", "x": 900, "y": 140, "value": "below" }
+]

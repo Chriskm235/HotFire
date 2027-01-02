@@ -6,8 +6,8 @@
  * A saved spec that no longer passes the checks is set aside with its problems shown, rather
  * than half-loaded.
  */
-import bipropJson from './examples/biprop-100lbf.hotfire.json';
-import solidJson from './examples/solid-motor.hotfire.json';
+import { BIPROP_JSON as bipropJson } from './examples';
+import { SOLID_JSON as solidJson } from './examples';
 import { ChannelSet } from './channel-set';
 import type { EngineSpec } from './types';
 import { serializeBundle, validateSpec } from './validate';

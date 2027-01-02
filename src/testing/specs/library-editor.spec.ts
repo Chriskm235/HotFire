@@ -18,8 +18,8 @@ import { episodeWords } from '../../shared/spec/failures';
 import { ChannelSet } from '../../shared/spec/channel-set';
 import type { EngineSpec } from '../../shared/spec/types';
 import { validateSpec } from '../../shared/spec/validate';
-import bipropJson from '../../shared/spec/examples/biprop-100lbf.hotfire.json';
-import solidJson from '../../shared/spec/examples/solid-motor.hotfire.json';
+import { BIPROP_JSON as bipropJson } from '../../shared/spec/examples';
+import { SOLID_JSON as solidJson } from '../../shared/spec/examples';
 
 const fresh = (): EngineSpec => JSON.parse(JSON.stringify(bipropJson)) as EngineSpec;
 const problems = (spec: EngineSpec) => validateSpec(spec).errors.join(' | ') || 'none';

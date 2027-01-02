@@ -1,0 +1,12 @@
+{
+  "id": "sensor-frozen",
+  "name": "Sensor frozen",
+  "category": "Sensors & DAQ",
+  "summary": "The channel repeats one value exactly: a stuck transducer or a channel the DAQ stopped updating.",
+  "symptoms": {
+    "clues": "A perfectly flat trace (σ = 0) that no longer follows the burn, while the other channels move.",
+    "params": [
+      { "label": "Sensor", "key": "channel", "type": "channel", "default": "PC" }
+    ]
+  }
+}

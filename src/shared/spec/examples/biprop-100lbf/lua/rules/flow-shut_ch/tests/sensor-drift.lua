@@ -1,0 +1,1 @@
+return sensorVerdict(function() local rise = slope('P_CELL', 1) if rise ~= nil and rise > 0.1 then return 'P-CELL is rising (' .. fmt(rise, 2) .. ' torr/s): propellant really is escaping' end if m('PC') > 10 then return 'Pc ' .. f1(m('PC')) .. ' psia: propellant really is flowing' end end)

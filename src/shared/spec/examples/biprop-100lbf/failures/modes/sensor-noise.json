@@ -1,0 +1,32 @@
+{
+  "id": "sensor-noise",
+  "name": "Ground loop / EMI pickup",
+  "category": "Sensors & DAQ",
+  "summary": "A ground loop or a nearby power cable puts mains hum and broadband noise on the channel.",
+  "symptoms": {
+    "clues": "σ on one channel jumps while its mean stays the same. The trace thickens with a regular ripple at the mains frequency and its 3rd harmonic.",
+    "params": [
+      { "label": "Sensor", "key": "channel", "type": "channel", "default": "LC_F" },
+      {
+        "label": "Amplitude",
+        "unit": "% of span",
+        "key": "amplitude",
+        "type": "number",
+        "min": 0.2,
+        "max": 10,
+        "step": 0.1,
+        "default": 2
+      },
+      {
+        "label": "Mains frequency",
+        "key": "hz",
+        "type": "choice",
+        "default": "60",
+        "options": [
+          { "label": "60 Hz", "value": "60" },
+          { "label": "50 Hz", "value": "50" }
+        ]
+      }
+    ]
+  }
+}

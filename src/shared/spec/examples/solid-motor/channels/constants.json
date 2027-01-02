@@ -1,0 +1,38 @@
+[
+  {
+    "id": "throatArea",
+    "unit": "m²",
+    "value": 0.00034,
+    "description": "Nozzle throat area (Dt ≈ 20.8 mm)"
+  },
+  {
+    "id": "minPc",
+    "unit": "psia",
+    "value": 50,
+    "description": "Below this chamber pressure the motor counts as not burning and Cf reads 0"
+  },
+  {
+    "id": "psiToPa",
+    "unit": "Pa/psi",
+    "value": 6894.757293168,
+    "description": "One psi in pascals"
+  },
+  {
+    "id": "kPaToPsi",
+    "unit": "psi/kPa",
+    "value": 0.1450377377,
+    "description": "One kilopascal in psi"
+  },
+  {
+    "id": "lbfPerN",
+    "unit": "lbf/N",
+    "value": 0.2248089431,
+    "description": "One newton in pounds-force"
+  },
+  {
+    "id": "pcNominal",
+    "unit": "psia",
+    "value": 780,
+    "description": "Chamber pressure in the steady part of the burn: full plume brightness on the schematic."
+  }
+]

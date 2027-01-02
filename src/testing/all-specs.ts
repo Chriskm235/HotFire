@@ -19,5 +19,6 @@ import { simulationSuite } from './specs/simulation.spec';
 import { libraryEditorSuite } from './specs/library-editor.spec';
 import { luaProjectSuite } from './specs/lua-project.spec';
 import { triggersSuite } from './specs/triggers.spec';
+import { specProjectSuite } from './specs/spec-project.spec';
 
-export const ALL_SUITES = [calibrateSuite, derivedSuite, statsSuite, decimateSuite, fftSuite, finalizeSuite, pipelineSuite, faultsSuite, schematicSuite, ingestSuite, timelineSuite, consoleSuite, standSuite, detectSuite, engineSpecSuite, schematicSpecSuite, failuresSpecSuite, simulationSuite, libraryEditorSuite, luaProjectSuite, triggersSuite];
+export const ALL_SUITES = [calibrateSuite, derivedSuite, statsSuite, decimateSuite, fftSuite, finalizeSuite, pipelineSuite, faultsSuite, schematicSuite, ingestSuite, timelineSuite, consoleSuite, standSuite, detectSuite, engineSpecSuite, schematicSpecSuite, failuresSpecSuite, simulationSuite, libraryEditorSuite, luaProjectSuite, triggersSuite, specProjectSuite];

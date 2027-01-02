@@ -1,0 +1,173 @@
+[
+  {
+    "id": "bay",
+    "name": "Test bay",
+    "label": "TEST BAY",
+    "symbol": "enclosure",
+    "x": 20,
+    "y": 100,
+    "w": 960,
+    "h": 260,
+    "description": "The bay the motor fires in, open to the atmosphere at the nozzle end.",
+    "notes": [
+      "P-AMB reads the bay’s ambient pressure. The thrust coefficient uses it: Cf = F / (Pc · At) is only meaningful against the ambient the nozzle exhausts into."
+    ],
+    "inspect": ["P_AMB"]
+  },
+  {
+    "id": "power",
+    "name": "Stand power (28 VDC)",
+    "label": "28 VDC",
+    "symbol": "box",
+    "x": 40,
+    "y": 30,
+    "w": 110,
+    "h": 40,
+    "sublabel": "stand power",
+    "description": "The stand’s 28 V supply for the firing box and the DAQ."
+  },
+  {
+    "id": "firing",
+    "name": "Firing box",
+    "label": "Firing box",
+    "symbol": "box",
+    "faults": ["firing-circuit"],
+    "x": 200,
+    "y": 30,
+    "w": 130,
+    "h": 40,
+    "sublabel": "arm · fire",
+    "description": "Arms the igniter circuit and fires it on command. IGN-CMD is its fire output, read back by the DAQ.",
+    "notes": [
+      "IGN-CMD going high is T-0 for the burn. The motor lights a few tenths of a second later, when the igniter’s charge has pressurised the grain.",
+      "IGN-CMD high with no rise in PC is a hang-fire: keep the bay closed."
+    ],
+    "inspect": ["IGN_CMD"]
+  },
+  {
+    "id": "igniter",
+    "name": "Igniter",
+    "symbol": "igniter",
+    "faults": ["igniter", "firing-circuit"],
+    "x": 236,
+    "y": 140,
+    "w": 56,
+    "h": 28,
+    "caption": "Igniter",
+    "captionAt": "left",
+    "description": "A pyrotechnic igniter through the forward closure. It lights the whole grain surface at once.",
+    "notes": ["No sensor of its own: the chamber-pressure rise after IGN-CMD shows that it worked."],
+    "inspect": ["IGN_CMD", "PC"],
+    "inspectNote": "The igniter is seen through its command and the chamber pressure it raises."
+  },
+  {
+    "id": "motor",
+    "name": "98 mm motor (AP / HTPB)",
+    "label": "98 mm motor",
+    "symbol": "motor",
+    "faults": ["insulation-breach", "sensor-bias", "sensor-open"],
+    "x": 230,
+    "y": 190,
+    "w": 400,
+    "h": 80,
+    "sublabel": "AP / HTPB",
+    "heat": { "sensor": "TC_AFT", "cold": 20, "hot": 250 },
+    "description": "The motor case, with the propellant grain inside, closed at the forward end. Chamber pressure is measured through the forward closure.",
+    "notes": [
+      "Chamber pressure rises to about 780 psia and stays roughly level while the grain burns, then tails off at burnout. PC redline: 1150 psia.",
+      "The case heats from the inside as the liner and insulation char: TC-FWD and TC-AFT climb through the burn and keep climbing after it (heat soak). TC-AFT redline: 250 °C.",
+      "ACC-AX and ACC-RAD on the forward closure: combustion instability shows as a narrow line in ACC-RAD’s spectrum."
+    ],
+    "inspect": ["PC", "TC_FWD", "TC_AFT", "ACC_AX", "ACC_RAD"]
+  },
+  {
+    "id": "nozzle",
+    "name": "Nozzle",
+    "label": "Nozzle",
+    "symbol": "nozzle",
+    "faults": ["throat-erosion"],
+    "x": 630,
+    "y": 190,
+    "w": 90,
+    "h": 80,
+    "heat": { "sensor": "TC_NOZ", "cold": 20, "hot": 900 },
+    "description": "A graphite throat in a steel housing. It turns chamber pressure into thrust.",
+    "notes": [
+      "Cf = F / (Pc · At): the thrust coefficient, computed per sample on the GPU. It should sit near 1.4–1.6 while firing; a drop means throat erosion or a leak.",
+      "TC-NOZ on the housing. TC-NOZ redline: 900 °C."
+    ],
+    "inspect": ["TC_NOZ", "CF", "PC"]
+  },
+  {
+    "id": "plume",
+    "name": "Plume",
+    "symbol": "plume",
+    "x": 720,
+    "y": 180,
+    "w": 220,
+    "h": 100,
+    "partOf": "nozzle",
+    "level": "PC / pcNominal"
+  },
+  {
+    "id": "cell",
+    "name": "Load cell",
+    "label": "LC",
+    "symbol": "loadcell",
+    "faults": ["loadcell", "sensor-frozen"],
+    "x": 150,
+    "y": 210,
+    "w": 50,
+    "h": 40,
+    "description": "A compression load cell between the motor’s forward closure and the thrust wall.",
+    "notes": [
+      "The motor pushes forward, so thrust loads the cell in compression. F (lbf) is the same reading in pounds-force, converted on the GPU."
+    ],
+    "inspect": ["LC_F", "F_LBF"]
+  },
+  {
+    "id": "stand",
+    "name": "Thrust wall",
+    "symbol": "mount",
+    "x": 110,
+    "y": 180,
+    "w": 24,
+    "h": 100,
+    "caption": "Thrust wall",
+    "description": "The fixed wall the load cell reacts against.",
+    "notes": [
+      "Everything the load cell reads goes into this wall. A soft or loose mount shows as ringing in LC-F and ACC-AX at ignition."
+    ],
+    "inspect": ["LC_F", "ACC_AX"],
+    "inspectNote": "The wall has no sensor of its own; the load path is read by the load cell and the axial accelerometer."
+  },
+  {
+    "id": "daq",
+    "name": "DAQ",
+    "label": "DAQ",
+    "symbol": "box",
+    "faults": ["daq-fault", "sensor-frozen"],
+    "x": 420,
+    "y": 30,
+    "w": 170,
+    "h": 40,
+    "sublabel": "9 ch · 1 kHz",
+    "compact": true,
+    "description": "Samples every sensor at 1 kHz and streams the counts to the viewer.",
+    "inspect": ["PC", "LC_F", "TC_FWD", "TC_AFT", "TC_NOZ", "ACC_AX", "ACC_RAD", "P_AMB", "IGN_CMD"]
+  },
+  {
+    "id": "gpu",
+    "name": "GPU viewer",
+    "label": "GPU viewer",
+    "symbol": "box",
+    "x": 680,
+    "y": 30,
+    "w": 140,
+    "h": 40,
+    "sublabel": "WebGPU",
+    "accent": "signal",
+    "description": "HotFire: calibrates, derives Cf and F (lbf), and reduces every channel on the GPU.",
+    "inspect": ["CF", "F_LBF"]
+  }
+]

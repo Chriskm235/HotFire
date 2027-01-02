@@ -1,0 +1,22 @@
+{
+  "id": "sensor-open",
+  "name": "Sensor open circuit",
+  "category": "Sensors & DAQ",
+  "summary": "A broken wire or dead transducer: the channel pins to one end of its range.",
+  "symptoms": {
+    "clues": "The channel jumps to a flat line at the top or bottom of its range with no noise, whatever the motor does.",
+    "params": [
+      { "label": "Sensor", "key": "channel", "type": "channel", "default": "TC_NOZ" },
+      {
+        "label": "Fails to",
+        "key": "rail",
+        "type": "choice",
+        "default": "high",
+        "options": [
+          { "label": "Top of the range (thermocouple burn-out)", "value": "high" },
+          { "label": "Bottom of the range", "value": "low" }
+        ]
+      }
+    ]
+  }
+}

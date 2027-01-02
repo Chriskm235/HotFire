@@ -1,0 +1,21 @@
+{
+  "id": "slow-cutoff",
+  "part": "valve",
+  "title": "Chamber pressure decays slowly after cutoff",
+  "channels": ["PC", "FV_CMD"],
+  "needs": ["PC", "FM_OX", "FM_FU", "FV_CMD", "LC_F", "P_CELL", "PT_OX", "PT_FU", "TC_WALL"],
+  "persist": 0,
+  "clear": 0.05,
+  "hold": 0,
+  "candidates": [
+    {
+      "mode": "valve",
+      "because": "a main valve that strokes slowly keeps passing propellant for tens of milliseconds after the command"
+    },
+    {
+      "mode": "sensor-stuck",
+      "on": "PC",
+      "because": "a frozen Pc transducer holds its last firing value"
+    }
+  ]
+}

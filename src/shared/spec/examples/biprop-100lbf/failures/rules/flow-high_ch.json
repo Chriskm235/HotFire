@@ -1,0 +1,33 @@
+{
+  "id": "flow-high:{ch}",
+  "part": "{feed}",
+  "title": "{Side} flow high",
+  "each": ["FM_OX", "FM_FU"],
+  "vars": {
+    "FM_OX": { "side": "ox", "Side": "Ox", "feed": "feed-ox", "tank": "tank-ox" },
+    "FM_FU": { "side": "fuel", "Side": "Fuel", "feed": "feed-fu", "tank": "tank-fu" }
+  },
+  "channels": ["{ch}"],
+  "needs": ["PC", "FM_OX", "FM_FU", "FV_CMD", "LC_F", "P_CELL", "PT_OX", "PT_FU", "TC_WALL"],
+  "persist": 0.3,
+  "candidates": [
+    {
+      "mode": "leak",
+      "because": "a leak downstream of the flowmeter adds to the metered flow"
+    },
+    {
+      "mode": "regulator",
+      "because": "a regulator that fails open moves the {side} tank pressure, and the flow follows √ΔP"
+    },
+    {
+      "mode": "sensor-bias",
+      "on": "{ch}",
+      "because": "wrong calibration coefficients on {tag} make it read steadily wrong"
+    },
+    {
+      "mode": "sensor-drift",
+      "on": "{ch}",
+      "because": "{tag} creeping away from the truth would read wrong while the physics is fine"
+    }
+  ]
+}

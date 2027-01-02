@@ -1,0 +1,23 @@
+{
+  "id": "noisy:{ch}",
+  "sensor": true,
+  "title": "{tag} unusually noisy",
+  "each": ["FM_OX", "FM_FU"],
+  "channels": ["{ch}"],
+  "persist": 0.5,
+  "clear": 1.5,
+  "candidates": [
+    {
+      "mode": "cavitation",
+      "because": "vapour bubbles forming and collapsing in a feed line crackle near 5.5 kHz"
+    },
+    {
+      "mode": "gas-ingestion",
+      "because": "helium in a propellant line makes combustion rough and Pc drop out"
+    },
+    {
+      "mode": "sensor-noise",
+      "because": "a ground loop or a nearby power cable adds hum and noise to one channel"
+    }
+  ]
+}

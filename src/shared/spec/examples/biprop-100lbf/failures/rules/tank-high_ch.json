@@ -1,0 +1,29 @@
+{
+  "id": "tank-high:{ch}",
+  "part": "{tank}",
+  "title": "{Side} run-tank pressure high",
+  "each": ["PT_OX", "PT_FU"],
+  "vars": {
+    "PT_OX": { "side": "ox", "Side": "Ox", "feed": "feed-ox", "tank": "tank-ox" },
+    "PT_FU": { "side": "fuel", "Side": "Fuel", "feed": "feed-fu", "tank": "tank-fu" }
+  },
+  "channels": ["{ch}"],
+  "needs": ["PC", "FM_OX", "FM_FU", "FV_CMD", "LC_F", "P_CELL", "PT_OX", "PT_FU", "TC_WALL"],
+  "persist": 0.5,
+  "candidates": [
+    {
+      "mode": "regulator",
+      "because": "a regulator that fails open lets tank pressure creep up"
+    },
+    {
+      "mode": "sensor-bias",
+      "on": "{ch}",
+      "because": "wrong calibration coefficients on {tag} make it read steadily wrong"
+    },
+    {
+      "mode": "sensor-drift",
+      "on": "{ch}",
+      "because": "{tag} creeping away from the truth would read wrong while the physics is fine"
+    }
+  ]
+}

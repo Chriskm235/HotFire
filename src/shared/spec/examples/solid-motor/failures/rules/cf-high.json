@@ -1,0 +1,23 @@
+{
+  "id": "cf-high",
+  "part": "nozzle",
+  "title": "Thrust coefficient above its band",
+  "channels": ["CF", "PC", "LC_F"],
+  "persist": 0.3,
+  "candidates": [
+    {
+      "mode": "throat-erosion",
+      "because": "a wider throat lowers Pc more than thrust, so F ÷ (Pc · At) with the original At rises"
+    },
+    {
+      "mode": "loadcell",
+      "on": "LC_F",
+      "because": "a load cell reading high raises F, and Cf with it"
+    },
+    {
+      "mode": "sensor-bias",
+      "on": "PC",
+      "because": "a Pc transducer reading low shrinks the divisor of Cf"
+    }
+  ]
+}

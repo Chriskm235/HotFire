@@ -1,0 +1,26 @@
+[
+  {
+    "id": "CF",
+    "name": "Thrust coefficient",
+    "tag": "Cf",
+    "unit": "",
+    "group": "performance",
+    "expression": "LC_F / ((PC - P_AMB * kPaToPsi) * psiToPa * throatArea)",
+    "when": "PC >= minPc",
+    "redline": { "hi": 2 },
+    "expected": {
+      "firing": { "value": 1.45, "tolerance": 0.12 }
+    },
+    "display": { "decimals": 3, "minHalfSpan": 0.02 },
+    "description": "Cf = F / (Pc,gauge · At). A falling Cf with steady Pc points at the nozzle (erosion, a cracked insert); a jump points at the load cell."
+  },
+  {
+    "id": "F_LBF",
+    "name": "Thrust in pounds-force",
+    "tag": "F (lbf)",
+    "unit": "lbf",
+    "group": "performance",
+    "expression": "LC_F * lbfPerN",
+    "display": { "decimals": 0, "minHalfSpan": 5 }
+  }
+]

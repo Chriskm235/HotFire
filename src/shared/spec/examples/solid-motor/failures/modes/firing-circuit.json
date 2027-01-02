@@ -1,0 +1,10 @@
+{
+  "id": "firing-circuit",
+  "name": "Firing circuit open",
+  "category": "Facility",
+  "summary": "The fire command never reaches the igniter: a safe/arm switch, a relay or the firing line.",
+  "symptoms": {
+    "clues": "The fire command comes on and nothing happens at all: no igniter pop on PC, no pressure rise, no thrust.",
+    "timing": { "endAtShutdown": true }
+  }
+}

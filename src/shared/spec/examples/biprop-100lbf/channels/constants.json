@@ -1,0 +1,34 @@
+[
+  {
+    "id": "throatArea",
+    "unit": "m²",
+    "value": 0.00028,
+    "description": "Nozzle throat area (Dt ≈ 18.9 mm)"
+  },
+  {
+    "id": "minFlow",
+    "unit": "g/s",
+    "value": 10,
+    "description": "Below this flow per propellant the engine counts as off and O/F, Isp and c* read 0: near zero flow they are ratios of noise"
+  },
+  { "id": "g0", "unit": "m/s²", "value": 9.80665, "description": "Standard gravity" },
+  {
+    "id": "psiToPa",
+    "unit": "Pa/psi",
+    "value": 6894.757293168,
+    "description": "One psi in pascals"
+  },
+  {
+    "id": "oxNominal",
+    "unit": "g/s",
+    "value": 94,
+    "description": "Nominal oxidiser flow (the schematic animates flow as a fraction of it)"
+  },
+  { "id": "fuNominal", "unit": "g/s", "value": 57, "description": "Nominal fuel flow" },
+  {
+    "id": "pcNominal",
+    "unit": "psia",
+    "value": 125,
+    "description": "Nominal chamber pressure"
+  }
+]

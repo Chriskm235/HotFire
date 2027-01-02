@@ -16,7 +16,7 @@ import { TelemetryEngine } from '../../hotfire/gpu/engine';
 import { SpecDetector } from '../../hotfire/detect/spec-detector';
 import type { DetectorEvent } from '../../hotfire/detect/detector';
 import type { WindowStats } from '../../hotfire/gpu/kernels/finalize';
-import solidJson from '../../shared/spec/examples/solid-motor.hotfire.json';
+import { SOLID_JSON as solidJson } from '../../shared/spec/examples';
 
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 const problems = (spec: unknown) => validateSpec(spec).errors.join(' | ') || 'none';

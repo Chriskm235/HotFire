@@ -23,6 +23,7 @@ import * as lib from './library-edit';
 import { help } from '../../shared/help';
 import { SYMBOL_MARK, apiOf, codeMask, contextOf, describe, isBody, isDetector, roleOf, syntaxDiagnostic, unknownChannels, unknownModules, type LuaContext } from './lua-api';
 import { ProjectTools } from './project-panel';
+import type { Defined } from './script-project';
 import { renameModule } from './lua-import';
 import { declarationOf, globalUses, LUA_GLOBALS, nameProblem, occurrencesOf, replaceRanges, reservedNames, symbolAt } from './lua-refs';
 import type { LuaEditor, LuaReference, NavInfo, PickItem } from './lua-editor';
@@ -209,13 +210,10 @@ function entriesOf(spec: EngineSpec): Entry[] {
     out.push({ key: 'simulation.model', label: 'Model', group: g, sub: false, find: 'model' });
   }
   (spec.lua?.modules ?? []).forEach((m, i) => out.push({ key: `lua.modules.${i}.code`, label: m.name, group: MODS, sub: false, find: `module ${m.name} ${m.source?.repo ?? ''}` }));
-  out.push({ key: 'proj:files', label: 'Files (zip)', group: PROJ, sub: false, find: 'project files zip export import folder ide' });
-  out.push({ key: 'proj:git', label: 'GitHub', group: PROJ, sub: false, find: 'project github git pull push commit' });
   return out;
 }
 
 const MODS = 'Lua modules';
-const PROJ = 'Project';
 
 type Kind = 'str' | 'opt' | 'num' | 'list' | 'optlist' | 'bool' | 'notfalse' | 'tri' | 'options' | 'json';
 const SIM = 'Simulation (Game Master)';
@@ -259,8 +257,13 @@ export class ScriptsPanel {
         if (this.host) this.mount(this.host);
       },
       selected: () => this.selected,
-      defined: async () => ({ library: await definedBy(this.spec.draft().failures?.library ?? '', 'library'), model: await definedBy(this.spec.draft().simulation?.model ?? '', 'model') }),
     });
+  }
+
+  /** What the library and the model define at their top level, for the Lua project's editor configs. */
+  async defined(): Promise<Defined> {
+    const d = this.spec.draft();
+    return { library: await definedBy(d.failures?.library ?? '', 'library'), model: await definedBy(d.simulation?.model ?? '', 'model') };
   }
 
   /** Draw into `host` (the tab re-renders: the old block workspace goes with its element). */
@@ -301,7 +304,6 @@ export class ScriptsPanel {
     head.addEventListener('change', (e) => {
       if (!this.project.onChange(e)) this.onField(e, true);
     });
-    this.project.restore();
     this.drawList();
     this.open(this.selected);
   }
@@ -363,9 +365,8 @@ export class ScriptsPanel {
     const m = /^(mode|rule):(\d+)$/.exec(key);
     if (m || /^(sim|lib|mod|proj):/.test(key) || key === '') {
       editor.hidden = true;
-      if (/^(mod|proj):/.test(key)) {
+      if (/^mod:/.test(key)) {
         head.innerHTML = this.project.form(key);
-        if (key === 'proj:git') void this.project.recount();
         return;
       }
       head.innerHTML = m

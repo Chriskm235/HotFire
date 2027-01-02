@@ -1,6 +1,6 @@
 /**
  * The example biprop's Game Master simulation, for the tests: its engine spec's Lua model and failure
- * symptoms (src/shared/spec/examples/biprop-100lbf.hotfire.json) run by the Game Master's simulator.
+ * symptoms (src/shared/spec/examples/biprop-100lbf/) run by the Game Master's simulator.
  */
 import { BIPROP } from '../shared/channels';
 import { SpecSimulator } from '../gamemaster/sim/spec-sim';

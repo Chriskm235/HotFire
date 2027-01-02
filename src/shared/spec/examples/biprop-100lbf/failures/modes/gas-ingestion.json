@@ -1,0 +1,52 @@
+{
+  "id": "gas-ingestion",
+  "name": "Helium ingestion",
+  "category": "Feed system",
+  "summary": "Helium pressurant gets into one propellant line. Bubbly: helium dissolved in the propellant comes out of solution as fine bubbles. Slugs: pockets of ullage gas are drawn into the outlet (a failed diaphragm or a sloshing tank) and pass through in bursts.",
+  "symptoms": {
+    "clues": "The turbine flowmeter counts gas as liquid, so it reads about normal while less propellant actually reaches the chamber. Pc and thrust fall and turn rough at low frequency; Isp and c* (computed from the metered flow) come out low, but O/F looks normal. Unlike a manifold leak, P-CELL stays normal. Slugs show as sharp, brief Pc dropouts with flowmeter spikes.",
+    "params": [
+      {
+        "label": "Propellant",
+        "key": "side",
+        "type": "choice",
+        "default": "ox",
+        "options": [
+          { "label": "Oxidiser (MON-3)", "value": "ox" },
+          { "label": "Fuel (MMH)", "value": "fu" }
+        ]
+      },
+      {
+        "label": "Form",
+        "key": "mode",
+        "type": "choice",
+        "default": "bubbly",
+        "options": [
+          { "label": "Bubbly (dissolved helium coming out)", "value": "bubbly" },
+          { "label": "Gas slugs (ullage drawn into the outlet)", "value": "slug" }
+        ]
+      },
+      {
+        "label": "Gas fraction (bubbly)",
+        "unit": "% by volume",
+        "key": "void",
+        "type": "number",
+        "min": 2,
+        "max": 50,
+        "step": 1,
+        "default": 15
+      },
+      {
+        "label": "Slugs (slug mode)",
+        "unit": "per s",
+        "key": "rate",
+        "type": "number",
+        "min": 0.5,
+        "max": 10,
+        "step": 0.5,
+        "default": 3
+      }
+    ],
+    "timing": { "rampS": 1 }
+  }
+}

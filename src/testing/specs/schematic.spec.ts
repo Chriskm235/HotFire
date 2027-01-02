@@ -19,7 +19,7 @@ const tagsOf = (list: string[]) => list.map((id) => CHANNELS[BIPROP.index(id)].t
 const parts = inspectable(def);
 const MODE_IDS = new Set(BIPROP.spec.failures!.modes.map((m) => m.id));
 
-export const schematicSuite = suite('9 · Engine schematic: sensor map and flow display', 'src/shared/spec/examples/biprop-100lbf.hotfire.json (schematic)', [
+export const schematicSuite = suite('9 · Engine schematic: sensor map and flow display', 'src/shared/spec/examples/biprop-100lbf/ (schematic)', [
   test(
     'Every raw DAQ channel is drawn, on a part that lists it',
     'An operator clicking a part must see every sensor that sits on it. A channel missing from the drawing, or drawn on a part whose inspector omits it, would hide a reading.',

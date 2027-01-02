@@ -1,0 +1,26 @@
+{
+  "id": "thrust-ringing",
+  "part": "stand",
+  "title": "Thrust rings after a start or stop",
+  "channels": ["LC_F"],
+  "needs": ["PC", "FM_OX", "FM_FU", "FV_CMD", "LC_F", "P_CELL", "PT_OX", "PT_FU", "TC_WALL"],
+  "persist": 0,
+  "clear": 1,
+  "hold": 0.1,
+  "candidates": [
+    {
+      "mode": "loose-mount",
+      "because": "a loose bolt in the thrust-stand flexure lowers its stiffness and damping, so it rings longer after every start and stop"
+    },
+    { "mode": "hard-start", "because": "a hard start kicks the load cell into ringing" },
+    {
+      "mode": "sensor-noise",
+      "on": "LC_F",
+      "because": "noise pickup on the load cell channel"
+    },
+    {
+      "mode": "valve",
+      "because": "a main valve that strokes slowly or unevenly reshapes every start and stop transient the stand responds to"
+    }
+  ]
+}

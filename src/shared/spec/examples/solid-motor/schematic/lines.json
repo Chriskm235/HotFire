@@ -1,0 +1,56 @@
+[
+  {
+    "from": "power",
+    "to": "firing",
+    "medium": "power",
+    "points": [[150, 50], [200, 50]]
+  },
+  {
+    "from": "firing",
+    "to": "igniter",
+    "medium": "fire",
+    "points": [[264, 70], [264, 140]]
+  },
+  {
+    "from": "igniter",
+    "to": "motor",
+    "medium": "fire",
+    "points": [[264, 168], [264, 190]]
+  },
+  {
+    "from": "firing",
+    "to": "daq",
+    "medium": "signal",
+    "points": [[330, 50], [420, 50]]
+  },
+  {
+    "from": "bay",
+    "to": "daq",
+    "medium": "signal",
+    "points": [[505, 100], [505, 70]]
+  },
+  {
+    "from": "daq",
+    "to": "gpu",
+    "medium": "signal",
+    "points": [[590, 50], [680, 50]]
+  },
+  {
+    "from": "motor",
+    "to": "nozzle",
+    "medium": "exhaust",
+    "points": []
+  },
+  {
+    "from": "motor",
+    "to": "cell",
+    "medium": "mech",
+    "points": [[230, 230], [200, 230]]
+  },
+  {
+    "from": "cell",
+    "to": "stand",
+    "medium": "mech",
+    "points": [[150, 230], [134, 230]]
+  }
+]

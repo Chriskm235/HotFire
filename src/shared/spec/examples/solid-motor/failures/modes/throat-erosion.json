@@ -1,0 +1,21 @@
+{
+  "id": "throat-erosion",
+  "name": "Nozzle throat erosion",
+  "category": "Engine & stand hardware",
+  "summary": "The throat wears wider during the burn: chamber pressure sags and Cf computed with the original throat area rises.",
+  "symptoms": {
+    "clues": "While the motor burns, PC sags steadily as the throat widens, thrust falls less than PC does, and the Cf the GPU computes with the design throat area climbs out of its band.",
+    "params": [
+      {
+        "label": "Throat area growth",
+        "unit": "% per s of burn",
+        "key": "rate",
+        "type": "number",
+        "min": 1,
+        "max": 20,
+        "step": 0.5,
+        "default": 6
+      }
+    ]
+  }
+}

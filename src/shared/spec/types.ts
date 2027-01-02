@@ -1,6 +1,6 @@
 /**
  * The engine spec: everything HotFire needs to know about one engine and its test stand,
- * in one JSON document that travels as a single bundle file (`*.hotfire.json`).
+ * in one JSON document, kept as a folder of files (spec/project.ts) or one bundle file (`*.hotfire.json`).
  *
  * It is the contract between the viewer and any data source, like the ingest protocol:
  * HotFire reads it, the Game Master simulates from it, and neither imports the other.

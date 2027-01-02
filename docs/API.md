@@ -34,7 +34,7 @@ The built-in example, the 100 lbf biprop thruster the Game Master simulates, has
 | 14 | `P_CELL` | `P-CELL`, `Vacuum cell pressure` | torr | 0–50 |
 | 15 | `FV_CMD` | `FV-CMD`, `VALVE`, `Main valve command` | 0 / 1 | 0–1 |
 
-The exact numbers are in its spec, [`biprop-100lbf.hotfire.json`](../src/shared/spec/examples/biprop-100lbf.hotfire.json). `O/F`, `ISP` and `C*` are **computed on the GPU** from the spec's formulas (PC, flows and thrust), so values sent for them are ignored. The [solid motor example](../src/shared/spec/examples/solid-motor.hotfire.json) reads `PC`, `LC_F`, `TC_FWD`, `TC_AFT`, `TC_NOZ`, `ACC_AX`, `ACC_RAD`, `P_AMB` and `IGN_CMD` instead. A column named `t`, `time`, `timestamp` or `seconds` is the sample time in seconds; HotFire uses it only to work out the sample rate. Any other name is ignored and listed in the viewer's **Data source** panel.
+The exact numbers are in its spec, [`examples/biprop-100lbf/`](../src/shared/spec/examples/biprop-100lbf). `O/F`, `ISP` and `C*` are **computed on the GPU** from the spec's formulas (PC, flows and thrust), so values sent for them are ignored. The [solid motor example](../src/shared/spec/examples/solid-motor.hotfire.json) reads `PC`, `LC_F`, `TC_FWD`, `TC_AFT`, `TC_NOZ`, `ACC_AX`, `ACC_RAD`, `P_AMB` and `IGN_CMD` instead. A column named `t`, `time`, `timestamp` or `seconds` is the sample time in seconds; HotFire uses it only to work out the sample rate. Any other name is ignored and listed in the viewer's **Data source** panel.
 
 ## Ways in
 

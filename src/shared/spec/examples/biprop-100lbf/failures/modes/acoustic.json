@@ -1,0 +1,32 @@
+{
+  "id": "acoustic",
+  "name": "Acoustic combustion instability",
+  "category": "Combustion",
+  "summary": "A high-frequency chamber acoustic mode (e.g. first tangential) locks in with the combustion. It scrubs the wall and can burn through in seconds.",
+  "symptoms": {
+    "clues": "A strong narrow peak in the vibration spectrum at the mode frequency, accelerometers over their ±25 g redlines, Pc σ up sharply, and wall and throat temperatures climbing toward their redlines.",
+    "params": [
+      {
+        "label": "Mode frequency",
+        "unit": "Hz",
+        "key": "hz",
+        "type": "number",
+        "min": 2500,
+        "max": 9500,
+        "step": 50,
+        "default": 6200
+      },
+      {
+        "label": "Amplitude",
+        "unit": "% of Pc",
+        "key": "amplitude",
+        "type": "number",
+        "min": 2,
+        "max": 40,
+        "step": 1,
+        "default": 20
+      }
+    ],
+    "timing": { "rampS": 0.3 }
+  }
+}

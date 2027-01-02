@@ -1,0 +1,72 @@
+{
+  "width": 1200,
+  "height": 660,
+  "media": [
+    {
+      "id": "ox",
+      "name": "Oxidiser (MON-3)",
+      "kind": "plumbing",
+      "color": "#338ced",
+      "style": "pipe",
+      "flow": "FM_OX / oxNominal"
+    },
+    {
+      "id": "fu",
+      "name": "Fuel (MMH)",
+      "kind": "plumbing",
+      "color": "#e76624",
+      "style": "pipe",
+      "flow": "FM_FU / fuNominal"
+    },
+    {
+      "id": "signal",
+      "name": "Sensor signals & data",
+      "kind": "signal",
+      "color": "#00a888",
+      "style": "dotted",
+      "flow": "1"
+    },
+    {
+      "id": "he",
+      "name": "Helium pressurant",
+      "kind": "plumbing",
+      "color": "#9887ef",
+      "style": "thin-pipe",
+      "flow": "(FM_OX / oxNominal + FM_FU / fuNominal) / 2"
+    },
+    {
+      "id": "power",
+      "name": "Electrical power (28 VDC)",
+      "kind": "electrical",
+      "color": "#d28e05",
+      "style": "dashed"
+    },
+    {
+      "id": "exhaust",
+      "name": "Exhaust gas",
+      "kind": "plumbing",
+      "color": "#e24d8b",
+      "style": "band",
+      "flow": "PC / pcNominal"
+    },
+    {
+      "id": "mech",
+      "name": "Mechanical link / load path",
+      "kind": "mechanical",
+      "color": "#9c9c9c",
+      "style": "solid"
+    },
+    {
+      "id": "n2",
+      "name": "Nitrogen purge (GN₂)",
+      "kind": "plumbing",
+      "color": "#c4c4c4",
+      "style": "thin-pipe",
+      "flow": "PG_401",
+      "speed": 30
+    }
+  ],
+  "texts": [
+    { "x": 1188, "y": 528, "text": "to atm.", "size": "small", "anchor": "end" }
+  ]
+}

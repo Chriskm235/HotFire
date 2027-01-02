@@ -736,3 +736,10 @@ svg.schem.se-icon { width: 30px; height: 24px; pointer-events: none; }
 .spec-head .spec-status { margin: 0; padding: 6px 10px; }
 .spec-subs { margin: 10px -14px -12px; padding: 0 10px; border-top: 1px solid var(--border); }
 .spec-subs [role='tab'] { padding: 8px 14px; display: inline-flex; align-items: center; }
+
+/* ── Edit → Engine: the spec as a project, and GitHub ── */
+.spec-project { margin-top: 4px; display: flex; flex-direction: column; gap: 6px; }
+.spec-project h3 { margin: 10px 0 0; }
+.spec-project .proj-row { flex-wrap: wrap; align-items: end; gap: 6px 10px; }
+.spec-project .lib-note { margin: 0; }
+.spec-project .git-files { max-height: 420px; }

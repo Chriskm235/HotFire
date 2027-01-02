@@ -1,6 +1,6 @@
 /**
  * The example engine: a vacuum hot-fire stand testing a ~100 lbf-class (445 N) MMH / MON-3
- * bipropellant thruster, read from its engine spec (spec/examples/biprop-100lbf.hotfire.json).
+ * bipropellant thruster, read from its engine spec (spec/examples/biprop-100lbf/).
  *
  * HotFire runs whatever spec is loaded; this module is the biprop's fixed view of it, for the
  * code that is still written for that engine (the Game Master's simulator, the biprop's
@@ -10,7 +10,7 @@
  * Channels 0–15 are the DAQ's measured channels (16-bit ADC counts, calibrated on the GPU);
  * 16–18 are derived per sample on the GPU from the spec's formulas (O/F, Isp, c*).
  */
-import bipropJson from './spec/examples/biprop-100lbf.hotfire.json';
+import { BIPROP_JSON as bipropJson } from './spec/examples';
 import { ChannelSet, type Channel } from './spec/channel-set';
 import { validateSpec } from './spec/validate';
 

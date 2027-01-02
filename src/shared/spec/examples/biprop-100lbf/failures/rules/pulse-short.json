@@ -1,0 +1,29 @@
+{
+  "id": "pulse-short",
+  "part": "valve",
+  "title": "Pulses fall short of full chamber pressure",
+  "channels": ["PC", "FV_CMD"],
+  "needs": ["PC", "FM_OX", "FM_FU", "FV_CMD", "LC_F", "P_CELL", "PT_OX", "PT_FU", "TC_WALL"],
+  "persist": 0.5,
+  "clear": 1,
+  "candidates": [
+    {
+      "mode": "valve",
+      "because": "a main valve that opens slowly never gets fully open in a short pulse; one stuck part-open never opens fully"
+    },
+    {
+      "mode": "clog",
+      "because": "a restriction in one feed line lowers that side's flow in every pulse"
+    },
+    {
+      "mode": "sensor-bias",
+      "on": "PC",
+      "because": "wrong calibration coefficients on PC make it read steadily wrong"
+    },
+    {
+      "mode": "sensor-drift",
+      "on": "PC",
+      "because": "PC creeping away from the truth would read wrong while the physics is fine"
+    }
+  ]
+}

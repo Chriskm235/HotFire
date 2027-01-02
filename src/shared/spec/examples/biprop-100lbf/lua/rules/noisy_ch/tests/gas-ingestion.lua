@@ -1,0 +1,1 @@
+return gasNoiseTest(now)

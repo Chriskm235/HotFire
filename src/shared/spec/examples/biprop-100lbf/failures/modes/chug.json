@@ -1,0 +1,32 @@
+{
+  "id": "chug",
+  "name": "Chugging (low-frequency instability)",
+  "category": "Combustion",
+  "summary": "The feed system and chamber couple and oscillate together, typically at 100–300 Hz.",
+  "symptoms": {
+    "clues": "A large sinusoid on Pc and thrust, with the injector pressures swinging against it. A tone appears low in the vibration spectrum.",
+    "params": [
+      {
+        "label": "Frequency",
+        "unit": "Hz",
+        "key": "hz",
+        "type": "number",
+        "min": 40,
+        "max": 400,
+        "step": 5,
+        "default": 180
+      },
+      {
+        "label": "Amplitude",
+        "unit": "% of Pc",
+        "key": "amplitude",
+        "type": "number",
+        "min": 2,
+        "max": 40,
+        "step": 1,
+        "default": 15
+      }
+    ],
+    "timing": { "rampS": 0.5 }
+  }
+}

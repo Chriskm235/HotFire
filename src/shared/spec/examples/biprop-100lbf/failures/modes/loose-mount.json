@@ -1,0 +1,21 @@
+{
+  "id": "loose-mount",
+  "name": "Loose thrust-stand mount",
+  "category": "Engine & stand hardware",
+  "summary": "A loose bolt in the thrust-stand flexure lowers its stiffness and damping.",
+  "symptoms": {
+    "clues": "Thrust rings longer and at a lower frequency after every start, stop and pulse. The mean thrust is still right.",
+    "params": [
+      {
+        "label": "New natural frequency",
+        "unit": "Hz",
+        "key": "hz",
+        "type": "number",
+        "min": 20,
+        "max": 100,
+        "step": 5,
+        "default": 45
+      }
+    ]
+  }
+}

@@ -83,7 +83,7 @@ async function diagnose(t: TestTools, cases: Case[], seconds = 12) {
   }
 }
 
-export const detectSuite = suite('14 · Failure detection: anomalies and their likely causes', 'src/shared/spec/examples/biprop-100lbf.hotfire.json (failures) · src/hotfire/detect/spec-detector.ts · src/hotfire/run-log.ts', [
+export const detectSuite = suite('14 · Failure detection: anomalies and their likely causes', 'src/shared/spec/examples/biprop-100lbf/ (failures) · src/hotfire/detect/spec-detector.ts · src/hotfire/run-log.ts', [
   test(
     'The monitor window is the newest 100 ms at the live end, even while the timeline shows an older moment',
     'The detector must watch the stand now, whatever the operator is reviewing. This checks the GPU’s monitor statistics against a float64 reduction of the last 2,000 samples.',

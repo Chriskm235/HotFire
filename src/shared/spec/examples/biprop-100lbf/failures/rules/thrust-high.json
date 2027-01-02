@@ -1,0 +1,38 @@
+{
+  "id": "thrust-high",
+  "part": "stand",
+  "title": "Thrust high for the chamber pressure",
+  "channels": ["LC_F", "PC"],
+  "needs": ["PC", "FM_OX", "FM_FU", "FV_CMD", "LC_F", "P_CELL", "PT_OX", "PT_FU", "TC_WALL"],
+  "persist": 0.3,
+  "candidates": [
+    {
+      "mode": "throat-erosion",
+      "because": "a wider throat lowers Pc while thrust barely moves"
+    },
+    {
+      "mode": "sensor-stuck",
+      "because": "a frozen Pc transducer reads low while the engine pushes"
+    },
+    {
+      "mode": "sensor-bias",
+      "on": "PC",
+      "because": "wrong calibration coefficients on PC make it read steadily wrong"
+    },
+    {
+      "mode": "sensor-drift",
+      "on": "PC",
+      "because": "PC creeping away from the truth would read wrong while the physics is fine"
+    },
+    {
+      "mode": "sensor-bias",
+      "on": "LC_F",
+      "because": "wrong calibration coefficients on LC-F make it read steadily wrong"
+    },
+    {
+      "mode": "sensor-drift",
+      "on": "LC_F",
+      "because": "LC-F creeping away from the truth would read wrong while the physics is fine"
+    }
+  ]
+}

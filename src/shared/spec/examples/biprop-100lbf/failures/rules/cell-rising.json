@@ -1,0 +1,14 @@
+{
+  "id": "cell-rising",
+  "part": "cell",
+  "title": "Vacuum cell pressure rising with the engine off",
+  "channels": ["P_CELL"],
+  "needs": ["PC", "FM_OX", "FM_FU", "FV_CMD", "LC_F", "P_CELL", "PT_OX", "PT_FU", "TC_WALL"],
+  "persist": 0.5,
+  "clear": 2,
+  "candidates": [
+    { "mode": "leak", "because": "propellant leaking from the feed lines into the cell" },
+    { "mode": "vacuum-pump", "because": "outgassing accumulates when the pumps stop" },
+    { "mode": "sensor-drift", "because": "a drifting cell gauge reads a slow climb" }
+  ]
+}

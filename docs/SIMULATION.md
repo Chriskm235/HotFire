@@ -2,7 +2,7 @@
 
 An engine spec's `simulation` section lets the Game Master simulate that engine: its test sequence, and a Lua **model** of the engine and stand that says what each sensor reads. Each failure mode in the spec's [failure library](FAILURES.md) can carry **symptoms**: Lua that changes what the engine does or what a sensor reports while the Game Master has that failure injected. HotFire's detector runs the same spec's rules, which never see any of this. They see only the data, so the two halves of the spec test each other.
 
-The 98 mm solid motor example ([`solid-motor.hotfire.json`](../src/shared/spec/examples/solid-motor.hotfire.json)) is simulated this way, with symptoms for all nine of its failure modes. To run it, open the Game Master with `?engine=solid-98mm` (or make the solid motor the running spec in HotFire's Edit tab): [Game Master](https://chriskm235.github.io/HotFire/gamemaster.html?engine=solid-98mm). The 100 lbf biprop example ([`biprop-100lbf.hotfire.json`](../src/shared/spec/examples/biprop-100lbf.hotfire.json)) is the larger example: a 4 kHz model of the thruster, its feed system and the vacuum stand, symptoms for all 21 failure modes, two presets and the operator console. A spec with no `simulation` section gets the biprop's.
+The 98 mm solid motor example ([`examples/solid-motor/`](../src/shared/spec/examples/solid-motor)) is simulated this way, with symptoms for all nine of its failure modes. To run it, open the Game Master with `?engine=solid-98mm` (or make the solid motor the running spec in HotFire's Edit tab): [Game Master](https://chriskm235.github.io/HotFire/gamemaster.html?engine=solid-98mm). The 100 lbf biprop example ([`examples/biprop-100lbf/`](../src/shared/spec/examples/biprop-100lbf)) is the larger example: a 4 kHz model of the thruster, its feed system and the vacuum stand, symptoms for all 21 failure modes, two presets and the operator console. A spec with no `simulation` section gets the biprop's.
 
 The whole section can be edited on HotFire's Edit tab: the test sequence's rates and phases, and the quick anomalies, as forms, and the model and the symptom scripts in a Lua editor that compiles them as they are typed, warns of names nothing defines, and completes this API, the sensors and the knobs.
 
@@ -20,6 +20,8 @@ The model runs in real Lua 5.4 ([wasmoon](https://github.com/ceifa/wasmoon)) in 
 The Game Master streams the result to HotFire in engineering units, one column per sensor id. The model and every active symptom run in one call into Lua per chunk of steps, which returns every sensor's state for every step as one string. Each step's string carries every sensor's value, and its noise, tones and resonances only when they have changed. The solid motor (9 channels at 5 kHz) takes about 12 ms of work per simulated second, the biprop (16 channels at 20 kHz, 4,000 steps) about 100 ms.
 
 ## Format
+
+In a [spec project](../README.md#the-spec-as-a-project) this is `simulation/simulation.json`, with the model in `lua/simulation/model.lua` instead of the `model` string shown here.
 
 ```json
 "simulation": {

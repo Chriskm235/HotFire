@@ -1,0 +1,12 @@
+{
+  "id": "sensor-stuck",
+  "name": "Frozen sensor",
+  "category": "Sensors & DAQ",
+  "summary": "The channel holds the value it had when the fault started, e.g. a hung signal conditioner.",
+  "symptoms": {
+    "clues": "A perfectly flat trace with σ = 0, which no real sensor produces. It no longer follows the valve or the other channels.",
+    "params": [
+      { "label": "Sensor", "key": "channel", "type": "channel", "default": "PC" }
+    ]
+  }
+}

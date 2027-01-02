@@ -7,8 +7,8 @@ import type { Anomaly } from '../../hotfire/detect/detector';
 import { SpecDetector } from '../../hotfire/detect/spec-detector';
 import { RunLog, detectorEntry } from '../../hotfire/run-log';
 import { SpecSimulator, checkSimulation } from '../../gamemaster/sim/spec-sim';
-import solidJson from '../../shared/spec/examples/solid-motor.hotfire.json';
-import bipropJson from '../../shared/spec/examples/biprop-100lbf.hotfire.json';
+import { SOLID_JSON as solidJson } from '../../shared/spec/examples';
+import { BIPROP_JSON as bipropJson } from '../../shared/spec/examples';
 
 /**
  * Phase 3 of the engine spec, the Game Master's half: a spec's `simulation` (test sequence and Lua

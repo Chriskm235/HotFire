@@ -1,0 +1,10 @@
+{
+  "id": "no-light",
+  "name": "Ignition failure (no light)",
+  "category": "Combustion",
+  "summary": "Propellants flow but do not burn, e.g. frozen oxidiser or contaminated fuel.",
+  "symptoms": {
+    "clues": "Normal flows and valve command, but Pc stays at a few psia, thrust near zero, temperatures do not rise, and P-CELL climbs. Isp and c* collapse.",
+    "timing": { "start": "next-ignition", "endAtShutdown": true }
+  }
+}

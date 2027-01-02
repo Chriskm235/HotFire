@@ -3,8 +3,8 @@
  *
  * A spec can carry Lua modules (lua.modules) that its scripts load with require: they must be
  * checked like any script, loaded on the side they are for and no other, and imported from files
- * or GitHub at a pinned commit. Every script can leave as a zip of files for an external editor and
- * come back without anything else in the spec changing; and the same files can be kept in a GitHub
+ * or GitHub at a pinned commit. The scripts are a Lua project of their own under lua/ in the spec's
+ * project (suite 22), with what an external editor needs; and the project can be kept in a GitHub
  * repository, compared file by file, pulled and pushed.
  */
 import { suite, test } from '../harness';
@@ -14,7 +14,8 @@ import { lintScript } from '../../hotfire/library/luacheck';
 import { addModules, isLibraryFile, licenseIn, moduleNameFromPath, modulesFromFiles, modulesFromUrl, renameModule } from '../../hotfire/library/lua-import';
 import { GitHub, gitBlobSha, parseGitHubUrl, toBase64 } from '../../hotfire/library/github';
 import { crc32, makeZip, readZip } from '../../hotfire/library/zip';
-import { applyProject, projectFiles, safeName, scriptFiles } from '../../hotfire/library/script-project';
+import { projectFiles, safeName, scriptFiles } from '../../hotfire/library/script-project';
+import { specFromFiles, canonicalJson } from '../../shared/spec/project';
 import { lineDiff, nextBase, syncStatus, withAgreed } from '../../hotfire/library/git-sync';
 import { checkFailures } from '../../hotfire/detect/lua-host';
 import { checkSimulation } from '../../gamemaster/sim/spec-sim';
@@ -22,7 +23,7 @@ import { checkModules } from '../../shared/spec/lua-modules';
 import { ChannelSet } from '../../shared/spec/channel-set';
 import type { EngineSpec } from '../../shared/spec/types';
 import { validateSpec } from '../../shared/spec/validate';
-import bipropJson from '../../shared/spec/examples/biprop-100lbf.hotfire.json';
+import { BIPROP_JSON as bipropJson } from '../../shared/spec/examples';
 
 const fresh = (): EngineSpec => JSON.parse(JSON.stringify(bipropJson)) as EngineSpec;
 const problems = (spec: EngineSpec) => validateSpec(spec).errors.join(' | ') || 'none';
@@ -44,7 +45,7 @@ function fakeGitHub(routes: Record<string, unknown>) {
   return { fetchFn, calls };
 }
 
-export const luaProjectSuite = suite('20 · Lua modules, project files and GitHub', 'src/hotfire/library/lua-import.ts, script-project.ts, zip.ts, github.ts, git-sync.ts; src/shared/spec/lua-modules.ts', [
+export const luaProjectSuite = suite('20 · Lua modules, the Lua project and GitHub', 'src/hotfire/library/lua-import.ts, script-project.ts, zip.ts, github.ts, git-sync.ts; src/shared/spec/lua-modules.ts', [
   test(
     'A module is checked like any script, and loaded only on the side it is for',
     "A script loads a module with require. The detector and the Game Master each put the spec's modules for their side in package.preload before any script runs, so the shared library and the model can require one at their top. A module for the other side must not be found, and one that does not compile must be named by its place, as every other script is.",
@@ -209,48 +210,36 @@ export const luaProjectSuite = suite('20 · Lua modules, project files and GitHu
     },
   ),
   test(
-    'Every script leaves as a file named from its ids, with what an external editor needs, and comes back unchanged',
-    "The export is for auditing in an IDE and for git: one .lua file per script, named from the rule's or mode's id (so a diff shows what changed, not what moved), a manifest, a README, and configs for lua-language-server and luacheck that declare the API, the constants and the channel ids. Imported back as it is, nothing changes; a changed file changes only its script.",
+    'The scripts are a Lua project of their own under lua/, named from ids, with what an external editor needs',
+    "One .lua file per script, named from the rule's or mode's id (so a diff shows what changed, not what moved), in lua/ inside the spec's project, with configs for lua-language-server and luacheck that declare the API, the constants and the channel ids, and a README: open lua/ in an editor and the scripts are checked. Those are written from the spec and are not read back: the project reads back to the same spec without them.",
     async (t) => {
       const spec = fresh();
       spec.lua = { modules: [{ name: 'util.stats', code: STATS }] };
       const files = projectFiles(spec);
-      const paths = files.map((f) => f.path);
+      const lua = files.filter((f) => f.path.startsWith('lua/')).map((f) => f.path.slice(4));
       const withText = scriptFiles(spec).filter((s) => String(get(spec, s.at) ?? '').trim());
-      t.equal('a file for every script with Lua', paths.filter((p) => p.endsWith('.lua') && !p.startsWith('types/')).length, withText.length);
-      t.equal('… and the rest', paths.filter((p) => !p.endsWith('.lua') || p.startsWith('types/')).join(', '), '.luacheckrc, .luarc.json, hotfire.json, README.md, types/hotfire.lua');
-      t.equal('a rule named from its id', paths.filter((p) => /^rules\/[^/]+\/check\.lua$/.test(p)).length, spec.failures!.rules.length);
-      t.equal('a module in its folder', String(paths.includes('modules/util/stats.lua')), 'true');
+      t.equal('a file for every script with Lua', lua.filter((p) => p.endsWith('.lua') && !p.startsWith('types/')).length, withText.length);
+      t.equal('… and the rest of the Lua project', lua.filter((p) => !p.endsWith('.lua') || p.startsWith('types/')).join(', '), '.luacheckrc, .luarc.json, README.md, scripts.json, types/hotfire.lua');
+      t.equal('a rule named from its id', lua.filter((p) => /^rules\/[^/]+\/check\.lua$/.test(p)).length, spec.failures!.rules.length);
+      t.equal('a module in its folder', String(lua.includes('modules/util/stats.lua')), 'true');
       t.equal('a file name from an id', safeName('pinned:{ch}'), 'pinned_ch');
       t.equal('the same spec, the same files (no date in them)', JSON.stringify(projectFiles(spec)) === JSON.stringify(files) ? 'same' : 'differ', 'same');
-      const stubs = files.find((f) => f.path === 'types/hotfire.lua')!.text;
+      const stubs = files.find((f) => f.path === 'lua/types/hotfire.lua')!.text;
       t.equal('types/hotfire.lua compiles', (await luaSyntaxError(stubs)) ?? 'compiles', 'compiles');
       t.isTrue('… declares the channel ids', stubs.includes(`---@alias ChannelId "${spec.sensors[0].id}"`), stubs.slice(0, 300));
       t.isTrue('… and the constants', spec.constants.every((c) => stubs.includes(`\n${c.id} = ${c.value}`)), spec.constants.map((c) => c.id).join(', '));
-      t.equal('.luacheckrc compiles', (await luaSyntaxError(files.find((f) => f.path === '.luacheckrc')!.text)) ?? 'compiles', 'compiles');
-      t.equal('.luarc.json: Lua 5.4, modules on the path', (() => {
-        const j = JSON.parse(files.find((f) => f.path === '.luarc.json')!.text) as Record<string, unknown>;
+      t.equal('.luacheckrc compiles', (await luaSyntaxError(files.find((f) => f.path === 'lua/.luacheckrc')!.text)) ?? 'compiles', 'compiles');
+      t.equal('.luarc.json: Lua 5.4, modules on the path (from lua/)', (() => {
+        const j = JSON.parse(files.find((f) => f.path === 'lua/.luarc.json')!.text) as Record<string, unknown>;
         return `${String(j['runtime.version'])} ${(j['runtime.path'] as string[]).join(' ')}`;
       })(), 'Lua 5.4 modules/?.lua modules/?/init.lua');
-      const back = fresh();
-      back.lua = { modules: [{ name: 'util.stats', code: STATS }] };
-      const r0 = applyProject(back, files);
-      t.equal('imported back as it is', `${r0.changed.length} changed, ${r0.unchanged} unchanged, ${r0.unmatched.length} unmatched`, `0 changed, ${withText.length} unchanged, 0 unmatched`);
-      t.equal('… the spec', JSON.stringify(back) === JSON.stringify(spec) ? 'same' : 'differs', 'same');
-      // a zip of the folder: every path under it; one check changed, one test emptied, a module added, a stray file
-      const check = paths.find((p) => /^rules\/[^/]+\/check\.lua$/.test(p))!;
-      const test1 = paths.find((p) => /^rules\/[^/]+\/tests\/[^/]+\.lua$/.test(p))!;
-      const edited = files.map((f) => ({ path: `biprop-scripts/${f.path}`, text: f.path === check ? 'return 0\n' : f.path === test1 ? '\n' : f.text.replace(/\n/g, '\r\n') }));
-      edited.push({ path: 'biprop-scripts/modules/util/more.lua', text: 'return {}\n' }, { path: 'biprop-scripts/rules/nope/check.lua', text: 'return 0' }, { path: 'other/x.lua', text: '' });
-      const r = applyProject(back, edited);
-      t.equal('… changed', r.changed.join(', '), check);
-      t.equal('… cleared', r.cleared.join(', '), test1);
-      t.equal('… added', r.added.join(', '), 'util.more');
-      t.equal('… matched nothing', r.unmatched.join(', '), 'rules/nope/check.lua');
-      const at = scriptFiles(back).find((s) => s.file === check)!.at;
-      t.equal('… the check', String(get(back, at)), 'return 0');
-      t.equal('… Windows line endings are not a change', r.unchanged, withText.length - 2);
-      t.equal('… problems', problems(back), 'none');
+      const back = specFromFiles(files);
+      t.equal('read back: problems', back.errors.join(' | ') || 'none', 'none');
+      t.equal('… the same spec', canonicalJson(back.spec) === canonicalJson(spec) ? 'same' : 'differs', 'same');
+      // the editor files are the spec's, not read back: a change to them changes nothing
+      const edited = files.map((f) => (f.path === 'lua/.luacheckrc' || f.path === 'lua/types/hotfire.lua' ? { ...f, text: '-- changed by hand\n' } : f));
+      t.equal('… an edited editor config changes nothing', canonicalJson(specFromFiles(edited).spec) === canonicalJson(spec) ? 'same' : 'differs', 'same');
+      t.equal('… problems', problems(back.spec!), 'none');
     },
   ),
   test(

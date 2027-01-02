@@ -1,0 +1,10 @@
+{
+  "id": "igniter",
+  "name": "Igniter failure",
+  "category": "Combustion",
+  "summary": "A dud igniter, or one too weak to light the grain: no pressure rise after the fire command.",
+  "symptoms": {
+    "clues": "The fire command comes on and PC gives a small pop from the igniter, but the grain never lights: no pressure rise, no thrust.",
+    "timing": { "endAtShutdown": true }
+  }
+}

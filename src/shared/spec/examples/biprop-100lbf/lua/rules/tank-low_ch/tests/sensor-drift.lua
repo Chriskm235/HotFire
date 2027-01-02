@@ -1,0 +1,1 @@
+return sensorVerdict(function() if flowFollowsTank(SIDE[ch]) == 'real' then return tag(SIDE[ch].fm) .. ' followed the tank pressure: the pressure is real' end end, function() if flowFollowsTank(SIDE[ch]) == 'false' then return tag(SIDE[ch].fm) .. ' stayed at nominal while firing' end end)

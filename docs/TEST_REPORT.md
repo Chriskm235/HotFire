@@ -1,8 +1,8 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2026-12-31T19:06:05.374Z
-- Result: **173 / 173 tests passed** (1256 individual checks)
+- Date: 2027-01-02T01:04:35.677Z
+- Result: **178 / 178 tests passed** (1297 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
 
@@ -531,7 +531,7 @@ _In a held burn the valve never re-opens, so an injected fault has to start stra
 
 ## 8 · Game Master faults: simulator → GPU pipeline
 
-Subject: `src/shared/spec/examples/biprop-100lbf.hotfire.json (simulation, symptoms) · src/gamemaster/sim/spec-sim.ts`
+Subject: `src/shared/spec/examples/biprop-100lbf/ (simulation, symptoms) · src/gamemaster/sim/spec-sim.ts`
 
 ### ✅ Fault timing: armed until the next ignition, ramps in over 1 s, ends after 2 s
 
@@ -765,7 +765,7 @@ _Normal cell pressure while firing is 0.3 + 7 × flow/151 torr. Back-pressure ab
 
 ## 9 · Engine schematic: sensor map and flow display
 
-Subject: `src/shared/spec/examples/biprop-100lbf.hotfire.json (schematic)`
+Subject: `src/shared/spec/examples/biprop-100lbf/ (schematic)`
 
 ### ✅ Every raw DAQ channel is drawn, on a part that lists it
 
@@ -1083,10 +1083,10 @@ _HotFire must work with any data source, and the Game Master must be replaceable
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| files found | true | 72 | — | PASS |
+| files found | true | 75 | — | PASS |
 | imports that cross between HotFire and the Game Master (shared may import only shared) | none | none | exact | PASS |
 
-> Read 72 files (45 HotFire, 11 Game Master, 16 shared) and 236 relative imports.
+> Read 75 files (46 HotFire, 11 Game Master, 18 shared) and 251 relative imports.
 
 ## 11 · Timeline: the whole run as block summaries, and scrubbing back through it
 
@@ -1444,7 +1444,7 @@ _The Game Master’s console, HotFire’s schematic and the shared valve list mu
 
 ## 14 · Failure detection: anomalies and their likely causes
 
-Subject: `src/shared/spec/examples/biprop-100lbf.hotfire.json (failures) · src/hotfire/detect/spec-detector.ts · src/hotfire/run-log.ts`
+Subject: `src/shared/spec/examples/biprop-100lbf/ (failures) · src/hotfire/detect/spec-detector.ts · src/hotfire/run-log.ts`
 
 ### ✅ The monitor window is the newest 100 ms at the live end, even while the timeline shows an older moment
 
@@ -2070,12 +2070,12 @@ _The detector runs once per 100 ms monitor window on the main thread. All of a w
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| the solid motor: under 2 ms per window | true | 0.073 ms | — | PASS |
-| the biprop: under 2 ms per window | true | 0.375 ms | — | PASS |
+| the solid motor: under 2 ms per window | true | 0.079 ms | — | PASS |
+| the biprop: under 2 ms per window | true | 0.371 ms | — | PASS |
 
-> 0.073 ms per window for 13 rules and 11 channels
+> 0.079 ms per window for 13 rules and 11 channels
 
-> 0.375 ms per window for the biprop's 83 rules and 19 channels
+> 0.371 ms per window for the biprop's 83 rules and 19 channels
 
 ## 18 · Game Master simulation from an engine spec
 
@@ -2222,12 +2222,12 @@ _The Game Master runs in a worker and streams live. A second of the solid motor 
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| under 100 ms per simulated second | true | 10.3 ms | — | PASS |
-| the biprop: under 300 ms per simulated second | true | 74.7 ms | — | PASS |
+| under 100 ms per simulated second | true | 9.4 ms | — | PASS |
+| the biprop: under 300 ms per simulated second | true | 69.9 ms | — | PASS |
 
-> 10.3 ms of work per simulated second
+> 9.4 ms of work per simulated second
 
-> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 74.7 ms of work per simulated second
+> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 69.9 ms of work per simulated second
 
 ## 19 · Failure library and simulation editor
 
@@ -2478,7 +2478,7 @@ _The form shows each default greyed: the firing command's tag with on, off and p
 | a steady channel the spec does not have | failures.episodes.steady: no channel "NOPE" | failures.episodes.steady: no channel "NOPE" | exact | PASS |
 | a negative firing time is refused | true | failures.steadyAfter: must be a number of seconds ≥ 0 | failures.episodes.steady: no channel "NOPE" | — | PASS |
 
-## 20 · Lua modules, project files and GitHub
+## 20 · Lua modules, the Lua project and GitHub
 
 Subject: `src/hotfire/library/lua-import.ts, script-project.ts, zip.ts, github.ts, git-sync.ts; src/shared/spec/lua-modules.ts`
 
@@ -2558,14 +2558,14 @@ return { n = 1 } | exact | PASS |
 | https://raw.githubusercontent.com/acme/pl/main/src/pl/init.lua | acme/pl main src/pl/init.lua file | acme/pl main src/pl/init.lua file | exact | PASS |
 | https://github.com/acme/pl/tree/dev | acme/pl dev  repo | acme/pl dev  repo | exact | PASS |
 
-### ✅ Every script leaves as a file named from its ids, with what an external editor needs, and comes back unchanged
+### ✅ The scripts are a Lua project of their own under lua/, named from ids, with what an external editor needs
 
-_The export is for auditing in an IDE and for git: one .lua file per script, named from the rule's or mode's id (so a diff shows what changed, not what moved), a manifest, a README, and configs for lua-language-server and luacheck that declare the API, the constants and the channel ids. Imported back as it is, nothing changes; a changed file changes only its script._
+_One .lua file per script, named from the rule's or mode's id (so a diff shows what changed, not what moved), in lua/ inside the spec's project, with configs for lua-language-server and luacheck that declare the API, the constants and the channel ids, and a README: open lua/ in an editor and the scripts are checked. Those are written from the spec and are not read back: the project reads back to the same spec without them._
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
 | a file for every script with Lua | 152 | 152 | exact | PASS |
-| … and the rest | .luacheckrc, .luarc.json, hotfire.json, README.md, types/hotfire.lua | .luacheckrc, .luarc.json, hotfire.json, README.md, types/hotfire.lua | exact | PASS |
+| … and the rest of the Lua project | .luacheckrc, .luarc.json, README.md, scripts.json, types/hotfire.lua | .luacheckrc, .luarc.json, README.md, scripts.json, types/hotfire.lua | exact | PASS |
 | a rule named from its id | 27 | 27 | exact | PASS |
 | a module in its folder | true | true | exact | PASS |
 | a file name from an id | pinned_ch | pinned_ch | exact | PASS |
@@ -2579,15 +2579,10 @@ _The export is for auditing in an IDE and for git: one .lua file per script, nam
 ---@alias ChannelId "PC"|"PINJ_OX"|"PINJ_FU"|"PT_OX"|"PT_FU"|" | — | PASS |
 | … and the constants | true | throatArea, minFlow, g0, psiToPa, oxNominal, fuNominal, pcNominal | — | PASS |
 | .luacheckrc compiles | compiles | compiles | exact | PASS |
-| .luarc.json: Lua 5.4, modules on the path | Lua 5.4 modules/?.lua modules/?/init.lua | Lua 5.4 modules/?.lua modules/?/init.lua | exact | PASS |
-| imported back as it is | 0 changed, 152 unchanged, 0 unmatched | 0 changed, 152 unchanged, 0 unmatched | exact | PASS |
-| … the spec | same | same | exact | PASS |
-| … changed | rules/burning-shut/check.lua | rules/burning-shut/check.lua | exact | PASS |
-| … cleared | rules/burning-shut/tests/sensor-bias.lua | rules/burning-shut/tests/sensor-bias.lua | exact | PASS |
-| … added | util.more | util.more | exact | PASS |
-| … matched nothing | rules/nope/check.lua | rules/nope/check.lua | exact | PASS |
-| … the check | return 0 | return 0 | exact | PASS |
-| … Windows line endings are not a change | 150 | 150 | exact | PASS |
+| .luarc.json: Lua 5.4, modules on the path (from lua/) | Lua 5.4 modules/?.lua modules/?/init.lua | Lua 5.4 modules/?.lua modules/?/init.lua | exact | PASS |
+| read back: problems | none | none | exact | PASS |
+| … the same spec | same | same | exact | PASS |
+| … an edited editor config changes nothing | same | same | exact | PASS |
 | … problems | none | none | exact | PASS |
 
 ### ✅ A zip made in the page opens with its names and bytes intact, and a damaged one is refused
@@ -2683,3 +2678,92 @@ _A trigger is checked like a derived channel: it must parse, give true or false,
 | a name that is not a channel | failures.rules[0] (r): trigger "PCX > 1" uses "PCX", which is not a channel or a constant | failures.rules[0] (r): trigger "PCX > 1" uses "PCX", which is not a channel or a constant | exact | PASS |
 | {ch} with no each list | failures.rules[0] (r): the trigger uses {ch} but the rule has no each list | failures.rules[0] (r): the trigger uses {ch} but the rule has no each list | exact | PASS |
 | a formula that does not parse | true | failures.rules[0] (r): trigger "PC >": the formula ends too soon (at character 5) | — | PASS |
+
+## 22 · The engine spec as a project of files
+
+Subject: `src/shared/spec/project.ts, examples.ts, examples/<name>/; src/hotfire/library/spec-project-panel.ts`
+
+### ✅ A spec leaves as a folder of plain-text files and comes back exactly as it was
+
+_Every part has its own file: the engine, the channels, the schematic, one file per failure mode and per rule, the simulation, and one .lua file per script in lua/. Read back, the files give the same spec, key for key and script for script (a script's last newline included). Every file is UTF-8 text that ends with a newline, and every .json file parses._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| biprop-100lbf: read back, problems | none | none | exact | PASS |
+| biprop-100lbf: the same spec | same | same | exact | PASS |
+| biprop-100lbf: it passes the checks | none | none | exact | PASS |
+| biprop-100lbf: every file ends with a newline | all | all | exact | PASS |
+| biprop-100lbf: every .json file parses | all | all | exact | PASS |
+| biprop-100lbf: no tabs, no carriage returns | none | none | exact | PASS |
+| solid-motor: read back, problems | none | none | exact | PASS |
+| solid-motor: the same spec | same | same | exact | PASS |
+| solid-motor: it passes the checks | none | none | exact | PASS |
+| solid-motor: every file ends with a newline | all | all | exact | PASS |
+| solid-motor: every .json file parses | all | all | exact | PASS |
+| solid-motor: no tabs, no carriage returns | none | none | exact | PASS |
+| the biprop: one file per failure mode | 21 | 21 | exact | PASS |
+| … and per rule | 27 | 27 | exact | PASS |
+| … five rules called noisy:{ch} (one per set of channels): five files | failures/rules/noisy_ch-2.json failures/rules/noisy_ch-3.json failures/rules/noisy_ch-4.json failures/rules/noisy_ch-5.json failures/rules/noisy_ch.json | failures/rules/noisy_ch-2.json failures/rules/noisy_ch-3.json failures/rules/noisy_ch-4.json failures/rules/noisy_ch-5.json failures/rules/noisy_ch.json | exact | PASS |
+| … a rule file holds no Lua (its check is in lua/) | no check | no check | exact | PASS |
+| … its check | true | true | exact | PASS |
+| the single-file bundle still reads, to the same spec | same | same | exact | PASS |
+
+> biprop-100lbf: 212 files: 60 JSON, 151 Lua; the longest is 580 lines
+
+> solid-motor: 55 files: 26 JSON, 28 Lua; the longest is 174 lines
+
+### ✅ The examples HotFire ships are kept as projects, exactly as the writer writes them
+
+_src/shared/spec/examples/<name>/ holds each example as its project. HotFire reads the built-in examples from those folders. Written again from what they read to, they give the same files, byte for byte, so the folders are always in the form a user would get from Export, and a change to the writer shows up here._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| biprop-100lbf: the folder has its files | true | 212 files | — | PASS |
+| biprop-100lbf: written again, the files that differ | none | none | exact | PASS |
+| solid-motor: the folder has its files | true | 55 files | — | PASS |
+| solid-motor: written again, the files that differ | none | none | exact | PASS |
+
+### ✅ A change to one part of the spec changes only that part’s file
+
+_So a commit shows what was edited and two people editing different rules never conflict: a rule’s check is its own .lua file, a sensor’s unit is in channels/sensors.json, and a new rule is a new file (with its place in the order in failures/failures.json)._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| a check edited | lua/rules/pc-low/check.lua | lua/rules/pc-low/check.lua | exact | PASS |
+| a sensor’s unit | channels/sensors.json | channels/sensors.json | exact | PASS |
+| a part of the drawing | schematic/parts.json | schematic/parts.json | exact | PASS |
+| a rule added | failures/failures.json, failures/rules/new-rule.json, lua/rules/new-rule/check.lua, lua/rules/new-rule/tests/leak.lua | failures/failures.json, failures/rules/new-rule.json, lua/rules/new-rule/check.lua, lua/rules/new-rule/tests/leak.lua | exact | PASS |
+| a phase of the test sequence | simulation/simulation.json | simulation/simulation.json | exact | PASS |
+| a failure mode | failures/modes/sensor-open.json | failures/modes/sensor-open.json | exact | PASS |
+
+### ✅ A project edited by hand reads as far as it can, and says what is wrong by file
+
+_A zip of the folder (everything under one folder), Windows line endings, a rule file added without listing it, a module added under lua/modules/, and files that are no part of a project (a LICENSE) all read. A listed rule with no file, a missing check, a broken JSON file or a file that is not a project each give a message naming the file._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| a zip of the folder, CRLF: problems | none | none | exact | PASS |
+| … the folder it was in | solid-motor/ | solid-motor/ | exact | PASS |
+| … the same spec | same | same | exact | PASS |
+| … a LICENSE is no part of it | LICENSE | LICENSE | exact | PASS |
+| a rule file not in the list: problems | none | none | exact | PASS |
+| … it comes last | by-hand | by-hand | exact | PASS |
+| … with its check | return 0 | return 0 | exact | PASS |
+| … a module added by its file | util.extra | util.extra | exact | PASS |
+| … and it all passes the checks | none | none | exact | PASS |
+| a listed rule with no file, and a check missing | failures/failures.json lists the rule "rail_ch", but there is no failures/rules/rail_ch.json | lua/rules/frozen_ch/check.lua is missing (the check of the rule frozen:{ch}) | failures/failures.json lists the rule "rail_ch", but there is no failures/rules/rail_ch.json | lua/rules/frozen_ch/check.lua is missing (the check of the rule frozen:{ch}) | exact | PASS |
+| broken JSON names its file | true | channels/sensors.json is not valid JSON: Expected property name or '}' in JSON at position 10 (line 3 column 5) | — | PASS |
+| not a project | hotfire.json is not a HotFire engine project (its format is "something-else", not "hotfire-engine-project") | hotfire.json is not a HotFire engine project (its format is "something-else", not "hotfire-engine-project") | exact | PASS |
+| no hotfire.json | hotfire.json is missing | hotfire.json is missing | exact | PASS |
+
+### ✅ Kept in a GitHub folder, the project’s own files are compared; the editor configs and a README are HotFire’s
+
+_What the sync compares: the project's files, and nothing else in the repository (a LICENSE, CI). The editor configs under lua/ are written from the spec, so a difference there is always this side's to push, never GitHub's to pull. A README is written only where the folder has none: one already on GitHub, perhaps written by hand, is left alone. A pull takes GitHub's files in place of these and reads the whole project again._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| changed on GitHub: a sensor (pull it); an editor config (ours); a README there (left alone) | channels/sensors.json:remote lua/.luacheckrc:local | channels/sensors.json:remote lua/.luacheckrc:local | exact | PASS |
+| a README GitHub does not have is pushed | README.md:local | README.md:local | exact | PASS |
+| generated files | README.md lua/README.md lua/.luarc.json lua/.luacheckrc lua/types/hotfire.lua | README.md lua/README.md lua/.luarc.json lua/.luacheckrc lua/types/hotfire.lua | exact | PASS |
+| a pulled rule file: problems | none | none | exact | PASS |
+| … the spec has GitHub’s change and nothing else | same | same | exact | PASS |

@@ -1,0 +1,34 @@
+{
+  "id": "temp-high:{ch}",
+  "part": "{part}",
+  "title": "{tag} high",
+  "each": ["TC_WALL", "TC_THR"],
+  "vars": {
+    "TC_WALL": { "part": "chamber" },
+    "TC_THR": { "part": "nozzle" }
+  },
+  "channels": ["{ch}"],
+  "needs": ["PC", "FM_OX", "FM_FU", "FV_CMD", "LC_F", "P_CELL", "PT_OX", "PT_FU", "TC_WALL"],
+  "persist": 0.3,
+  "candidates": [
+    {
+      "mode": "cooling-loss",
+      "because": "a blocked film-cooling orifice lets a hot streak reach the wall"
+    },
+    {
+      "mode": "acoustic",
+      "because": "an acoustic instability scrubs the wall and heats it fast"
+    },
+    { "mode": "sensor-open", "because": "a burnt-out thermocouple reads full scale" },
+    {
+      "mode": "sensor-bias",
+      "on": "{ch}",
+      "because": "wrong calibration coefficients on {tag} make it read steadily wrong"
+    },
+    {
+      "mode": "sensor-drift",
+      "on": "{ch}",
+      "because": "{tag} creeping away from the truth would read wrong while the physics is fine"
+    }
+  ]
+}

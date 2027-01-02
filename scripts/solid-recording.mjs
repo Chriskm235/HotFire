@@ -1,6 +1,6 @@
 /**
  * Writes public/examples/solid-98mm.csv: a 7 s static fire of the example 98 mm solid motor
- * (src/shared/spec/examples/solid-motor.hotfire.json), sampled at 1 kHz in engineering units.
+ * (src/shared/spec/examples/solid-motor/), sampled at 1 kHz in engineering units.
  *
  * It is a made-up but physically consistent trace, so the example spec has data to show:
  * an igniter command, an ignition pressure spike, a slightly progressive-then-regressive burn,

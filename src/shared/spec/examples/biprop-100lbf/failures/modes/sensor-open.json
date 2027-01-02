@@ -1,0 +1,22 @@
+{
+  "id": "sensor-open",
+  "name": "Sensor open circuit",
+  "category": "Sensors & DAQ",
+  "summary": "A broken wire or failed transducer. The channel pins to one end of the ADC range.",
+  "symptoms": {
+    "clues": "The channel jumps to a flat line at full scale (or zero) with no noise, while related channels look normal. It may trip a redline that the physics does not support.",
+    "params": [
+      { "label": "Sensor", "key": "channel", "type": "channel", "default": "TC_WALL" },
+      {
+        "label": "Fails to",
+        "key": "rail",
+        "type": "choice",
+        "default": "high",
+        "options": [
+          { "label": "Full scale (thermocouple burn-out)", "value": "high" },
+          { "label": "Zero", "value": "low" }
+        ]
+      }
+    ]
+  }
+}

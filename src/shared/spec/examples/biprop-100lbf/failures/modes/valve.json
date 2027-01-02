@@ -1,0 +1,42 @@
+{
+  "id": "valve",
+  "name": "Main valve malfunction",
+  "category": "Feed system",
+  "summary": "The main propellant valve sticks part-open, actuates slowly, or fails to close on cutoff.",
+  "symptoms": {
+    "clues": "FV-CMD shows the command, not the valve position. Stuck part-open: Pc and flows plateau low. Slow: start-up and shutdown edges smear out, pulses never reach full Pc. Fails to close: flow and Pc continue after FV-CMD drops to 0.",
+    "params": [
+      {
+        "label": "Failure",
+        "key": "mode",
+        "type": "choice",
+        "default": "fail-close",
+        "options": [
+          { "label": "Fails to close", "value": "fail-close" },
+          { "label": "Sticks part-open", "value": "stuck" },
+          { "label": "Slow actuation", "value": "slow" }
+        ]
+      },
+      {
+        "label": "Stuck position",
+        "unit": "% open",
+        "key": "position",
+        "type": "number",
+        "min": 5,
+        "max": 95,
+        "step": 5,
+        "default": 30
+      },
+      {
+        "label": "Stroke time (slow mode)",
+        "unit": "ms",
+        "key": "stroke",
+        "type": "number",
+        "min": 10,
+        "max": 500,
+        "step": 10,
+        "default": 120
+      }
+    ]
+  }
+}

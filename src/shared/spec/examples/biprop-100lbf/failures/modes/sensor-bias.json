@@ -1,0 +1,32 @@
+{
+  "id": "sensor-bias",
+  "name": "Calibration error",
+  "category": "Sensors & DAQ",
+  "summary": "Wrong calibration coefficients were loaded: a gain error and an offset.",
+  "symptoms": {
+    "clues": "The channel is steady but wrong. Derived values that use it (O/F, Isp, c*) move, and it disagrees with channels that should match it.",
+    "params": [
+      { "label": "Sensor", "key": "channel", "type": "channel", "default": "FM_OX" },
+      {
+        "label": "Gain error",
+        "unit": "%",
+        "key": "gain",
+        "type": "number",
+        "min": -30,
+        "max": 30,
+        "step": 1,
+        "default": 10
+      },
+      {
+        "label": "Offset",
+        "unit": "EU",
+        "key": "offset",
+        "type": "number",
+        "min": -50,
+        "max": 50,
+        "step": 0.5,
+        "default": 0
+      }
+    ]
+  }
+}

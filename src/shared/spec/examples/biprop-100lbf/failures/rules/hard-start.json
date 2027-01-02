@@ -1,0 +1,21 @@
+{
+  "id": "hard-start",
+  "part": "chamber",
+  "title": "Pressure spike at ignition",
+  "channels": ["PC", "LC_F", "ACC_X"],
+  "needs": ["PC", "FM_OX", "FM_FU", "FV_CMD", "LC_F", "P_CELL", "PT_OX", "PT_FU", "TC_WALL"],
+  "persist": 0,
+  "clear": 1,
+  "hold": 0,
+  "trigger": "PC > 160 and FV_CMD > 0.5",
+  "candidates": [
+    {
+      "mode": "hard-start",
+      "because": "late ignition pools propellant that then lights all at once"
+    },
+    {
+      "mode": "sensor-intermittent",
+      "because": "a glitch on the Pc channel looks like a spike"
+    }
+  ]
+}

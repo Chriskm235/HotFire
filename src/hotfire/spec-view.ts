@@ -9,12 +9,13 @@
  */
 import { EXAMPLES, clearSavedSpec, saveSpec, type ActiveSpec } from '../shared/spec/active-spec';
 import type { EngineSpec } from '../shared/spec/types';
-import { bundleFileName, serializeBundle, validateSpec } from '../shared/spec/validate';
+import { serializeBundle, validateSpec } from '../shared/spec/validate';
 import { checkFailures } from './detect/lua-host';
 import { checkModules } from '../shared/spec/lua-modules';
 import { ChannelSet } from '../shared/spec/channel-set';
 import { SchematicEditor } from './schematic/editor';
 import { ScriptsPanel } from './library/scripts-panel';
+import { SpecProjectPanel } from './library/spec-project-panel';
 import { help } from '../shared/help';
 
 /** The Edit tab's sub-tabs, by the id the page address uses (`#spec/schematic`): an icon, named on hover. */
@@ -102,6 +103,19 @@ export class SpecView {
     },
   });
 
+  /** The project tools: export and import as files, and GitHub. */
+  private readonly project = new SpecProjectPanel({
+    draft: () => this.draft,
+    valid: () => validateSpec(this.draft).spec,
+    replace: (spec) => {
+      this.draft = spec;
+      this.edited = true;
+      this.render();
+    },
+    importBundle: (text, name) => this.importText(text, name),
+    defined: () => this.scripts.defined(),
+  });
+
   constructor(
     private readonly host: HTMLElement,
     private readonly active: ActiveSpec,
@@ -129,7 +143,7 @@ export class SpecView {
     const run = this.running;
     const origin = a.origin === 'saved' ? 'saved in this browser' : a.origin === 'url' ? 'chosen by the page address' : 'built-in example';
     const recording = this.opts.recordings[run.id];
-    const intro = `An engine spec describes one engine and its stand: the sensors (a unique ID, unit, range, calibration, redlines and the reading expected while firing), the channels the GPU derives from them with a formula, the constants those formulas use, and which channels head the Telemetry tab. It also holds the engine's schematic, the failure library the detector runs and, optionally, the Game Master's simulation of the engine. It travels as one <code>.hotfire.json</code> bundle file. Edits go to a draft: <b>Apply</b> keeps it in this browser and reloads HotFire on it.`;
+    const intro = `An engine spec describes one engine and its stand: the sensors (a unique ID, unit, range, calibration, redlines and the reading expected while firing), the channels the GPU derives from them with a formula, the constants those formulas use, and which channels head the Telemetry tab. It also holds the engine's schematic, the failure library the detector runs and, optionally, the Game Master's simulation of the engine. It is kept as a project of plain-text files, one per part (channels, schematic, each failure mode and rule, the simulation) with every script in a Lua project of its own, so it sits well in git; or as one <code>.hotfire.json</code> file. Edits go to a draft: <b>Apply</b> keeps it in this browser and reloads HotFire on it.`;
     this.host.innerHTML = `
       <section class="panel spec-head">
         <h2 class="sr-only">Engine spec: running ${esc(run.name)} (${origin})</h2>
@@ -148,18 +162,18 @@ export class SpecView {
           <h2>Engine <span class="muted">· running <b>${esc(run.name)}</b>, ${origin}</span> ${help(intro)}</h2>
           <div class="inline-row">
             ${recording ? `<button type="button" data-act="play" title="Replay this engine's example recording">▶ Example run</button>` : ''}
-            <button type="button" data-act="import-open" title="Load a .hotfire.json bundle into the editor">Import…</button><input type="file" accept=".json,application/json" data-act="import" hidden />
-            <button type="button" data-act="export" title="Download the draft as one bundle file">Export</button>
           </div>
         </div>
         <h3>Examples</h3>
         <div class="spec-examples">${EXAMPLES.map((ex) => this.exampleCard(ex.spec, ex.blurb)).join('')}</div>
+        <div class="spec-project" id="spec-project"></div>
       </section>
       <section class="panel spec-edit" data-pane="channels"${this.sub === 'channels' ? '' : ' hidden'}>${this.editor()}</section>
       <section class="panel spec-schem" id="spec-schem" data-pane="schematic" aria-label="Schematic editor"${this.sub === 'schematic' ? '' : ' hidden'}></section>
       <section class="panel spec-scripts" id="spec-scripts" data-pane="failures" aria-label="Failure library and simulation"${this.sub === 'failures' ? '' : ' hidden'}></section>`;
     this.schem.mount(this.host.querySelector<HTMLElement>('#spec-schem')!);
     this.scripts.mount(this.host.querySelector<HTMLElement>('#spec-scripts')!);
+    this.project.mount(this.host.querySelector<HTMLElement>('#spec-project')!);
     this.updateStatus();
     window.scrollTo({ top: scroll });
   }
@@ -345,12 +359,6 @@ export class SpecView {
 
   private onChange(e: Event): void {
     const el = e.target as HTMLInputElement;
-    if (el.dataset?.act === 'import') {
-      const f = el.files?.[0];
-      el.value = '';
-      if (f) void f.text().then((t) => this.importText(t, f.name));
-      return;
-    }
     if (!el.dataset?.k) return;
     if (el.tagName === 'SELECT') {
       this.write(el);
@@ -367,9 +375,6 @@ export class SpecView {
     if (!b || b.tagName === 'INPUT') return;
     const d = this.draft as unknown as Record<string, unknown[]>;
     switch (b.dataset.act) {
-      case 'import-open':
-        this.host.querySelector<HTMLInputElement>('input[data-act="import"]')?.click();
-        break;
       case 'del':
         d[b.dataset.list!].splice(Number(b.dataset.i), 1);
         this.edited = true;
@@ -409,17 +414,6 @@ export class SpecView {
         this.reload();
         break;
       }
-      case 'export': {
-        const c = validateSpec(this.draft);
-        if (!c.spec) break;
-        const url = URL.createObjectURL(new Blob([serializeBundle(c.spec)], { type: 'application/json' }));
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = bundleFileName(c.spec);
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-        break;
-      }
       case 'play': {
         const url = this.opts.recordings[this.running.id];
         if (url) this.opts.play(url);
@@ -437,6 +431,8 @@ export class SpecView {
     }
     for (const p of this.host.querySelectorAll<HTMLElement>('[data-pane]')) p.hidden = p.dataset.pane !== sub;
     history.replaceState(null, '', `${location.pathname}${location.search}#spec/${sub}`);
+    // edits made on the other tabs change what differs from GitHub
+    if (sub === 'engine') void this.project.recount();
   }
 
   /** Reload on the saved spec, at this tab, without the URL's ?engine= choice. */
@@ -523,7 +519,7 @@ export class SpecView {
           .slice(0, 12)
           .map((x) => `<li>${esc(x)}</li>`)
           .join('')}${errors.length > 12 ? `<li>… and ${errors.length - 12} more</li>` : ''}</ul>`;
-    for (const act of ['apply', 'export']) {
+    for (const act of ['apply']) {
       const b = this.host.querySelector<HTMLButtonElement>(`[data-act="${act}"]`);
       if (b) b.disabled = !ok;
     }

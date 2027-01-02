@@ -1,0 +1,35 @@
+{
+  "id": "pc-dropout",
+  "part": "chamber",
+  "title": "Chamber pressure drops out as a flowmeter spikes",
+  "channels": ["PC", "FM_OX", "FM_FU"],
+  "needs": ["PC", "FM_OX", "FM_FU", "FV_CMD", "LC_F", "P_CELL", "PT_OX", "PT_FU", "TC_WALL"],
+  "persist": 0,
+  "clear": 2.5,
+  "hold": 0,
+  "candidates": [
+    {
+      "mode": "gas-ingestion",
+      "because": "a pocket of helium passing through the line over-speeds the turbine flowmeter while the chamber gets gas instead of propellant"
+    },
+    {
+      "mode": "sensor-intermittent",
+      "on": "PC",
+      "because": "a loose connector on the Pc channel makes it drop out"
+    },
+    {
+      "mode": "sensor-intermittent",
+      "on": "FM_OX",
+      "because": "a loose connector on FM-OX makes it jump"
+    },
+    {
+      "mode": "sensor-intermittent",
+      "on": "FM_FU",
+      "because": "a loose connector on FM-FU makes it jump"
+    },
+    {
+      "mode": "cavitation",
+      "because": "vapour cavities at a cavitating venturi choke the flow"
+    }
+  ]
+}

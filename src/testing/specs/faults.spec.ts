@@ -50,7 +50,7 @@ class Rig {
 /** The model's flow law: flow on one side ∝ √(tank − chamber), normalised to the 118 psi of a normal firing. */
 const sqrtDrive = (pTank: number) => Math.sqrt((pTank - NOMINAL.pc_psia) / 118);
 
-export const faultsSuite = suite('8 · Game Master faults: simulator → GPU pipeline', 'src/shared/spec/examples/biprop-100lbf.hotfire.json (simulation, symptoms) · src/gamemaster/sim/spec-sim.ts', [
+export const faultsSuite = suite('8 · Game Master faults: simulator → GPU pipeline', 'src/shared/spec/examples/biprop-100lbf/ (simulation, symptoms) · src/gamemaster/sim/spec-sim.ts', [
   test(
     'Fault timing: armed until the next ignition, ramps in over 1 s, ends after 2 s',
     'The Game Master can delay a fault, start it at ignition, grow it gradually and end it automatically. This checks those rules on the simulator alone.',

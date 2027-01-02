@@ -1,0 +1,32 @@
+{
+  "id": "sensor-bias",
+  "name": "Sensor reading off",
+  "category": "Sensors & DAQ",
+  "summary": "A transducer reading high or low: a calibration error, a loose thermocouple, a damaged diaphragm.",
+  "symptoms": {
+    "clues": "The channel is steady but wrong. A Pc transducer reading low can hide a real burn: thrust says the motor is burning while PC stays near ambient.",
+    "params": [
+      { "label": "Sensor", "key": "channel", "type": "channel", "default": "PC" },
+      {
+        "label": "Gain error",
+        "unit": "%",
+        "key": "gain",
+        "type": "number",
+        "min": -100,
+        "max": 100,
+        "step": 1,
+        "default": -98
+      },
+      {
+        "label": "Offset",
+        "unit": "in the sensor’s unit",
+        "key": "offset",
+        "type": "number",
+        "min": -500,
+        "max": 500,
+        "step": 1,
+        "default": 0
+      }
+    ]
+  }
+}
