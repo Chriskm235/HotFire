@@ -2,7 +2,7 @@
 # GitHub's runners have no GPU, so Dawn runs on Mesa's software Vulkan driver (lavapipe):
 # the same WGSL, compiled and executed on the CPU. The audit report is uploaded as an artifact.
 # `npm test` also runs the backend's tests (test/relay.test.ts, test/runs.test.ts) on PGlite and a folder;
-# backend-integration runs them again on PostgreSQL and MinIO, and backend-image builds the container and runs
+# backend-integration runs them again on PostgreSQL and SeaweedFS (S3-compatible), and backend-image builds the container and runs
 # the whole backend with docker compose.
 name: GPU unit tests
 
@@ -44,22 +44,27 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Start PostgreSQL and MinIO
+      - name: Start PostgreSQL and SeaweedFS (S3-compatible)
         run: |
           docker run -d --name pg -p 5432:5432 -e POSTGRES_USER=hotfire -e POSTGRES_PASSWORD=hotfire -e POSTGRES_DB=hotfire postgres:17-alpine
-          docker run -d --name minio -p 9000:9000 -e MINIO_ROOT_USER=hotfire -e MINIO_ROOT_PASSWORD=hotfire-ci-secret minio/minio:latest server /data
-          for i in $(seq 1 60); do docker exec pg pg_isready -U hotfire && curl -fs http://localhost:9000/minio/health/ready && break; sleep 1; done
-      - name: Recording and replay on PostgreSQL and S3-compatible storage
+          docker run -d --name s3 -p 8333:8333 chrislusf/seaweedfs:latest server -s3
+          for i in $(seq 1 90); do
+            docker exec pg pg_isready -U hotfire >/dev/null && test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8333/)" != 000 && break
+            sleep 1
+          done
+          docker exec pg pg_isready -U hotfire
+          curl -s -o /dev/null -w 'S3 answers: %{http_code}\n' http://localhost:8333/
+      - name: Recording and replay on PostgreSQL and S3-compatible storage (SeaweedFS)
         env:
           HOTFIRE_TEST_DATABASE_URL: postgres://hotfire:hotfire@localhost:5432/hotfire
-          HOTFIRE_TEST_S3_ENDPOINT: http://localhost:9000
+          HOTFIRE_TEST_S3_ENDPOINT: http://localhost:8333
           HOTFIRE_TEST_S3_BUCKET: hotfire-ci
           HOTFIRE_TEST_S3_ACCESS_KEY_ID: hotfire
-          HOTFIRE_TEST_S3_SECRET_ACCESS_KEY: hotfire-ci-secret
+          HOTFIRE_TEST_S3_SECRET_ACCESS_KEY: hotfire-ci-secret  # SeaweedFS with no identities accepts any key
         run: npx vitest run test/runs.test.ts test/relay.test.ts
       - name: Container logs
         if: always()
-        run: docker logs pg; docker logs minio
+        run: docker logs pg; docker logs s3
 
   backend-image:
     runs-on: ubuntu-latest
@@ -81,9 +86,9 @@ jobs:
           test "$(docker inspect -f '{{.State.Health.Status}}' relay)" != unhealthy
           docker logs relay
           docker rm -f relay
-      - name: The whole backend with docker compose (relay, recorder, API, PostgreSQL, MinIO)
+      - name: The whole backend with docker compose (relay, recorder, API, PostgreSQL, SeaweedFS)
         run: |
-          docker compose up -d --wait --wait-timeout 180
+          docker compose up -d --wait --wait-timeout 240
           curl -fs http://localhost:8091/healthz | tee /dev/stderr | grep -q '"db":"postgres","blocks":"s3"'
           curl -fs http://localhost:8092/healthz | grep -q '"status":"ok"'
           curl -fs http://localhost:8091/v1/runs | grep -q '"runs":\[\]'

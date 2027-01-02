@@ -12,7 +12,7 @@
  *   HOTFIRE_PUBLISH_TOKEN        sources must present it; unset lets anyone who can reach the relay publish
  *   HOTFIRE_MAX_VIEWER_BUFFER_MB a viewer this far behind is disconnected (default 16)
  *   HOTFIRE_DATABASE_URL         postgres://…; unset, PGlite in HOTFIRE_DATA_DIR/db (one process only: role all)
- *   HOTFIRE_S3_BUCKET            S3 bucket for sample blocks (with HOTFIRE_S3_ENDPOINT for MinIO, HOTFIRE_S3_REGION,
+ *   HOTFIRE_S3_BUCKET            S3 bucket for sample blocks (with HOTFIRE_S3_ENDPOINT for an S3-compatible store, HOTFIRE_S3_REGION,
  *                                HOTFIRE_S3_ACCESS_KEY_ID, HOTFIRE_S3_SECRET_ACCESS_KEY); unset, HOTFIRE_DATA_DIR/blocks
  *   HOTFIRE_DATA_DIR             folder for PGlite and blocks when there is no database server or bucket (default .hotfire-data)
  */

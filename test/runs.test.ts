@@ -5,7 +5,7 @@
  *
  * Storage is PGlite in memory and a folder in a temp dir. Set HOTFIRE_TEST_DATABASE_URL (postgres://…) and/or
  * HOTFIRE_TEST_S3_ENDPOINT (with HOTFIRE_TEST_S3_BUCKET, _ACCESS_KEY_ID, _SECRET_ACCESS_KEY) to run the same
- * tests on PostgreSQL and S3-compatible storage (CI does, with postgres and MinIO containers).
+ * tests on PostgreSQL and S3-compatible storage (CI does, with postgres and SeaweedFS containers).
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -54,8 +54,8 @@ async function storage(): Promise<{ db: Db; blobs: BlobStore }> {
       endpoint: env.HOTFIRE_TEST_S3_ENDPOINT,
       region: env.HOTFIRE_TEST_S3_REGION || 'us-east-1',
       bucket: env.HOTFIRE_TEST_S3_BUCKET || 'hotfire-test',
-      accessKeyId: env.HOTFIRE_TEST_S3_ACCESS_KEY_ID || 'minioadmin',
-      secretAccessKey: env.HOTFIRE_TEST_S3_SECRET_ACCESS_KEY || 'minioadmin',
+      accessKeyId: env.HOTFIRE_TEST_S3_ACCESS_KEY_ID || 'hotfire',
+      secretAccessKey: env.HOTFIRE_TEST_S3_SECRET_ACCESS_KEY || 'hotfire',
     });
   } else {
     const dir = mkdtempSync(join(tmpdir(), 'hotfire-runs-'));

@@ -28,7 +28,7 @@ npm run server                    # all three roles in one process: relay :8090,
                                   # PGlite and blocks in .hotfire-data/ (no database server needed)
 npm run relay                     # the relay alone, nothing recorded
 HOTFIRE_PUBLISH_TOKEN=s3cret npm run server
-docker compose up                 # relay, recorder and API as three containers, with PostgreSQL and MinIO
+docker compose up                 # relay, recorder and API as three containers, with PostgreSQL and SeaweedFS (S3-compatible)
 ```
 
 Then:
@@ -129,7 +129,7 @@ curl -s "localhost:8091/v1/runs/$RUN/samples?channels=PC,N_TP&from=4&to=6&points
 | | Without a server | With one |
 |---|---|---|
 | Runs, events, gaps, firings, block index | [PGlite](https://pglite.dev) (PostgreSQL compiled to WebAssembly) in `HOTFIRE_DATA_DIR/db` | PostgreSQL: `HOTFIRE_DATABASE_URL` |
-| Sample blocks | A folder, `HOTFIRE_DATA_DIR/blocks` (written to a temporary file, then renamed) | S3 or any S3-compatible store (MinIO in compose): `HOTFIRE_S3_BUCKET` |
+| Sample blocks | A folder, `HOTFIRE_DATA_DIR/blocks` (written to a temporary file, then renamed) | S3 or any S3-compatible store (SeaweedFS in compose; MinIO works the same): `HOTFIRE_S3_BUCKET` |
 
 The schema ([`server/src/store/db.ts`](../server/src/store/db.ts)) is the same SQL on both, created at startup. PGlite serves one process, so it needs role `all`; separate recorder and API processes need PostgreSQL. Sample counts are 64-bit in the database.
 
@@ -147,7 +147,7 @@ The schema ([`server/src/store/db.ts`](../server/src/store/db.ts)) is the same S
 | `HOTFIRE_PUBLISH_TOKEN` | none | Sources must send it as `?token=…` or `Authorization: Bearer …`. Unset, anyone who can reach the port can publish, and the relay logs a warning. |
 | `HOTFIRE_MAX_VIEWER_BUFFER_MB` | 16 | A viewer this far behind is disconnected |
 | `HOTFIRE_DATABASE_URL` | none | `postgres://…`. Unset, PGlite in `HOTFIRE_DATA_DIR/db`. A server still starting is retried for 30 s. |
-| `HOTFIRE_S3_BUCKET` | none | Blocks in this bucket (created if missing). With `HOTFIRE_S3_ENDPOINT` (MinIO), `HOTFIRE_S3_REGION`, `HOTFIRE_S3_ACCESS_KEY_ID`, `HOTFIRE_S3_SECRET_ACCESS_KEY`. Unset, a folder. |
+| `HOTFIRE_S3_BUCKET` | none | Blocks in this bucket (created if missing). With `HOTFIRE_S3_ENDPOINT` (an S3-compatible store), `HOTFIRE_S3_REGION`, `HOTFIRE_S3_ACCESS_KEY_ID`, `HOTFIRE_S3_SECRET_ACCESS_KEY`. Unset, a folder. |
 | `HOTFIRE_DATA_DIR` | .hotfire-data | PGlite's and the blocks' folder when there is no database server or bucket |
 
 Logs are one JSON object per line on stdout: connections, streams and runs started and ended (with their sample counts), gaps, refusals and slow viewers. On SIGTERM or SIGINT every connection is closed with code 1001, so viewers show the stream ended at once; the recorder writes what it holds before the relay goes.
@@ -205,7 +205,7 @@ Logs are one JSON object per line on stdout: connections, streams and runs start
 - **restarts**: a recorder that restarts picks the same run up with the gap it missed; a stream that ends while no recorder is running is closed as *ended while the recorder was away*;
 - paging, filters and every 400 and 404, a replay of a run that is not there, and the OpenAPI document against the routes the API serves.
 
-CI runs the backend's tests again on **PostgreSQL and MinIO** (`HOTFIRE_TEST_DATABASE_URL`, `HOTFIRE_TEST_S3_ENDPOINT`), builds the container image and checks the relay's token handling, then starts the whole backend with `docker compose up --wait` and checks that the API is on PostgreSQL and S3 and the recorder is connected ([`test.yml`](../.github/workflows/test.yml)).
+CI runs the backend's tests again on **PostgreSQL and SeaweedFS** (S3-compatible) (`HOTFIRE_TEST_DATABASE_URL`, `HOTFIRE_TEST_S3_ENDPOINT`), builds the container image and checks the relay's token handling, then starts the whole backend with `docker compose up --wait` and checks that the API is on PostgreSQL and S3 and the recorder is connected ([`test.yml`](../.github/workflows/test.yml)).
 
 ## Design choices
 

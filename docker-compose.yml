@@ -2,7 +2,7 @@
 #   relay     ws://localhost:8090  sources publish to /v1/publish, viewers read /v1/live
 #   recorder  records every stream the relay carries (health and metrics on :8092)
 #   api       http://localhost:8091  past runs, their samples, and replays (/v1/openapi.json)
-#   postgres  run index and events;  minio  sample blocks (console on http://localhost:9001)
+#   postgres  run index and events;  s3  sample blocks (SeaweedFS, S3-compatible; MinIO or AWS S3 work the same)
 # Publish from the Game Master (Relay server panel), then in HotFire open Data source → Past runs.
 # Set HOTFIRE_PUBLISH_TOKEN (in the shell or a .env file) to make sources present a token.
 # Local development credentials only; nothing here is meant for a network you do not control.
@@ -15,9 +15,10 @@ x-server: &server
 
 x-storage: &storage
   HOTFIRE_DATABASE_URL: postgres://hotfire:hotfire@postgres:5432/hotfire
-  HOTFIRE_S3_ENDPOINT: http://minio:9000
+  HOTFIRE_S3_ENDPOINT: http://s3:8333
   HOTFIRE_S3_BUCKET: hotfire-blocks
   HOTFIRE_S3_REGION: us-east-1
+  # SeaweedFS with no identities configured accepts any key: local development only
   HOTFIRE_S3_ACCESS_KEY_ID: hotfire
   HOTFIRE_S3_SECRET_ACCESS_KEY: hotfire-dev-secret
 
@@ -42,7 +43,7 @@ services:
     depends_on:
       relay: { condition: service_healthy }
       postgres: { condition: service_healthy }
-      minio: { condition: service_healthy }
+      s3: { condition: service_started }  # the backend retries until it answers
 
   api:
     <<: *server
@@ -56,7 +57,7 @@ services:
       HOTFIRE_PUBLIC_RELAY_URL: ws://localhost:8090
     depends_on:
       postgres: { condition: service_healthy }
-      minio: { condition: service_healthy }
+      s3: { condition: service_started }  # the backend retries until it answers
 
   postgres:
     image: postgres:17-alpine
@@ -73,21 +74,11 @@ services:
       retries: 20
     restart: unless-stopped
 
-  minio:
-    image: minio/minio:latest
-    command: server /data --console-address :9001
-    ports:
-      - "9001:9001"
-    environment:
-      MINIO_ROOT_USER: hotfire
-      MINIO_ROOT_PASSWORD: hotfire-dev-secret
+  s3:
+    image: chrislusf/seaweedfs:latest
+    command: server -s3
     volumes:
       - blocks:/data
-    healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
     restart: unless-stopped
 
 volumes:

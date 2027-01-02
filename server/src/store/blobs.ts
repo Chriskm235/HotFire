@@ -1,5 +1,5 @@
 /**
- * Where the recorded sample blocks go: S3 (or anything that speaks its API, such as MinIO), or a folder on disk.
+ * Where the recorded sample blocks go: S3 (or anything that speaks its API, such as MinIO or SeaweedFS), or a folder on disk.
  * Blocks are written once and never changed; each one's SHA-256 is kept in the database and checked on every read.
  */
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
@@ -46,7 +46,7 @@ export function folderStore(root: string): BlobStore {
   };
 }
 
-/** S3, or MinIO with `endpoint` (path-style addressing). The bucket is made if it does not exist. */
+/** S3, or an S3-compatible store (MinIO, SeaweedFS) with `endpoint` (path-style addressing). The bucket is made if it does not exist. */
 export async function s3Store(o: S3Options): Promise<BlobStore> {
   const s3 = await import('@aws-sdk/client-s3');
   const client = new s3.S3Client({
@@ -54,10 +54,22 @@ export async function s3Store(o: S3Options): Promise<BlobStore> {
     ...(o.endpoint ? { endpoint: o.endpoint, forcePathStyle: true } : {}),
     ...(o.accessKeyId && o.secretAccessKey ? { credentials: { accessKeyId: o.accessKeyId, secretAccessKey: o.secretAccessKey } } : {}),
   });
-  try {
-    await client.send(new s3.HeadBucketCommand({ Bucket: o.bucket }));
-  } catch {
-    await client.send(new s3.CreateBucketCommand({ Bucket: o.bucket }));
+  // the store may still be starting (in compose, say): try for half a minute
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await client.send(new s3.HeadBucketCommand({ Bucket: o.bucket }));
+      break;
+    } catch {
+      try {
+        await client.send(new s3.CreateBucketCommand({ Bucket: o.bucket }));
+        break;
+      } catch (e) {
+        const name = (e as { name?: string }).name;
+        if (name === 'BucketAlreadyOwnedByYou' || name === 'BucketAlreadyExists') break;
+        if (attempt >= 30) throw e;
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+    }
   }
   return {
     kind: 's3',
