@@ -82,7 +82,7 @@ Checks run once per frame on the newest 100 ms window's statistics, so an anomal
 - Everything else is as without a trigger: the check's level, title and detail, the tests (from the window it opens in), and closing after `clear` seconds of the check returning 0.
 - In an `each` rule, `{ch}` and the rule's vars are filled in for each copy, so one rule can give each channel its own trigger. A trigger must give true or false, and name only channels and constants. A library may have up to 1,024 triggers, counting each copy.
 
-The examples use triggers where the moment matters. The biprop's `pinned:{ch}` and `glitch:{ch}` trigger at each channel's rails (Pc and the injector pressures read 0 with the valve shut, so their low rail counts only with `FV_CMD > 0.5`), and `hard-start` on `PC > 160 and FV_CMD > 0.5`. The solid motor's `rail:{ch}` triggers at each channel's rails. In the Game Master's fault cases, a thermocouple that goes open at 0.5 s now opens at T+ 0.5002 s rather than 0.70 s, and a hard start at T+ 1.5062 s rather than 1.60 s.
+The examples use triggers where the moment matters. The biprop's `pinned:{ch}` and `glitch:{ch}` trigger at each channel's rails (Pc and the injector pressures read 0 with the valve shut, so their low rail counts only with `FV_CMD > 0.5`), and `hard-start` on `PC > 160 and FV_CMD > 0.5`. The solid motor's `rail:{ch}` triggers at each channel's rails, and so does the expander engine's, whose flowmeters and turbopump speed count their low rail only with `FIRE_CMD > 0.5` (they read zero whenever the engine is stopped). In the Game Master's fault cases, a thermocouple that goes open at 0.5 s now opens at T+ 0.5002 s rather than 0.70 s, and a hard start at T+ 1.5062 s rather than 1.60 s.
 
 ## Checks
 

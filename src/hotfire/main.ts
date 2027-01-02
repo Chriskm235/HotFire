@@ -22,7 +22,7 @@ import { NO_DETECTOR, SpecDetector, type Detector } from './detect/spec-detector
 import { RunLog, detectorEntry, standChanges } from './run-log';
 import { LogView } from './log-view';
 import { AnomalyInspector, causeSummary, sevIcon, shownSeverity, worstOf } from './anomaly-view';
-import type { StandSnapshot } from '../shared/stand';
+import { standValves, type StandSnapshot } from '../shared/stand';
 import { installHelp } from '../shared/help';
 import { CONSOLE_FEATURES, CONSOLE_WINDOW, GM_WINDOW, VIEWER_WINDOW } from '../shared/windows';
 
@@ -65,6 +65,7 @@ async function start() {
   // ── the engine spec: which sensors, derived channels, groups and gauges ───
   const active = loadActiveSpec();
   const set = active.set;
+  const standNames = standValves(set.spec);
   const { channels: CHANNELS, numCh: NUM_CH, numRaw: NUM_RAW } = set;
   $('engine-sub').textContent = `Hot-fire telemetry · ${set.spec.name}`;
   document.title = `HotFire · ${set.spec.name}`;
@@ -754,7 +755,7 @@ async function start() {
         // the stand's state changes travel with the samples, so each lands on the sample it applies from
         for (const m of got.marks) {
           standLog.record(engine.totalSamples + m.offset, m.state);
-          for (const text of standChanges(prevStand, m.state)) runLog.add(engine.totalSamples + m.offset, 'state', text);
+          for (const text of standChanges(prevStand, m.state, standNames)) runLog.add(engine.totalSamples + m.offset, 'state', text);
           prevStand = m.state;
         }
         engine.ingest(enc, staging.subarray(0, NUM_RAW * got.count), got.count, got.units);

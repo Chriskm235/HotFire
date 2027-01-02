@@ -2,7 +2,7 @@
  * The stand controller behind the Game Master's operator console.
  *
  * On a real test stand the operator does not open the main valve. They set the
- * stand up (pressurant, tanks, vacuum, purge) while it is SAFE, turn the arm key,
+ * stand up (pressurant, tanks, chill-down, purge) while it is SAFE, turn the arm key,
  * and ARM once every permissive is met. Then they press FIRE. The controller
  * runs the countdown and the loaded fire sequence, and it shuts the engine down
  * on its own if a redline is exceeded. ABORT works in every state.
@@ -13,55 +13,34 @@
  *     └──permissive lost─────────────┘                   ▼
  *     └──────────────RESET──────────────────────────── ABORT (valve shut, purge 3 s)
  *
- * The controller sees only what the DAQ sees: calibrated readings of the 16
- * channels, scan by scan, with any sensor fault applied. A failed sensor can
- * therefore trip a redline, as it would on a real stand.
+ * What varies from stand to stand comes from the engine spec's `simulation.console`: the valves the
+ * operator works, the setpoints, what ARM needs, the redlines and the readings. The controller sees only
+ * what the DAQ sees: calibrated readings of the spec's sensors, scan by scan, with any sensor fault
+ * applied, and the derived channels it computes from them with the spec's own formulas. A failed
+ * sensor can therefore trip a redline, as it would on a real stand.
  *
- * It drives the engine spec's simulation (spec-sim.ts) of a spec with
- * `simulation.console`, scanning once per model step (4 kHz for the example
- * biprop): in the 'console' test mode the simulation takes the main-valve command
- * from `valveCmd()` and hands the stand's plumbing (tank pressurisation, vents,
- * helium, purge, vacuum pumps, regulator setpoints) to the model as `stand`.
- * Its sequences and countdowns are counted in scans.
+ * It drives the engine spec's simulation (spec-sim.ts), scanning once per model step: in the 'console'
+ * test mode the simulation takes the firing command from `valveCmd()` and hands the stand's plumbing
+ * (each valve by tag, 1 open, and the setpoints) to the model as `stand`. Its sequences and countdowns
+ * are counted in scans.
  */
-import { CH, CHANNELS, ENGINE, NUM_RAW } from '../../shared/channels';
-import { FEED_MODEL, NOMINAL } from '../../shared/operating-point';
-import { STAND_CONSOLE_SENSORS, STAND_STATES, STAND_VALVE_BY_TAG, type StandSnapshot, type StandStateName } from '../../shared/stand';
-import type { EngineSpec } from '../../shared/spec/types';
+import { STAND_STATES, standValves, type StandSnapshot, type StandStateName, type StandValve } from '../../shared/stand';
+import { evaluate, parse, type Node } from '../../shared/spec/expr';
+import { consoleVar } from '../../shared/spec/simulation';
+import type { ConsoleDef, ConsoleRedlineDef, EngineSpec, PermissiveDef, SetpointDef } from '../../shared/spec/types';
 import type { StandDriver } from './spec-sim';
 
 /** The controller's states: the stand's firing-control states (src/shared/stand.ts) except 'auto'. */
 export type StandState = Exclude<StandStateName, 'auto'>;
 
 export const STATE_LABEL = Object.fromEntries(Object.entries(STAND_STATES).map(([k, v]) => [k, v.label])) as Record<StandState, string>;
-const STATE_INDEX: Record<StandStateName, number> = { safe: 0, armed: 1, countdown: 2, firing: 3, postfire: 4, abort: 5, auto: 6 };
 
-/** The stand's remotely operated valves and the vacuum pumps. The main valve is not here: only the sequencer opens it. */
-export type ValveId = 'he-iso' | 'press-ox' | 'press-fu' | 'vent-ox' | 'vent-fu' | 'purge' | 'vac-pumps';
-
-export interface ValveDef {
-  id: ValveId;
-  tag: string;
-  name: string;
-  /** What "open" means for this item, e.g. "ON" for the pumps. */
-  on: string;
-  off: string;
+/** A valve the operator works, with its words and where the automatic sequence keeps it. */
+export interface ConsoleValve extends StandValve {
+  auto: boolean;
+  purge: boolean;
+  closeAtFire: boolean;
 }
-
-/** Tags, names and on/off words come from the stand's shared valve list, which HotFire draws. */
-const TAG_OF: Record<ValveId, string> = {
-  'he-iso': 'HV-101',
-  'press-ox': 'PV-201',
-  'vent-ox': 'VV-202',
-  'press-fu': 'PV-301',
-  'vent-fu': 'VV-302',
-  purge: 'PG-401',
-  'vac-pumps': 'VP-501',
-};
-export const VALVES: ValveDef[] = (Object.keys(TAG_OF) as ValveId[]).map((id) => ({ id, ...STAND_VALVE_BY_TAG[TAG_OF[id]] }));
-
-/** The plumbing the automatic sequence runs with (its physics assumes exactly this). */
-const AUTO_PLUMBING: Record<ValveId, boolean> = { 'he-iso': true, 'press-ox': true, 'press-fu': true, 'vent-ox': false, 'vent-fu': false, purge: false, 'vac-pumps': true };
 
 export type Profile = 'steady' | 'pulse';
 
@@ -77,7 +56,7 @@ export interface FireSequence {
   countdownS: number;
 }
 
-/** Allowed ranges for the sequence, so a typo cannot load a 10-minute burn. */
+/** Allowed ranges for the sequence, so a typo cannot load a 10-minute burn (the burn's upper limit is the spec's). */
 export const SEQUENCE_LIMITS = {
   burnS: [0.1, 30],
   pulseOnMs: [10, 1000],
@@ -86,26 +65,18 @@ export const SEQUENCE_LIMITS = {
   countdownS: [3, 30],
 } as const;
 
-/** Regulator setpoints the operator may choose, psia. The tank redlines are 200–300 psia. */
-export const SETPOINT_RANGE = [150, 290] as const;
-
 export const DEFAULT_SEQUENCE: FireSequence = { profile: 'steady', burnS: 3, pulseOnMs: 50, pulseOffMs: 100, pulses: 20, countdownS: 5 };
 
-/** Seconds the controller purges the injector after a firing or an abort. */
+/** Seconds the controller purges after a firing or an abort, unless the spec says otherwise. */
 export const POST_PURGE_S = 3;
-/** A tank is "at setpoint" for arming within this many psi. */
-export const TANK_BAND_PSI = 10;
-/** Cell vacuum needed to arm, torr. */
-export const ARM_VACUUM_TORR = 1;
-/** Pc must reach this fraction of nominal once the valve has been open this long, or the engine did not light. */
-export const PC_LOW_FRACTION = 0.5;
-export const PC_LOW_AFTER_S = 0.3;
+/** Seconds the valve must be open before the 'steady' redlines are watched, unless the spec says otherwise. */
+export const STEADY_AFTER_S = 0.3;
 
 export type ConsoleCommand =
   | { cmd: 'key'; on: boolean }
   | { cmd: 'area-clear'; on: boolean }
-  | { cmd: 'valve'; valve: ValveId; open: boolean }
-  | { cmd: 'setpoint'; side: 0 | 1; psia: number }
+  | { cmd: 'valve'; valve: string; open: boolean }
+  | { cmd: 'setpoint'; id: string; value: number }
   | { cmd: 'sequence'; seq: FireSequence }
   | { cmd: 'redline'; id: string; enabled: boolean }
   | { cmd: 'arm' }
@@ -115,64 +86,6 @@ export type ConsoleCommand =
   | { cmd: 'resume' }
   | { cmd: 'abort' }
   | { cmd: 'reset' };
-
-// ── redlines ────────────────────────────────────────────────────────────────
-
-/** Index into the controller's readings: a raw channel, or OF for the mixture ratio it computes itself. */
-const OF = NUM_RAW;
-
-export interface RedlineDef {
-  id: string;
-  /** Channel tag as HotFire shows it. */
-  tag: string;
-  label: string;
-  unit: string;
-  /** Index into the readings (0–15 raw channels, 16 = O/F). */
-  at: number;
-  kind: 'hi' | 'lo';
-  limit: number;
-  /** How long the reading must stay past the limit before the controller aborts, ms. */
-  persistMs: number;
-  /** 'peak' compares a peak-hold envelope (20 ms decay), for vibration. */
-  measure: 'value' | 'peak';
-  /** 'steady' redlines are watched only once the valve has been open PC_LOW_AFTER_S. */
-  when: 'firing' | 'steady';
-}
-
-const lim = (ch: number) => CHANNELS[ch].limits;
-const rl = (ch: number, kind: 'hi' | 'lo', persistMs: number, label: string, extra: Partial<RedlineDef> = {}): RedlineDef => ({
-  id: `${CHANNELS[ch].tag}-${kind}`.toLowerCase(),
-  tag: CHANNELS[ch].tag,
-  label,
-  unit: CHANNELS[ch].unit,
-  at: ch,
-  kind,
-  limit: kind === 'hi' ? lim(ch).hi : lim(ch).lo,
-  persistMs,
-  measure: 'value',
-  when: 'firing',
-  ...extra,
-});
-
-/**
- * The redlines the controller acts on while firing. Their limits are the same ones
- * HotFire marks on its charts (src/shared/channels.ts), plus a low-Pc limit that
- * catches an engine that failed to light or is starved of propellant.
- */
-export const REDLINES: RedlineDef[] = [
-  rl(CH.PC, 'hi', 0.5, 'Chamber over-pressure (hard start)'),
-  rl(CH.PC, 'lo', 50, 'Chamber pressure low (no light or starvation)', { limit: PC_LOW_FRACTION * NOMINAL.pc_psia, when: 'steady' }),
-  rl(CH.PTANK_OX, 'lo', 20, 'Ox tank pressure low'),
-  rl(CH.PTANK_OX, 'hi', 20, 'Ox tank pressure high'),
-  rl(CH.PTANK_FU, 'lo', 20, 'Fuel tank pressure low'),
-  rl(CH.PTANK_FU, 'hi', 20, 'Fuel tank pressure high'),
-  rl(CH.T_WALL, 'hi', 100, 'Chamber wall over-temperature'),
-  rl(CH.T_THROAT, 'hi', 100, 'Throat over-temperature'),
-  rl(CH.ACC_X, 'hi', 20, 'Injector vibration, X', { measure: 'peak' }),
-  rl(CH.ACC_Y, 'hi', 20, 'Injector vibration, Y', { measure: 'peak' }),
-  rl(CH.P_CELL, 'hi', 100, 'Cell back-pressure'),
-  { id: 'of-hi', tag: 'O/F', label: 'Mixture ratio high (fuel-lean)', unit: '', at: OF, kind: 'hi', limit: CHANNELS[CH.OF].limits.hi, persistMs: 50, measure: 'value', when: 'firing' },
-];
 
 // ── snapshots sent to the page ──────────────────────────────────────────────
 
@@ -190,6 +103,7 @@ export interface RedlineStatus {
   unit: string;
   kind: 'hi' | 'lo';
   limit: number;
+  decimals: number;
   enabled: boolean;
   /** Being watched right now. */
   watching: boolean;
@@ -219,18 +133,18 @@ export interface ConsoleSnapshot {
   held: boolean;
   key: boolean;
   areaClear: boolean;
-  valves: Record<ValveId, boolean>;
-  /** The controller is purging on its own (after a firing or an abort). */
+  /** The operator's valves by tag (the purge as commanded; purgeAuto says the controller is purging). */
+  valves: Record<string, boolean>;
   purgeAuto: boolean;
   mainValve: 0 | 1;
-  setpoint: [number, number];
+  setpoints: Record<string, number>;
   seq: FireSequence;
   /** Seconds from the valve's first opening to its last closing. */
   seqLength: number;
   permissives: Permissive[];
   armable: boolean;
-  /** Smoothed readings (100 ms): 16 raw channels in EU, then O/F. Vibration is RMS. */
-  readouts: number[];
+  /** Smoothed readings (100 ms) by channel id, the rms channels as RMS. */
+  readouts: Record<string, number>;
   redlines: RedlineStatus[];
   abortReason: string | null;
   /** Newest first. */
@@ -269,9 +183,49 @@ export function describeSequence(s: FireSequence): string {
     : `${s.pulses} pulses, ${s.pulseOnMs} ms on / ${s.pulseOffMs} ms off`;
 }
 
+/** A redline as the controller runs it: its channel's index, limit and display. */
+interface Redline extends Required<Pick<ConsoleRedlineDef, 'kind' | 'persistMs' | 'label'>> {
+  id: string;
+  at: number;
+  tag: string;
+  unit: string;
+  limit: number;
+  decimals: number;
+  peak: boolean;
+  steady: boolean;
+}
+
+/** A channel of the spec as the console reads it. */
+interface Chan {
+  id: string;
+  tag: string;
+  unit: string;
+  decimals: number;
+  rms: boolean;
+}
+
+const decimalsOf = (step: number | undefined) => (step === undefined || step >= 1 ? 0 : Math.min(6, Math.ceil(-Math.log10(step) - 1e-9)));
+
 export class StandConsole implements StandDriver {
   private readonly dt: number;
   private readonly rate: number;
+  readonly def: ConsoleDef;
+  /** The operator's valves, in the plumbing table's order. */
+  readonly valveList: ConsoleValve[];
+  readonly setpointList: SetpointDef[];
+  /** Every channel the console reads: the spec's sensors, then its derived channels. */
+  readonly channels: Chan[];
+  private readonly index = new Map<string, number>();
+  private readonly nSensors: number;
+  private readonly derived: Array<{ at: number; expr: Node; when: Node | null }>;
+  private readonly constants: Map<string, number>;
+  private readonly redlines: Redline[];
+  private readonly perms: Array<{ def: PermissiveDef; ok: Node }>;
+  private readonly steadyAfter: number;
+  private readonly purgeS: number;
+  private readonly maxBurnS: number;
+  private readonly purgeTags: string[];
+
   inControl = false;
   state: StandState = 'safe';
   private since = 0;
@@ -279,15 +233,16 @@ export class StandConsole implements StandDriver {
   areaClear = false;
   /** Set by the worker: a HotFire viewer is showing (and so recording) the stream. */
   daqLinked = true;
-  readonly valves: Record<ValveId, boolean> = { ...AUTO_PLUMBING };
+  /** The operator's valves by tag, as commanded. */
+  readonly valves: Record<string, boolean> = {};
   /** Discretes changes not yet collected by the worker, with the simulation time they apply from. */
   private changes: Array<{ t: number; state: StandSnapshot }> = [];
-  private lastKey = -1;
+  private lastKey = '';
   purgeAuto = false;
-  setpoint: [number, number] = [FEED_MODEL.tankSet[0], FEED_MODEL.tankSet[1]];
-  seq: FireSequence = { ...DEFAULT_SEQUENCE };
+  readonly setpoints: Record<string, number> = {};
+  seq: FireSequence;
   /** The sequence copied at FIRE, so edits cannot change a firing in progress. */
-  private running: FireSequence = { ...DEFAULT_SEQUENCE };
+  private running: FireSequence;
   /** Countdown left, in samples, so T−0 falls on an exact sample. */
   private countdownLeft = 0;
   held = false;
@@ -297,13 +252,13 @@ export class StandConsole implements StandDriver {
   private lastCmd: 0 | 1 = 0;
   abortReason: string | null = null;
   private trippedId: string | null = null;
-  private readonly enabled = new Map<string, boolean>(REDLINES.map((r) => [r.id, true]));
-  private readonly overFor = new Float64Array(REDLINES.length);
+  private readonly enabled: Map<string, boolean>;
+  private readonly overFor: Float64Array;
 
-  /** Latest reading per channel (+ O/F), the 100 ms smoothed reading, and peak envelopes. */
-  private readonly now = new Float64Array(NUM_RAW + 1);
-  private readonly smooth = new Float64Array(NUM_RAW + 1);
-  private readonly peak = new Float64Array(NUM_RAW + 1);
+  /** Latest reading per channel, the 100 ms smoothed reading (of x² for rms channels), and peak envelopes. */
+  private readonly now: Float64Array;
+  private readonly smooth: Float64Array;
+  private readonly peak: Float64Array;
   private readonly kSmooth: number;
   private readonly kPeak: number;
   private primed = false;
@@ -311,18 +266,71 @@ export class StandConsole implements StandDriver {
   private readonly log: ConsoleEvent[] = [];
   private t = 0;
 
-  /**
-   * `scanRate`: scans per second (the simulation's model rate). `index[c]`: where raw channel c of the
-   * stand (PC, PINJ-OX, … in src/shared/channels.ts order) is in the readings `observe` is given.
-   */
-  constructor(
-    scanRate: number,
-    private readonly index: readonly number[] = Array.from({ length: NUM_RAW }, (_, c) => c),
-  ) {
+  /** `spec`: an engine spec with `simulation.console`; `scanRate`: scans per second (the simulation's model rate). */
+  constructor(spec: EngineSpec, scanRate: number) {
+    const def = spec.simulation!.console!;
+    this.def = def;
     this.dt = 1 / scanRate;
     this.rate = scanRate;
     this.kSmooth = 1 - Math.exp(-this.dt / 0.1);
     this.kPeak = Math.exp(-this.dt / 0.02);
+    const words = standValves(spec);
+    this.valveList = def.valves.map((v) => ({ ...words[v.tag], auto: v.auto, purge: !!v.purge, closeAtFire: !!v.closeAtFire }));
+    this.purgeTags = this.valveList.filter((v) => v.purge).map((v) => v.tag);
+    this.setpointList = def.setpoints ?? [];
+    const rms = new Set(def.rms ?? []);
+    const all = [...spec.sensors, ...spec.derived];
+    this.channels = all.map((c) => ({ id: c.id, tag: c.tag ?? c.id, unit: c.unit, decimals: c.display?.decimals ?? 1, rms: rms.has(c.id) }));
+    all.forEach((c, i) => this.index.set(c.id, i));
+    this.nSensors = spec.sensors.length;
+    this.derived = spec.derived.map((d, k) => ({ at: this.nSensors + k, expr: parse(d.expression), when: d.when ? parse(d.when) : null }));
+    this.constants = new Map(spec.constants.map((c) => [c.id, c.value]));
+    this.redlines = def.redlines.map((r) => {
+      const at = this.index.get(r.channel)!;
+      const c = all[at];
+      const ch = this.channels[at];
+      return {
+        id: r.id ?? `${ch.tag.replace(/[^A-Za-z0-9-]+/g, '')}-${r.kind}`.toLowerCase(),
+        at,
+        tag: ch.tag,
+        unit: ch.unit,
+        label: r.label,
+        kind: r.kind,
+        limit: r.limit ?? (r.kind === 'hi' ? c.redline!.hi! : c.redline!.lo!),
+        decimals: ch.decimals,
+        persistMs: r.persistMs,
+        peak: !!r.peak,
+        steady: !!r.steady,
+      };
+    });
+    this.perms = def.permissives.map((p) => ({ def: p, ok: parse(p.ok) }));
+    this.steadyAfter = def.steadyAfter ?? STEADY_AFTER_S;
+    this.purgeS = def.purgeSeconds ?? POST_PURGE_S;
+    this.maxBurnS = def.sequence?.maxBurnS ?? SEQUENCE_LIMITS.burnS[1];
+    this.seq = {
+      ...DEFAULT_SEQUENCE,
+      burnS: def.sequence?.burnS ?? DEFAULT_SEQUENCE.burnS,
+      countdownS: def.sequence?.countdownS ?? DEFAULT_SEQUENCE.countdownS,
+    };
+    this.running = { ...this.seq };
+    this.enabled = new Map(this.redlines.map((r) => [r.id, true]));
+    this.overFor = new Float64Array(this.redlines.length);
+    const n = all.length;
+    this.now = new Float64Array(n);
+    this.smooth = new Float64Array(n);
+    this.peak = new Float64Array(n);
+    this.resetPlumbing();
+  }
+
+  /** Pulse trains are offered for this stand. */
+  get pulses(): boolean {
+    return this.def.sequence?.pulse ?? true;
+  }
+
+  /** The plumbing and setpoints the automatic sequence runs with (its physics assumes exactly this). */
+  private resetPlumbing(): void {
+    for (const v of this.valveList) this.valves[v.tag] = v.auto;
+    for (const s of this.setpointList) this.setpoints[s.id] = s.value;
   }
 
   /** Hand the stand to the operator: SAFE, key out, plumbing as it was left by the automatic sequence. */
@@ -345,30 +353,35 @@ export class StandConsole implements StandDriver {
     if (!this.inControl) return;
     this.t = t;
     this.inControl = false;
-    Object.assign(this.valves, AUTO_PLUMBING);
+    this.resetPlumbing();
     this.purgeAuto = false;
-    this.setpoint = [FEED_MODEL.tankSet[0], FEED_MODEL.tankSet[1]];
     this.event('info', 'Control returned to the automatic sequence.');
     this.noteChange(t);
   }
 
   // ── discretes, as the stand's DAQ records them ────────────────────────────
 
-  /** Firing-control state and valve positions now (purge counts as open while the controller purges). */
+  /** A valve's effective position: a purge valve counts as open while the controller purges. */
+  isOpen(tag: string): boolean {
+    return this.valves[tag] || (this.purgeAuto && this.purgeTags.includes(tag));
+  }
+
+  /** The controller is purging, or a purge valve is open. */
+  get purgeOpen(): boolean {
+    return this.purgeTags.some((t) => this.isOpen(t));
+  }
+
+  /** Firing-control state and valve positions now. */
   discretes(): StandSnapshot {
     const valves: Record<string, boolean> = {};
-    for (const id of Object.keys(TAG_OF) as ValveId[]) valves[TAG_OF[id]] = id === 'purge' ? this.purgeOpen : this.valves[id];
+    for (const v of this.valveList) valves[v.tag] = this.isOpen(v.tag);
     return { stand: this.inControl ? this.state : 'auto', valves };
   }
 
   /** Record a change in the discretes, effective from simulation time t. Cheap enough to call every sample. */
   private noteChange(t: number): void {
-    let key = STATE_INDEX[this.inControl ? this.state : 'auto'];
-    let bit = 8;
-    for (const id of Object.keys(TAG_OF) as ValveId[]) {
-      if (id === 'purge' ? this.purgeOpen : this.valves[id]) key |= bit;
-      bit <<= 1;
-    }
+    let key = this.inControl ? this.state : 'auto';
+    for (const v of this.valveList) key += this.isOpen(v.tag) ? '1' : '0';
     if (key === this.lastKey) return;
     this.lastKey = key;
     this.changes.push({ t, state: this.discretes() });
@@ -379,26 +392,11 @@ export class StandConsole implements StandDriver {
     return this.changes.splice(0);
   }
 
-  /** Effective valve states for the physics. */
-  get purgeOpen(): boolean {
-    return this.valves.purge || this.purgeAuto;
-  }
-  /** A tank is fed by the regulator when its pressurisation valve and the helium isolation valve are both open. */
-  pressurised(side: 0 | 1): boolean {
-    return this.valves['he-iso'] && this.valves[side === 0 ? 'press-ox' : 'press-fu'];
-  }
-  vented(side: 0 | 1): boolean {
-    return this.valves[side === 0 ? 'vent-ox' : 'vent-fu'];
-  }
-
-  /**
-   * The plumbing for the model, packed for the simulation: each valve by tag (1 open), the purge counting
-   * the controller's own, and the regulator setpoints.
-   */
+  /** The plumbing for the model, packed for the simulation: each valve by tag (1 open), then the setpoints. */
   inputs(): string {
     const parts: Array<string | number> = [];
-    for (const id of Object.keys(TAG_OF) as ValveId[]) parts.push(TAG_OF[id], (id === 'purge' ? this.purgeOpen : this.valves[id]) ? 1 : 0);
-    parts.push('setOx', this.setpoint[0], 'setFu', this.setpoint[1]);
+    for (const v of this.valveList) parts.push(v.tag, this.isOpen(v.tag) ? 1 : 0);
+    for (const s of this.setpointList) parts.push(s.id, this.setpoints[s.id]);
     return parts.join('\x1f');
   }
 
@@ -409,21 +407,26 @@ export class StandConsole implements StandDriver {
 
   // ── once per sample ───────────────────────────────────────────────────────
 
-  /** Take one scan of calibrated readings (EU). Runs in every mode, so the readouts always work. */
+  /** Take one scan of calibrated readings (EU, the spec's sensor order). Runs in every mode, so the readouts always work. */
   observe(eu: ArrayLike<number>, cmd: 0 | 1, t: number): void {
     const n = this.now;
-    for (let c = 0; c < NUM_RAW; c++) n[c] = eu[this.index[c]];
-    const ox = n[CH.MDOT_OX];
-    const fu = n[CH.MDOT_FU];
-    n[OF] = ox > ENGINE.minFlow_gps && fu > ENGINE.minFlow_gps ? ox / fu : 0;
+    for (let c = 0; c < this.nSensors; c++) n[c] = eu[c];
+    // the derived channels, as the GPU computes them: 0 where the condition fails or the result is not finite
+    const env = (id: string) => {
+      const at = this.index.get(id);
+      return at !== undefined ? n[at] : (this.constants.get(id) ?? 0);
+    };
+    for (const d of this.derived) {
+      const v = d.when && !evaluate(d.when, env) ? 0 : (evaluate(d.expr, env) as number);
+      n[d.at] = Number.isFinite(v) ? v : 0;
+    }
     if (!this.primed) {
-      this.smooth.set(n);
+      for (let c = 0; c < n.length; c++) this.smooth[c] = this.channels[c].rms ? n[c] * n[c] : n[c];
       this.primed = true;
     }
     const k = this.kSmooth;
-    for (let c = 0; c <= NUM_RAW; c++) {
-      const isAcc = c === CH.ACC_X || c === CH.ACC_Y;
-      const x = isAcc ? n[c] * n[c] : n[c];
+    for (let c = 0; c < n.length; c++) {
+      const x = this.channels[c].rms ? n[c] * n[c] : n[c];
       this.smooth[c] += (x - this.smooth[c]) * k;
       this.peak[c] = Math.max(Math.abs(n[c]), this.peak[c] * this.kPeak);
     }
@@ -445,7 +448,7 @@ export class StandConsole implements StandDriver {
         }
         const lost = this.permissives().find((p) => !p.ok);
         if (lost) {
-          this.event('crit', `Permissive lost: ${lost.label} (${lost.detail}). ${this.state === 'countdown' ? 'Countdown recycled.' : 'Stand disarmed.'}`);
+          this.event('crit', `Permissive lost: ${lost.label}${lost.detail ? ` (${lost.detail})` : ''}. ${this.state === 'countdown' ? 'Countdown recycled.' : 'Stand disarmed.'}`);
           this.enter('safe');
           break;
         }
@@ -456,7 +459,10 @@ export class StandConsole implements StandDriver {
             this.overFor.fill(0);
             this.trippedId = null;
             this.enter('firing');
-            this.event('info', `T−0: main valve open. ${describeSequence(this.running)}.`);
+            this.event('info', `T−0: ${this.def.mainValve.tag} ${this.def.mainValve.name} open. ${describeSequence(this.running)}.`);
+            const shut = this.valveList.filter((v) => v.closeAtFire && this.valves[v.tag]);
+            for (const v of shut) this.valves[v.tag] = false;
+            if (shut.length) this.event('info', `Sequencer closed ${shut.map((v) => `${v.tag} ${v.name}`).join(', ')}.`);
           }
         }
         break;
@@ -470,21 +476,21 @@ export class StandConsole implements StandDriver {
         if (this.state !== 'firing') break;
         const next = Math.round((t + this.dt - this.fireT0) * this.rate);
         if (next >= sequenceLength(this.running, this.rate) * this.rate - 0.5) {
-          this.event('info', `Sequence complete at T+${sequenceLength(this.running, this.rate).toFixed(2)} s. Main valve closed. Purging.`);
-          this.purgeAuto = true;
+          this.event('info', `Sequence complete at T+${sequenceLength(this.running, this.rate).toFixed(2)} s. ${this.def.mainValve.tag} closed.${this.purgeTags.length ? ' Purging.' : ''}`);
+          this.purgeAuto = this.purgeTags.length > 0;
           this.enter('postfire');
         }
         break;
       }
       case 'postfire':
-        if (t - this.since >= POST_PURGE_S) {
+        if (t - this.since >= this.purgeS) {
           this.purgeAuto = false;
-          this.event('info', 'Post-fire purge complete. Stand SAFE.');
+          this.event('info', `${this.purgeTags.length ? 'Post-fire purge complete' : 'Post-fire hold complete'}. Stand SAFE.`);
           this.enter('safe');
         }
         break;
       case 'abort':
-        if (this.purgeAuto && t - this.since >= POST_PURGE_S) {
+        if (this.purgeAuto && t - this.since >= this.purgeS) {
           this.purgeAuto = false;
           this.event('info', 'Abort purge complete. Press RESET to return the stand to SAFE.');
         }
@@ -494,14 +500,14 @@ export class StandConsole implements StandDriver {
   }
 
   private checkRedlines(t: number): void {
-    const steady = this.openSince >= 0 && t - this.openSince >= PC_LOW_AFTER_S;
-    for (let i = 0; i < REDLINES.length; i++) {
-      const r = REDLINES[i];
-      if (!this.enabled.get(r.id) || (r.when === 'steady' && !steady)) {
+    const steady = this.openSince >= 0 && t - this.openSince >= this.steadyAfter;
+    for (let i = 0; i < this.redlines.length; i++) {
+      const r = this.redlines[i];
+      if (!this.enabled.get(r.id) || (r.steady && !steady)) {
         this.overFor[i] = 0;
         continue;
       }
-      const v = r.measure === 'peak' ? this.peak[r.at] : this.now[r.at];
+      const v = r.peak ? this.peak[r.at] : this.now[r.at];
       const over = r.kind === 'hi' ? v > r.limit : v < r.limit;
       if (!over) {
         this.overFor[i] = 0;
@@ -510,8 +516,9 @@ export class StandConsole implements StandDriver {
       this.overFor[i] += this.dt;
       if (this.overFor[i] >= r.persistMs / 1000 - this.dt / 2) {
         this.trippedId = r.id;
-        const shown = r.measure === 'peak' ? `${v.toFixed(1)} ${r.unit} peak` : `${v.toFixed(r.at === OF ? 2 : 1)}${r.unit ? ' ' + r.unit : ''}`;
-        this.abort(`REDLINE ${r.tag} ${r.kind === 'hi' ? '>' : '<'} ${r.limit}${r.unit ? ' ' + r.unit : ''}: ${r.label} (${shown} for ${r.persistMs} ms)`);
+        const u = r.unit ? ' ' + r.unit : '';
+        const shown = r.peak ? `${v.toFixed(1)}${u} peak` : `${v.toFixed(Math.max(1, r.decimals))}${u}`;
+        this.abort(`REDLINE ${r.tag} ${r.kind === 'hi' ? '>' : '<'} ${r.limit}${u}: ${r.label} (${shown} for ${r.persistMs} ms)`);
         return;
       }
     }
@@ -521,9 +528,9 @@ export class StandConsole implements StandDriver {
     const tf = this.state === 'firing' ? ` at T+${(this.t - this.fireT0).toFixed(3)} s` : '';
     this.abortReason = reason;
     this.held = false;
-    this.purgeAuto = true;
+    this.purgeAuto = this.purgeTags.length > 0;
     this.enter('abort');
-    this.event('crit', `ABORT${tf}. ${reason}. Main valve closed, purge on.`);
+    this.event('crit', `ABORT${tf}. ${reason}. ${this.def.mainValve.tag} closed${this.purgeTags.length ? ', purge on' : ''}.`);
   }
 
   private enter(s: StandState): void {
@@ -562,18 +569,22 @@ export class StandConsole implements StandDriver {
         this.event('cmd', c.on ? 'Test cell confirmed clear of personnel.' : 'Test cell no longer confirmed clear.');
         return;
       case 'valve': {
+        const v = this.valveList.find((x) => x.tag === c.valve);
+        if (!v) return;
         if (locked) return refuse(`valves are locked out while the stand is ${STATE_LABEL[this.state]}.`);
-        const v = VALVES.find((x) => x.id === c.valve)!;
-        if (this.valves[c.valve] === c.open) return;
-        this.valves[c.valve] = c.open;
+        if (this.valves[v.tag] === c.open) return;
+        this.valves[v.tag] = c.open;
         this.event('cmd', `${v.tag} ${v.name} ${c.open ? v.on : v.off}.`);
         return;
       }
       case 'setpoint': {
+        const s = this.setpointList.find((x) => x.id === c.id);
+        if (!s) return;
         if (locked) return refuse(`setpoints are locked out while the stand is ${STATE_LABEL[this.state]}.`);
-        const p = Math.round(clamp(c.psia, SETPOINT_RANGE));
-        this.setpoint[c.side] = p;
-        this.event('cmd', `${c.side === 0 ? 'Ox' : 'Fuel'} regulator setpoint ${p} psia.`);
+        const step = s.step ?? 1;
+        const v = Math.round(clamp(c.value, [s.min, s.max]) / step) * step;
+        this.setpoints[s.id] = Number(v.toFixed(decimalsOf(step)));
+        this.event('cmd', `${s.label} ${this.setpoints[s.id]}${s.unit ? ' ' + s.unit : ''}.`);
         return;
       }
       case 'sequence': {
@@ -581,8 +592,8 @@ export class StandConsole implements StandDriver {
         const s = c.seq;
         const L = SEQUENCE_LIMITS;
         this.seq = {
-          profile: s.profile === 'pulse' ? 'pulse' : 'steady',
-          burnS: Math.round(clamp(s.burnS, L.burnS) * 100) / 100,
+          profile: s.profile === 'pulse' && this.pulses ? 'pulse' : 'steady',
+          burnS: Math.round(clamp(s.burnS, [L.burnS[0], this.maxBurnS]) * 100) / 100,
           pulseOnMs: Math.round(clamp(s.pulseOnMs, L.pulseOnMs)),
           pulseOffMs: Math.round(clamp(s.pulseOffMs, L.pulseOffMs)),
           pulses: Math.round(clamp(s.pulses, L.pulses)),
@@ -592,7 +603,7 @@ export class StandConsole implements StandDriver {
         return;
       }
       case 'redline': {
-        const r = REDLINES.find((x) => x.id === c.id);
+        const r = this.redlines.find((x) => x.id === c.id);
         if (!r) return;
         if (this.state === 'firing') return refuse('redlines cannot be inhibited during a firing.');
         this.enabled.set(r.id, c.enabled);
@@ -644,40 +655,50 @@ export class StandConsole implements StandDriver {
 
   // ── what the operator sees ────────────────────────────────────────────────
 
+  /** The value a permissive's formula or detail sees for a name. */
+  private look = (id: string): number => {
+    const at = this.index.get(id);
+    if (at !== undefined) return this.readoutAt(at);
+    if (id in this.setpoints) return this.setpoints[id];
+    const c = this.constants.get(id);
+    if (c !== undefined) return c;
+    const v = this.valveList.find((x) => consoleVar(x.tag) === id);
+    return v && this.isOpen(v.tag) ? 1 : 0;
+  };
+
+  /** A detail template with each {name} as its value. */
+  private fill(text: string): string {
+    return text.replace(/\{([^}]*)\}/g, (_, id: string) => {
+      const at = this.index.get(id);
+      if (at !== undefined) return this.readoutAt(at).toFixed(this.channels[at].decimals);
+      const s = this.setpointList.find((x) => x.id === id);
+      return s ? this.setpoints[id].toFixed(decimalsOf(s.step ?? 1)) : '';
+    });
+  }
+
   permissives(): Permissive[] {
-    const r = this.smooth;
-    const tank = (side: 0 | 1): Permissive => {
-      const v = r[side === 0 ? CH.PTANK_OX : CH.PTANK_FU];
-      const set = this.setpoint[side];
-      return {
-        id: side === 0 ? 'tank-ox' : 'tank-fu',
-        label: `${side === 0 ? 'Ox' : 'Fuel'} tank at setpoint ±${TANK_BAND_PSI} psi`,
-        ok: Math.abs(v - set) <= TANK_BAND_PSI,
-        detail: `${v.toFixed(1)} psia, set ${set}`,
-      };
-    };
-    const vac = r[CH.P_CELL];
-    return [
+    const own: Permissive[] = [
       { id: 'key', label: 'Arm key switch ON', ok: this.key, detail: this.key ? '' : 'key is OFF' },
       { id: 'area', label: 'Test cell clear of personnel', ok: this.areaClear, detail: this.areaClear ? '' : 'not confirmed' },
       { id: 'daq', label: 'DAQ recording', ok: this.daqLinked, detail: this.daqLinked ? 'HotFire is showing the stream' : 'no HotFire viewer is showing the stream' },
-      { id: 'vac', label: `Cell vacuum below ${ARM_VACUUM_TORR} torr`, ok: vac < ARM_VACUUM_TORR, detail: `${vac.toFixed(2)} torr` },
-      { id: 'he', label: 'Helium isolation open', ok: this.valves['he-iso'], detail: this.valves['he-iso'] ? '' : 'HV-101 is closed' },
-      tank(0),
-      tank(1),
-      {
-        id: 'vents',
-        label: 'Tank vents closed',
-        ok: !this.valves['vent-ox'] && !this.valves['vent-fu'],
-        detail: [this.valves['vent-ox'] && 'VV-202 is open', this.valves['vent-fu'] && 'VV-302 is open'].filter(Boolean).join(', '),
-      },
-      { id: 'purge', label: 'Purge closed', ok: !this.purgeOpen, detail: this.purgeOpen ? (this.purgeAuto ? 'PG-401 open (controller purge)' : 'PG-401 is open') : '' },
     ];
+    return own.concat(
+      this.perms.map(({ def, ok }) => {
+        const met = evaluate(ok, this.look) === true;
+        const text = !met && def.failing !== undefined ? def.failing : (def.detail ?? '');
+        return { id: def.id, label: def.label, ok: met, detail: this.fill(text) };
+      }),
+    );
   }
 
-  /** Readings as shown: 100 ms average, and RMS for vibration. */
-  readout(at: number): number {
-    return at === CH.ACC_X || at === CH.ACC_Y ? Math.sqrt(Math.max(0, this.smooth[at])) : this.smooth[at];
+  private readoutAt(at: number): number {
+    return this.channels[at].rms ? Math.sqrt(Math.max(0, this.smooth[at])) : this.smooth[at];
+  }
+
+  /** A channel's reading as shown: its 100 ms average, or RMS for the rms channels. */
+  readout(id: string): number {
+    const at = this.index.get(id);
+    return at === undefined ? NaN : this.readoutAt(at);
   }
 
   clock(t: number): string {
@@ -688,7 +709,7 @@ export class StandConsole implements StandDriver {
 
   snapshot(t: number, maxEvents = 60): ConsoleSnapshot {
     const permissives = this.permissives();
-    const steady = this.openSince >= 0 && t - this.openSince >= PC_LOW_AFTER_S;
+    const steady = this.openSince >= 0 && t - this.openSince >= this.steadyAfter;
     return {
       inControl: this.inControl,
       state: this.state,
@@ -700,16 +721,16 @@ export class StandConsole implements StandDriver {
       valves: { ...this.valves },
       purgeAuto: this.purgeAuto,
       mainValve: this.lastCmd,
-      setpoint: [this.setpoint[0], this.setpoint[1]],
+      setpoints: { ...this.setpoints },
       seq: { ...this.seq },
       seqLength: sequenceLength(this.seq, this.rate),
       permissives,
       armable: this.state === 'safe' && permissives.every((p) => p.ok),
-      readouts: Array.from({ length: NUM_RAW + 1 }, (_, c) => this.readout(c)),
-      redlines: REDLINES.map((r, i) => {
+      readouts: Object.fromEntries(this.def.readouts.map((id) => [id, this.readout(id)])),
+      redlines: this.redlines.map((r, i) => {
         const enabled = this.enabled.get(r.id)!;
-        const watching = this.state === 'firing' && enabled && (r.when === 'firing' || steady);
-        const v = watching ? (r.measure === 'peak' ? this.peak[r.at] : this.readout(r.at)) : null;
+        const watching = this.state === 'firing' && enabled && (!r.steady || steady);
+        const v = watching ? (r.peak ? this.peak[r.at] : this.readoutAt(r.at)) : null;
         return {
           id: r.id,
           tag: r.tag,
@@ -717,6 +738,7 @@ export class StandConsole implements StandDriver {
           unit: r.unit,
           kind: r.kind,
           limit: r.limit,
+          decimals: r.decimals,
           enabled,
           watching,
           value: v,
@@ -735,12 +757,9 @@ export class StandConsole implements StandDriver {
   }
 }
 
-/** A console for a spec's simulation: it reads the stand's sensors wherever the spec lists them. */
+/** A console for a spec whose simulation has one. */
 export function consoleFor(spec: EngineSpec): StandConsole | null {
   const sim = spec.simulation;
   if (!sim?.console) return null;
-  const index = STAND_CONSOLE_SENSORS.map((id) => spec.sensors.findIndex((x) => x.id === id));
-  if (index.some((i) => i < 0)) return null;
-  if (CHANNELS.slice(0, NUM_RAW).some((c, i) => c.id !== STAND_CONSOLE_SENSORS[i])) throw new Error('the stand console sensor list is out of step with src/shared/channels.ts');
-  return new StandConsole(sim.modelRate ?? 1000, index);
+  return new StandConsole(spec, sim.modelRate ?? 1000);
 }

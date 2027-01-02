@@ -60,6 +60,22 @@ function symbolBody(p: PartDef): string {
       const r = Math.min(w, h) / 2;
       return `<circle class="box" cx="${n(cx)}" cy="${n(cy)}" r="${n(r)}"/><path class="pump-sym" d="M${n(cx - 0.5 * r)},${n(cy - 0.6 * r)} L${n(cx + 0.7 * r)},${n(cy)} L${n(cx - 0.5 * r)},${n(cy + 0.6 * r)} Z"/>`;
     }
+    case 'turbine': {
+      // a turbine: a trapezoid widening from its inlet (left) to its exhaust, with its blade rows
+      const blades = [0.3, 0.5, 0.7].map((f) => `M${n(x + f * w)},${n(y + (0.25 - 0.25 * f) * h + 3)} V${n(y + h - (0.25 - 0.25 * f) * h - 3)}`).join(' ');
+      return `<path class="box" d="M${n(x)},${n(y + 0.25 * h)} L${n(x + w)},${n(y)} V${n(y + h)} L${n(x)},${n(y + 0.75 * h)} Z"/><path class="meter-sym" d="${blades}"/>`;
+    }
+    case 'heat-exchanger': {
+      // a heat exchanger (a cooling jacket): a box with the coolant's coil through it
+      const k = 5;
+      const pts = Array.from({ length: k * 2 + 1 }, (_, i) => `${i ? 'L' : 'M'}${n(x + (w * i) / (k * 2))},${n(i === 0 || i === k * 2 ? cy : i % 2 ? y + 0.2 * h : y + 0.8 * h)}`).join(' ');
+      return `${rect('box', 4)}<path class="meter-sym" d="${pts}"/>`;
+    }
+    case 'gearbox': {
+      // a gearbox: two meshing gears
+      const r = Math.min(w / 4.4, h / 2.6);
+      return `${rect('box', 4)}<circle class="meter-sym" cx="${n(cx - 1.05 * r)}" cy="${n(cy)}" r="${n(r)}"/><circle class="meter-sym" cx="${n(cx + 1.05 * r)}" cy="${n(cy)}" r="${n(r)}"/>`;
+    }
     case 'injector':
       return rect('injector', 3);
     case 'chamber':

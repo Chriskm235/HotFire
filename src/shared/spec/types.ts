@@ -41,6 +41,8 @@ export interface EngineSpec {
   headline: string[];
   /** The engine and stand drawing. Optional: without one the Schematic tab says so. */
   schematic?: SchematicDef;
+  /** The test stand's remotely worked valves and pumps, as a source reports them. Optional. */
+  stand?: StandDef;
   /** What can go wrong, and how the failure detector recognises it. Optional: without it there is no detector. */
   failures?: FailuresDef;
   /** How the Game Master simulates the engine and stand. Optional: without it the Game Master cannot run this engine. */
@@ -159,6 +161,27 @@ export interface Roles {
   spectrum?: string;
 }
 
+// ── the stand ────────────────────────────────────────────────────────────────
+
+/**
+ * The stand's discretes: the valves and pumps a stand controller works, which a source reports in the
+ * ingest protocol's `state` message (a real DAQ records them as digital channels beside the analog
+ * ones). HotFire names them in its log and draws them on the schematic; the Game Master's operator
+ * console works them. The engine's own main valve is not here: its command is an analog channel.
+ */
+export interface StandDef {
+  valves: StandValveDef[];
+}
+
+export interface StandValveDef {
+  /** Tag as on the P&ID and in the `state` message, e.g. "HV-101" (letters, digits, - and _). */
+  tag: string;
+  name: string;
+  /** Words for open and shut (default OPEN and CLOSED; a pump might say ON and OFF). */
+  on?: string;
+  off?: string;
+}
+
 // ── schematic ────────────────────────────────────────────────────────────────
 
 /**
@@ -207,8 +230,8 @@ export interface MediumDef {
 
 /** The symbol library parts are drawn from. Each fills its box (x, y, w, h), turned by `rotate`. */
 export const SYMBOLS = [
-  'tank', 'bottle', 'regulator', 'valve', 'filter', 'flowmeter', 'pump', 'injector', 'chamber', 'nozzle', 'plume',
-  'motor', 'igniter', 'loadcell', 'mount', 'box', 'enclosure', 'region', 'junction',
+  'tank', 'bottle', 'regulator', 'valve', 'filter', 'flowmeter', 'pump', 'turbine', 'heat-exchanger', 'gearbox', 'injector',
+  'chamber', 'nozzle', 'plume', 'motor', 'igniter', 'loadcell', 'mount', 'box', 'enclosure', 'region', 'junction',
 ] as const;
 export type SymbolKind = (typeof SYMBOLS)[number];
 
@@ -365,12 +388,92 @@ export interface SimulationDef {
   /** One-click injections the Game Master offers beside the test mode, e.g. a hard start at the next firing. */
   presets?: PresetDef[];
   /**
-   * The stand's operator console can drive this engine (the Game Master's "Operator console" test mode).
-   * The console is the example stand's controller: it needs the stand's sensors (STAND_CONSOLE_SENSORS in
-   * src/shared/stand.ts), sets the firing command itself, and hands the model its valves and regulator
-   * setpoints in the global `stand` (nil in every other mode).
+   * The stand's operator console, which can drive this engine (the Game Master's "Operator console" test
+   * mode). It sets the firing command itself, and hands the model the stand's valves and setpoints in the
+   * global `stand` (nil in every other mode).
    */
-  console?: boolean;
+  console?: ConsoleDef;
+}
+
+/**
+ * The operator console: the stand controller the Game Master's console tab works. The controller runs
+ * SAFE → ARMED → COUNTDOWN → FIRING → POST-FIRE PURGE → SAFE (or ABORT); what varies by stand is here.
+ * Its formulas are in the derived channels' language, over the channels (each a 100 ms average, the
+ * rms ones as RMS), the constants, the valves (a tag with '-' as '_', 1 when open) and the setpoints.
+ */
+export interface ConsoleDef {
+  /** The valve the firing command opens, as the plumbing table names it: only the sequencer works it. */
+  mainValve: { tag: string; name: string };
+  /** The stand's valves the operator works (by stand.valves tag), in the plumbing table's order. */
+  valves: ConsoleValveDef[];
+  /** Numbers the operator sets while the stand is SAFE, handed to the model as `stand.<id>`. */
+  setpoints?: SetpointDef[];
+  /** What ARM needs, after the arm key, the test cell clear and the DAQ recording. */
+  permissives: PermissiveDef[];
+  /** The limits the controller aborts on while firing. */
+  redlines: ConsoleRedlineDef[];
+  /** Seconds after the main valve opens before the 'steady' redlines are watched (default 0.3). */
+  steadyAfter?: number;
+  /** Seconds the controller purges after a firing or an abort (default 3). */
+  purgeSeconds?: number;
+  /** The "Stand readings" tiles, in the order an operator scans them (sensor or derived ids). */
+  readouts: string[];
+  /** Channels read as RMS, not their mean: vibration, whose mean is about 0. */
+  rms?: string[];
+  /** The fire sequence: whether pulse trains are offered (default yes), the burn's default and longest length, and the countdown. */
+  sequence?: { pulse?: boolean; burnS?: number; maxBurnS?: number; countdownS?: number };
+}
+
+export interface ConsoleValveDef {
+  tag: string;
+  /** Its position while the automatic sequence runs the stand. */
+  auto: boolean;
+  /** The controller opens it itself for the purge after a firing or an abort. */
+  purge?: boolean;
+  /** The sequencer closes it at T−0 (a chill-down bleed), and it stays shut until the operator opens it. */
+  closeAtFire?: boolean;
+}
+
+export interface SetpointDef {
+  /** Its name in formulas and in the model's `stand` table, e.g. "setOx". */
+  id: string;
+  /** e.g. "Ox regulator setpoint". */
+  label: string;
+  unit: string;
+  min: number;
+  max: number;
+  /** Its value when the operator takes the stand, and under the automatic sequence. */
+  value: number;
+  step?: number;
+}
+
+export interface PermissiveDef {
+  id: string;
+  /** e.g. "Ox tank at setpoint ±10 psi". */
+  label: string;
+  /** Met while this holds, e.g. "abs(PT_OX - setOx) <= 10". */
+  ok: string;
+  /** Shown beside it: text with {name} for a channel's or setpoint's value, e.g. "{PT_OX} psia, set {setOx}". */
+  detail?: string;
+  /** Shown instead while it is not met, e.g. "HV-101 is closed". */
+  failing?: string;
+}
+
+export interface ConsoleRedlineDef {
+  /** Default: the channel's tag and the kind, e.g. "tc-thr-hi" ("O/F" gives "of-hi"). */
+  id?: string;
+  /** A sensor or derived channel. */
+  channel: string;
+  kind: 'hi' | 'lo';
+  /** Default: the channel's own redline. */
+  limit?: number;
+  /** How long the reading must stay past the limit before the controller aborts, ms. */
+  persistMs: number;
+  label: string;
+  /** Compare a peak-hold envelope (20 ms decay), for vibration. */
+  peak?: boolean;
+  /** Watched only once the main valve has been open steadyAfter seconds (a low-pressure limit). */
+  steady?: boolean;
 }
 
 /** A one-click failure: a mode with symptoms, its knobs and its timing set. */

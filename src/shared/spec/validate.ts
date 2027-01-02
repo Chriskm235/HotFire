@@ -168,7 +168,23 @@ export function validateSpec(input: unknown): SpecCheck {
       if (!(isStr(h) && (sensors.has(h) || derived.has(h)))) err(`headline[${i}]`, `${JSON.stringify(h)} is not a sensor or derived id`);
     });
 
-  if (s.schematic !== undefined) validateSchematic(s.schematic, new Set([...sensors, ...derived]), constants, err);
+  // the stand's valves: their tags are names in the schematic's and the console's formulas
+  const tags: string[] = [];
+  if (s.stand !== undefined) {
+    if (!isObj(s.stand) || !Array.isArray(s.stand.valves)) err('stand', 'must be { valves: [ … ] }');
+    else
+      s.stand.valves.forEach((v, i) => {
+        const at = `stand.valves[${i}]${isObj(v) && isStr(v.tag) ? ` (${v.tag})` : ''}`;
+        if (!isObj(v)) return err(at, 'must be an object');
+        if (!isStr(v.tag) || !/^[A-Za-z][A-Za-z0-9_-]*$/.test(v.tag)) err(at, 'needs a tag: letters, digits, - and _, starting with a letter');
+        else if (tags.includes(v.tag)) err(at, `duplicate tag "${v.tag}"`);
+        else if (ids.has(v.tag.replace(/-/g, '_'))) err(at, `tag "${v.tag}" is "${v.tag.replace(/-/g, '_')}" in formulas, which is already ${ids.get(v.tag.replace(/-/g, '_'))}`);
+        else tags.push(v.tag);
+        if (!isStr(v.name) || !v.name) err(at, 'needs a name');
+        for (const k of ['on', 'off'] as const) if (v[k] !== undefined && !(isStr(v[k]) && v[k])) err(at, `${k} must be a word (e.g. OPEN)`);
+      });
+  }
+  if (s.schematic !== undefined) validateSchematic(s.schematic, new Set([...sensors, ...derived]), constants, err, tags);
   if (s.failures !== undefined) {
     const sch = s.schematic as { parts?: Array<{ id?: unknown; partOf?: unknown }> } | undefined;
     const parts = Array.isArray(sch?.parts) ? new Set(sch.parts.filter((p) => !p.partOf).map((p) => String(p.id))) : null;
@@ -183,7 +199,9 @@ export function validateSpec(input: unknown): SpecCheck {
   }
   if (s.lua !== undefined) validateLua(s.lua, err);
   if (s.simulation !== undefined) {
-    validateSimulation(s.simulation, sensors, err);
+    const redlines = new Map<string, { lo?: number; hi?: number }>();
+    for (const c of [...((s.sensors as unknown[]) ?? []), ...((s.derived as unknown[]) ?? [])]) if (isObj(c) && isStr(c.id)) redlines.set(c.id, isObj(c.redline) ? (c.redline as { lo?: number; hi?: number }) : {});
+    validateSimulation(s.simulation, sensors, err, { channels: redlines, constants, tags, firing: isObj(s.roles) && isStr(s.roles.firingCommand) ? s.roles.firingCommand : undefined });
     if (isObj(s.simulation)) validatePresets(s.simulation.presets, isObj(s.failures) && Array.isArray(s.failures.modes) ? s.failures.modes : [], err);
   }
 

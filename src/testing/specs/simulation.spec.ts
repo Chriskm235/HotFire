@@ -91,14 +91,16 @@ export const simulationSuite = suite('18 · Game Master simulation from an engin
         ['a choice knob whose default is not an option', (s) => ((s.failures!.modes[0].symptoms!.params![1] as { default: string }).default = 'sideways'), 'default must be one of the options'],
         ['an unknown start', (s) => (s.failures!.modes[4].symptoms!.timing = { start: 'whenever' as 'now' }), 'start must be now, next-ignition or firing'],
         ['an empty phase label', (s) => (s.simulation!.phases[0].label = ''), 'label must be text'],
-        ['the operator console on an engine without the stand’s sensors', (s) => (s.simulation!.console = true), 'the stand\'s operator console reads sensors this spec does not have: PINJ_OX, PINJ_FU'],
+        ['an operator console naming a valve the stand does not have', (s) => (s.simulation!.console = { mainValve: { tag: 'FV-1', name: 'Igniter relay' }, valves: [{ tag: 'HV-101', auto: true }], permissives: [], redlines: [], readouts: ['PC'] }), '"HV-101" is not one of the stand\'s valves (stand.valves: none)'],
+        ['a console permissive naming a channel that does not exist', (s) => (s.simulation!.console = { mainValve: { tag: 'FV-1', name: 'Igniter relay' }, valves: [], permissives: [{ id: 'p', label: 'P', ok: 'PX > 1' }], redlines: [], readouts: ['PC'] }), 'ok uses "PX", which is not a channel, a constant, a stand valve or a setpoint'],
+        ['a console redline on a channel with no redline of its own, and no limit', (s) => (s.simulation!.console = { mainValve: { tag: 'FV-1', name: 'Igniter relay' }, valves: [], permissives: [], redlines: [{ channel: 'P_AMB', kind: 'hi', persistMs: 10, label: 'x' }], readouts: ['PC'] }), 'P_AMB has no hi redline of its own: give a limit'],
         ['a preset of a mode that does not exist', (s) => (s.simulation!.presets = [{ id: 'x', label: 'X', mode: 'meltdown' }]), 'mode "meltdown" is not a failure mode with symptoms'],
         ['a preset setting a knob its mode does not have', (s) => (s.simulation!.presets = [{ id: 'x', label: 'X', mode: 'loadcell', params: { colour: 'red' } }]), 'mode loadcell has no knob "colour"'],
       ];
       t.equal('the example biprop: problems', errorsOf(bipropJson).join(' | ') || 'none', 'none');
       const biprop = validateSpec(bipropJson).spec!;
       t.equal('the biprop: failure modes with symptoms (all of its library)', `${biprop.failures!.modes.filter((m) => m.symptoms).length} of ${biprop.failures!.modes.length}`, '21 of 21');
-      t.equal('the biprop: its presets and console', `${biprop.simulation!.presets!.map((p) => p.id).join(', ')}; console ${biprop.simulation!.console}`, 'hard-start, fuel-starvation; console true');
+      t.equal('the biprop: its presets and console', `${biprop.simulation!.presets!.map((p) => p.id).join(', ')}; console ${biprop.simulation!.console ? `with ${biprop.simulation!.console.valves.length} valves` : 'none'}`, 'hard-start, fuel-starvation; console with 7 valves');
       for (const [label, edit, needle] of cases) {
         const s = clone(solidJson) as unknown as EngineSpec;
         edit(s);

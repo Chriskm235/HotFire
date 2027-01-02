@@ -9,7 +9,7 @@
  * applies anything itself.
  */
 import { LINE_STYLES, SYMBOLS, type EngineSpec, type LineDef, type MediumDef, type PartDef, type SchematicDef, type SensorMarkDef, type SymbolKind } from '../../shared/spec/types';
-import { STAND_TAGS } from '../../shared/spec/schematic';
+import { standTags } from '../../shared/spec/schematic';
 import { boundsOf, schematicSvg, SENSOR_R } from './draw';
 import { exportDrawio, importDrawio } from './drawio';
 import { help } from '../../shared/help';
@@ -33,12 +33,14 @@ const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 /** Size of a new part, by symbol. */
 const NEW_SIZE: Record<SymbolKind, [number, number]> = {
   tank: [60, 100], bottle: [60, 110], regulator: [30, 30], valve: [36, 24], filter: [24, 24], flowmeter: [26, 18], pump: [40, 40],
+  turbine: [50, 44], 'heat-exchanger': [90, 30], gearbox: [44, 30],
   injector: [14, 80], chamber: [100, 80], nozzle: [80, 80], plume: [160, 80], motor: [300, 80], igniter: [50, 28], loadcell: [40, 40],
   mount: [24, 100], box: [120, 44], enclosure: [300, 200], region: [80, 60], junction: [8, 8],
 };
 
 const SYMBOL_NAME: Record<SymbolKind, string> = {
   tank: 'Tank', bottle: 'Gas bottle', regulator: 'Regulator', valve: 'Valve', filter: 'Filter', flowmeter: 'Flowmeter', pump: 'Pump',
+  turbine: 'Turbine', 'heat-exchanger': 'Heat exchanger', gearbox: 'Gearbox',
   injector: 'Injector', chamber: 'Chamber', nozzle: 'Nozzle', plume: 'Plume', motor: 'Solid motor', igniter: 'Igniter', loadcell: 'Load cell',
   mount: 'Mount / wall', box: 'Box', enclosure: 'Enclosure', region: 'Click region', junction: 'Junction',
 };
@@ -275,7 +277,7 @@ export class SchematicEditor {
         <div class="se-row">${this.choice('heat.sensor', p.heat?.sensor, [['', '(no glow)'], ...channels], 'Glows with')}${this.field('heat.cold', p.heat?.cold, 'dark at', { kind: 'num' })}${this.field('heat.hot', p.heat?.hot, 'full at', { kind: 'num' })}</div>
         ${valve ? this.field('open', p.open, 'Open while (formula)', { cls: 'mono', placeholder: 'FV_CMD > 0.5' }) : ''}
         ${p.symbol === 'plume' || p.level ? this.field('level', p.level, 'Brightness 0–1 (formula)', { cls: 'mono', placeholder: 'PC / pcNominal' }) : ''}
-        ${this.choice('standValve', p.standValve, [['', '(none)'], ...STAND_TAGS.map((t): [string, string] => [t, t])], 'Stand valve it shows')}
+        ${this.choice('standValve', p.standValve, [['', '(none)'], ...standTags(this.host.draft()).map((t): [string, string] => [t, t])], 'Stand valve it shows')}
         ${p.partOf ? '' : this.field('standValves', p.standValves, 'Stand valves its inspector lists', { kind: 'list', cls: 'mono' })}
         ${p.partOf ? '' : this.check('standState', p.standState, 'Inspector shows the firing-control state')}
         ${this.check('standOnly', p.standOnly, 'Only drawn when the source reports the stand')}

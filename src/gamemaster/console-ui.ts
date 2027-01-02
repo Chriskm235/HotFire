@@ -4,11 +4,10 @@
  * (sim/console.ts) and draws the state the worker reports back. It never changes the
  * stand itself, so what it shows is what the controller actually did, refusals included.
  */
-import { CH, CHANNELS, NUM_RAW } from '../shared/channels';
+import { standValves } from '../shared/stand';
+import type { EngineSpec } from '../shared/spec/types';
 import {
-  SETPOINT_RANGE,
   STATE_LABEL,
-  VALVES,
   describeSequence,
   type ConsoleCommand,
   type ConsoleSnapshot,
@@ -20,15 +19,6 @@ import type { SimState } from './worker-link';
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
-/** Readouts in the order an operator scans them: chamber, feed, flow, thrust, thermal, structure, facility. */
-const READOUTS: number[] = [
-  CH.PC, CH.THRUST, CH.OF, CH.P_CELL,
-  CH.PTANK_OX, CH.PTANK_FU, CH.PINJ_OX, CH.PINJ_FU,
-  CH.MDOT_OX, CH.MDOT_FU, CH.T_OX_FEED, CH.T_FU_FEED,
-  CH.T_WALL, CH.T_THROAT, CH.ACC_X, CH.ACC_Y,
-];
-/** The controller's own O/F sits after the 16 raw channels in its readouts. */
-const at = (ch: number) => (ch === CH.OF ? NUM_RAW : ch);
 
 const STATE_ICON: Record<StandState, string> = { safe: '●', armed: '▲', countdown: '◔', firing: '✹', postfire: '◌', abort: '■' };
 
@@ -38,8 +28,15 @@ function fmtTime(t: number): string {
   return `${String(m).padStart(2, '0')}:${s.toFixed(3).padStart(6, '0')}`;
 }
 
-export function initConsole(send: (c: ConsoleCommand) => void, setMode: (mode: 'console' | 'auto') => void) {
+/** The console tab for a spec whose simulation has an operator console (`simulation.console`). */
+export function initConsole(spec: EngineSpec, send: (c: ConsoleCommand) => void, setMode: (mode: 'console' | 'auto') => void) {
   let snap: ConsoleSnapshot | null = null;
+  const def = spec.simulation?.console;
+  const words = standValves(spec);
+  const VALVES = (def?.valves ?? []).map((v) => ({ ...words[v.tag], purge: !!v.purge }));
+  const SETPOINTS = def?.setpoints ?? [];
+  const channels = new Map([...spec.sensors, ...spec.derived].map((c) => [c.id, c]));
+  const rms = new Set(def?.rms ?? []);
   const cmd = (c: ConsoleCommand) => () => send(c);
 
   // ── firing control ────────────────────────────────────────────────────────
@@ -68,23 +65,23 @@ export function initConsole(send: (c: ConsoleCommand) => void, setMode: (mode: '
   const valveRows = new Map<string, { state: HTMLElement; btn: HTMLButtonElement; row: HTMLTableRowElement }>();
   const mainRow = document.createElement('tr');
   mainRow.className = 'op-main-valve';
-  mainRow.innerHTML = `<td class="mono">FV-101</td><td>Main propellant valve <span class="muted">· sequencer only</span></td><td><span class="op-lamp"></span><span class="op-vstate"></span></td><td></td>`;
+  mainRow.innerHTML = `<td class="mono">${esc(def?.mainValve.tag ?? '')}</td><td>${esc(def?.mainValve.name ?? '')} <span class="muted">· sequencer only</span></td><td><span class="op-lamp"></span><span class="op-vstate"></span></td><td></td>`;
   valveBody.append(mainRow);
   for (const v of VALVES) {
     const row = document.createElement('tr');
     row.innerHTML = `<td class="mono">${v.tag}</td><td>${esc(v.name)}</td><td><span class="op-lamp"></span><span class="op-vstate"></span></td><td><button type="button"></button></td>`;
     const btn = row.querySelector('button')!;
-    btn.addEventListener('click', () => snap && send({ cmd: 'valve', valve: v.id, open: !snap.valves[v.id] }));
+    btn.addEventListener('click', () => snap && send({ cmd: 'valve', valve: v.tag, open: !snap.valves[v.tag] }));
     valveBody.append(row);
-    valveRows.set(v.id, { state: row.querySelector('.op-vstate')!, btn, row });
+    valveRows.set(v.tag, { state: row.querySelector('.op-vstate')!, btn, row });
   }
 
   const sp = $('op-setpoints');
-  sp.innerHTML = (['Ox', 'Fuel'] as const)
+  sp.innerHTML = SETPOINTS
     .map(
-      (name, side) => `<form class="op-sp" data-side="${side}">
-        <label for="op-sp-${side}">${name} regulator setpoint</label>
-        <span class="op-in"><input type="number" id="op-sp-${side}" min="${SETPOINT_RANGE[0]}" max="${SETPOINT_RANGE[1]}" step="1"><span class="unit">psia</span></span>
+      (p, i) => `<form class="op-sp" data-id="${esc(p.id)}">
+        <label for="op-sp-${i}">${esc(p.label)}</label>
+        <span class="op-in"><input type="number" id="op-sp-${i}" min="${p.min}" max="${p.max}" step="${p.step ?? 1}"><span class="unit">${esc(p.unit)}</span></span>
         <button type="submit">Set</button>
         <span class="muted op-sp-now"></span>
       </form>`,
@@ -93,8 +90,7 @@ export function initConsole(send: (c: ConsoleCommand) => void, setMode: (mode: '
   sp.querySelectorAll<HTMLFormElement>('form').forEach((f) => {
     f.addEventListener('submit', (e) => {
       e.preventDefault();
-      const side = Number(f.dataset.side) as 0 | 1;
-      send({ cmd: 'setpoint', side, psia: Number(f.querySelector('input')!.value) });
+      send({ cmd: 'setpoint', id: f.dataset.id!, value: Number(f.querySelector('input')!.value) });
       f.querySelector('input')!.dataset.dirty = '';
     });
     f.querySelector('input')!.addEventListener('input', (e) => ((e.target as HTMLInputElement).dataset.dirty = '1'));
@@ -102,6 +98,9 @@ export function initConsole(send: (c: ConsoleCommand) => void, setMode: (mode: '
 
   // ── sequence ──────────────────────────────────────────────────────────────
   const seqForm = $<HTMLFormElement>('op-seq');
+  // a stand that only fires steady burns offers no pulse trains; the longest burn is the spec's
+  seqForm.querySelector<HTMLElement>('.op-profile')!.hidden = def?.sequence?.pulse === false;
+  (seqForm.elements.namedItem('burnS') as HTMLInputElement).max = String(def?.sequence?.maxBurnS ?? 30);
   let seqDirty = false;
   const readSeq = (): FireSequence => {
     const f = new FormData(seqForm);
@@ -135,10 +134,11 @@ export function initConsole(send: (c: ConsoleCommand) => void, setMode: (mode: '
 
   // ── readouts ──────────────────────────────────────────────────────────────
   const readEl = $('op-readouts');
+  const READOUTS = (def?.readouts ?? []).filter((id) => channels.has(id));
   readEl.innerHTML = READOUTS.map((ch) => {
-    const c = CHANNELS[ch];
-    const unit = ch === CH.ACC_X || ch === CH.ACC_Y ? 'g rms' : c.unit;
-    return `<div class="op-tile" data-ch="${ch}" title="${esc(c.name)}"><span class="op-tag">${esc(c.tag)}</span><span class="op-val mono">—</span><span class="op-unit">${esc(unit)}</span><span class="op-flag" hidden>▲ redline</span></div>`;
+    const c = channels.get(ch)!;
+    const unit = rms.has(ch) ? `${c.unit} rms` : c.unit;
+    return `<div class="op-tile" data-ch="${esc(ch)}" title="${esc(c.name)}"><span class="op-tag">${esc(c.tag ?? c.id)}</span><span class="op-val mono">—</span><span class="op-unit">${esc(unit)}</span><span class="op-flag" hidden>▲ redline</span></div>`;
   }).join('');
   const tiles = READOUTS.map((ch) => ({ ch, el: readEl.querySelector<HTMLElement>(`[data-ch="${ch}"]`)! }));
 
@@ -237,18 +237,20 @@ export function initConsole(send: (c: ConsoleCommand) => void, setMode: (mode: '
     lamp(mainRow, s.mainValve === 1, s.mainValve === 1 ? 'OPEN' : 'CLOSED');
     mainRow.classList.toggle('firing', s.mainValve === 1);
     for (const v of VALVES) {
-      const r = valveRows.get(v.id)!;
-      const open = s.valves[v.id];
-      const auto = v.id === 'purge' && s.purgeAuto && !open;
-      lamp(r.row, open || auto, auto ? 'OPEN · AUTO' : open ? v.on : v.off, auto);
-      r.btn.textContent = open ? (v.id === 'vac-pumps' ? 'Stop' : 'Close') : v.id === 'vac-pumps' ? 'Start' : 'Open';
+      const r = valveRows.get(v.tag)!;
+      const open = s.valves[v.tag];
+      const auto = v.purge && s.purgeAuto && !open;
+      lamp(r.row, open || auto, auto ? `${v.on} · AUTO` : open ? v.on : v.off, auto);
+      // a pump (ON / OFF) starts and stops; a valve opens and closes
+      const pump = v.on === 'ON';
+      r.btn.textContent = open ? (pump ? 'Stop' : 'Close') : pump ? 'Start' : 'Open';
       r.btn.disabled = !ctl || locked;
     }
     sp.querySelectorAll<HTMLFormElement>('form').forEach((f) => {
-      const side = Number(f.dataset.side) as 0 | 1;
+      const id = f.dataset.id!;
       const input = f.querySelector('input')!;
-      if (!input.dataset.dirty && document.activeElement !== input) input.value = String(s.setpoint[side]);
-      f.querySelector('.op-sp-now')!.textContent = `set ${s.setpoint[side]}`;
+      if (!input.dataset.dirty && document.activeElement !== input) input.value = String(s.setpoints[id]);
+      f.querySelector('.op-sp-now')!.textContent = `set ${s.setpoints[id]}`;
       input.disabled = f.querySelector('button')!.disabled = !ctl || locked;
     });
 
@@ -259,11 +261,12 @@ export function initConsole(send: (c: ConsoleCommand) => void, setMode: (mode: '
 
     // readouts
     for (const { ch, el } of tiles) {
-      const v = s.readouts[at(ch)];
-      const c = CHANNELS[ch];
-      const shown = v.toFixed(c.decimals);
-      el.querySelector('.op-val')!.textContent = Number(shown) === 0 ? (0).toFixed(c.decimals) : shown; // no "−0.0"
-      const over = ch !== CH.ACC_X && ch !== CH.ACC_Y && (v > c.limits.hi || v < c.limits.lo);
+      const v = s.readouts[ch];
+      const c = channels.get(ch)!;
+      const dec = c.display?.decimals ?? 1;
+      const shown = v.toFixed(dec);
+      el.querySelector('.op-val')!.textContent = Number(shown) === 0 ? (0).toFixed(dec) : shown; // no "−0.0"
+      const over = !rms.has(ch) && (v > (c.redline?.hi ?? Infinity) || v < (c.redline?.lo ?? -Infinity));
       el.classList.toggle('over', over);
       (el.querySelector('.op-flag') as HTMLElement).hidden = !over;
     }
@@ -271,8 +274,7 @@ export function initConsole(send: (c: ConsoleCommand) => void, setMode: (mode: '
     // redlines
     for (const r of s.redlines) {
       const row = rlRows.get(r.id)!;
-      const dec = r.tag === 'O/F' ? 2 : 1;
-      row.live.textContent = r.value === null ? '—' : r.value.toFixed(dec);
+      row.live.textContent = r.value === null ? '—' : r.value.toFixed(Math.max(1, r.decimals));
       const status = r.tripped ? '■ TRIPPED' : !r.enabled ? '⊘ INHIBITED' : r.over ? '▲ OVER' : r.watching ? '◉ watching' : '○ standby';
       row.status.textContent = status;
       row.row.className = r.tripped ? 'tripped' : !r.enabled ? 'inhibited' : r.over ? 'over' : r.watching ? 'watching' : '';

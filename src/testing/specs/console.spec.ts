@@ -138,8 +138,8 @@ export const consoleSuite = suite('12 · Game Master operator console', 'src/gam
       b.cmd({ cmd: 'arm' });
       t.equal('state after ARM with every permissive met', b.state, 'armed');
 
-      b.cmd({ cmd: 'valve', valve: 'vent-ox', open: true });
-      t.equal('ox vent after an OPEN command while armed', String(b.stand.valves['vent-ox']), 'false');
+      b.cmd({ cmd: 'valve', valve: 'VV-202', open: true });
+      t.equal('ox vent after an OPEN command while armed', String(b.stand.valves['VV-202']), 'false');
       t.isTrue('refusal says valves are locked out', /locked out/.test(b.lastEvent), b.lastEvent);
       b.cmd({ cmd: 'disarm' });
       t.equal('state after DISARM', b.state, 'safe');
@@ -299,14 +299,14 @@ export const consoleSuite = suite('12 · Game Master operator console', 'src/gam
       const b = await Bench.make(38, [CH.PTANK_OX]);
       b.run(1);
       b.ready();
-      b.cmd({ cmd: 'valve', valve: 'vent-ox', open: true });
+      b.cmd({ cmd: 'valve', valve: 'VV-202', open: true });
       b.run(6);
       t.near('PT-OX after 6 s venting (psia)', b.mean(CH.PTANK_OX, b.n - 200, b.n), 14.7 + (250 - 14.7) * Math.exp(-4), 0.5);
       b.cmd({ cmd: 'arm' });
       t.equal('state after ARM with the tank vented', b.state, 'safe');
       t.isTrue('refusal names the ox tank and the vent', /Ox tank at setpoint.*Tank vents closed/.test(b.lastEvent), b.lastEvent);
 
-      b.cmd({ cmd: 'valve', valve: 'vent-ox', open: false });
+      b.cmd({ cmd: 'valve', valve: 'VV-202', open: false });
       const start = b.n;
       b.run(3);
       const at = (s: number) => b.mean(CH.PTANK_OX, start + s * FS - 100, start + s * FS + 100);

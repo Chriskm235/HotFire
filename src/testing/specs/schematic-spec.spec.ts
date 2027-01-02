@@ -2,7 +2,7 @@ import { suite, test } from '../harness';
 import { BIPROP } from '../../shared/channels';
 import { ChannelSet } from '../../shared/spec/channel-set';
 import { validateSpec } from '../../shared/spec/validate';
-import { SchematicFormulas, formulaEnv, homeOf, inspectOf, linksOf, validateSchematic } from '../../shared/spec/schematic';
+import { SchematicFormulas, formulaEnv, homeOf, inspectOf, linksOf, standTags, validateSchematic } from '../../shared/spec/schematic';
 import type { EngineSpec, SchematicDef } from '../../shared/spec/types';
 import { exportDrawio, importDrawio, parseXml } from '../../hotfire/schematic/drawio';
 import { schematicSvg } from '../../hotfire/schematic/draw';
@@ -38,7 +38,7 @@ function firstDiff(a: unknown, b: unknown, path = '$'): string {
 function errorsOf(def: unknown, spec: EngineSpec = BIPROP.spec): string[] {
   const errors: string[] = [];
   const channels = new Set([...spec.sensors, ...spec.derived].map((c) => c.id));
-  validateSchematic(def, channels, new Set(spec.constants.map((c) => c.id)), (where, msg) => errors.push(`${where}: ${msg}`));
+  validateSchematic(def, channels, new Set(spec.constants.map((c) => c.id)), (where, msg) => errors.push(`${where}: ${msg}`), standTags(spec));
   return errors;
 }
 

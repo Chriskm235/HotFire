@@ -6,6 +6,7 @@ import { parseBundle, serializeBundle, validateSpec } from '../../shared/spec/va
 import type { EngineSpec } from '../../shared/spec/types';
 import { BIPROP_JSON as bipropJson } from '../../shared/spec/examples';
 import { SOLID_JSON as solidJson } from '../../shared/spec/examples';
+import { CRYO_JSON as cryoJson } from '../../shared/spec/examples';
 import { SourceHub } from '../../hotfire/ingest/hub';
 import { Adapter } from '../../hotfire/ingest/adapter';
 import { TelemetryEngine } from '../../hotfire/gpu/engine';
@@ -253,7 +254,7 @@ export const engineSpecSuite = suite('15 · Engine spec: any engine, from one bu
     'A bundle file round-trips: export, then import, gives the same spec and the same channels',
     'The bundle is how a spec moves between test stands. Exporting and importing it must not change a single field.',
     async (t) => {
-      for (const json of [bipropJson, solidJson]) {
+      for (const json of [bipropJson, solidJson, cryoJson]) {
         const spec = validateSpec(json).spec!;
         const text = serializeBundle(spec);
         const back = parseBundle(text);

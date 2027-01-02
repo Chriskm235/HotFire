@@ -14,10 +14,12 @@
  *   schematic/parts.json            the parts
  *   schematic/lines.json            the lines between them
  *   schematic/sensors.json          where each sensor's bubble sits
+ *   stand/valves.json               the stand's valves and pumps, as a source reports them
  *   failures/failures.json          library settings, and the order of the modes and the rules
  *   failures/modes/<mode>.json      a failure mode, and how the Game Master produces it
  *   failures/rules/<rule>.json      a rule: what it watches, and the failures that could explain it
- *   simulation/simulation.json      the Game Master's rates, test sequence, presets and console
+ *   simulation/simulation.json      the Game Master's rates, test sequence and presets
+ *   simulation/console.json         the operator console: its plumbing, setpoints, permissives and redlines
  *   lua/                            every script, as its own Lua project (see scriptFiles)
  *
  * JSON is indented, with short flat pieces on one line (prettyJson), and every file ends with a
@@ -161,7 +163,9 @@ export function specToFiles(spec: EngineSpec): ProjectFile[] {
     f.modes.forEach((m, i) => put(`failures/modes/${mn[i]}.json`, json(m.symptoms ? { ...m, symptoms: omit(m.symptoms as unknown as Obj, 'physics', 'sensors') } : m)));
     f.rules.forEach((r, i) => put(`failures/rules/${rn[i]}.json`, json({ ...omit(r as unknown as Obj, 'check'), candidates: r.candidates.map((c) => omit(c as unknown as Obj, 'test')) })));
   }
-  if (spec.simulation) put('simulation/simulation.json', json(omit(spec.simulation as unknown as Obj, 'model')));
+  if (spec.stand) put('stand/valves.json', json(spec.stand.valves));
+  if (spec.simulation) put('simulation/simulation.json', json(omit(spec.simulation as unknown as Obj, 'model', 'console')));
+  if (spec.simulation?.console) put('simulation/console.json', json(spec.simulation.console));
   const modules = (spec.lua?.modules ?? []).map((m) => ({ name: m.name, side: m.side && m.side !== 'both' ? m.side : undefined, source: m.source }));
   put(`${LUA_DIR}/scripts.json`, json({ format: LUA_FORMAT, version: 1, modules }));
   for (const sf of scriptFiles(spec)) {
@@ -174,7 +178,7 @@ export function specToFiles(spec: EngineSpec): ProjectFile[] {
 
 /** A file of a project: the ones the spec is read from, and the ones written beside them (READMEs, editor configs). */
 export function isProjectPath(path: string): boolean {
-  return path === 'hotfire.json' || path === 'README.md' || /^(channels|schematic|failures|simulation|lua)\//.test(path);
+  return path === 'hotfire.json' || path === 'README.md' || /^(channels|schematic|stand|failures|simulation|lua)\//.test(path);
 }
 
 /** Files written with the project but never read back: HotFire writes them from the spec. */
@@ -292,7 +296,11 @@ export function specFromFiles(input: ProjectFile[]): ProjectRead {
     spec.failures = { ...omit(fl, 'modes', 'rules'), modes, rules };
   }
 
-  if (byPath.has('simulation/simulation.json')) spec.simulation = { ...((read('simulation/simulation.json', true) ?? {}) as Obj) };
+  if (byPath.has('stand/valves.json')) spec.stand = { valves: list('stand/valves.json') };
+  if (byPath.has('simulation/simulation.json')) {
+    spec.simulation = { ...((read('simulation/simulation.json', true) ?? {}) as Obj) };
+    if (byPath.has('simulation/console.json')) (spec.simulation as Obj).console = read('simulation/console.json', true);
+  }
 
   // the Lua project
   const lp = `${LUA_DIR}/`;
@@ -351,7 +359,9 @@ function readme(spec: EngineSpec): string {
   const parts = [
     spec.schematic ? '| `schematic/` | the drawing: `drawing.json` (size, media, text), `parts.json`, `lines.json`, `sensors.json` (the bubbles) |' : '',
     spec.failures ? '| `failures/failures.json` | the failure library\'s settings, and the order of its modes and rules (by file name) |\n| `failures/modes/<mode>.json` | a failure mode: what it is, and how the Game Master produces it (its knobs and clues) |\n| `failures/rules/<rule>.json` | a rule: the channels it watches, its timing and trigger, and the failures that could explain it |' : '',
-    spec.simulation ? '| `simulation/simulation.json` | the Game Master\'s sample and model rates, test sequence, one-click presets and console |' : '',
+    spec.stand ? '| `stand/valves.json` | the stand\'s valves and pumps, by tag, as a source reports them |' : '',
+    spec.simulation ? '| `simulation/simulation.json` | the Game Master\'s sample and model rates, test sequence and one-click presets |' : '',
+    spec.simulation?.console ? '| `simulation/console.json` | the operator console: its plumbing, setpoints, arming permissives, redlines and readings |' : '',
   ].filter(Boolean);
   return `# ${spec.name}
 

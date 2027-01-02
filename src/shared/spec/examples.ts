@@ -27,3 +27,5 @@ function read(folder: string): EngineSpec {
 export const BIPROP_JSON: EngineSpec = read('biprop-100lbf');
 /** The example 98 mm solid motor (examples/solid-motor/). */
 export const SOLID_JSON: EngineSpec = read('solid-motor');
+/** The example 25 kN LOX/LH2 expander-cycle engine (examples/expander-25kn/). */
+export const CRYO_JSON: EngineSpec = read('expander-25kn');

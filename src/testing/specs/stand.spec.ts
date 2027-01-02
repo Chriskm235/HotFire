@@ -1,11 +1,11 @@
 import { suite, test } from '../harness';
 import { BIPROP, CH, NUM_RAW } from '../../shared/channels';
-import { STAND_VALVES, type StandSnapshot } from '../../shared/stand';
+import { standValves, type StandSnapshot } from '../../shared/stand';
 import { SampleQueue } from '../../hotfire/ingest/sample-queue';
 import { SourceHub } from '../../hotfire/ingest/hub';
 import { StandLog } from '../../hotfire/stand-log';
 import { schematicSvg } from '../../hotfire/schematic/draw';
-import { DEFAULT_SEQUENCE, VALVES, consoleFor } from '../../gamemaster/sim/console';
+import { DEFAULT_SEQUENCE, consoleFor } from '../../gamemaster/sim/console';
 import { blockMessages } from '../../gamemaster/stream-chunks';
 import { bipropSim } from '../biprop-sim';
 
@@ -176,10 +176,10 @@ export const standSuite = suite('13 · Stand discretes: arm state and valves, sa
 
   test(
     'The drawing, the Game Master and the protocol use the same valve tags',
-    'The Game Master’s console, HotFire’s schematic and the shared valve list must agree, or a reported valve would never be drawn. Every shared valve is drawn exactly once and listed by a part’s inspector.',
+    'The Game Master’s console, HotFire’s schematic and the spec’s stand valves must agree, or a reported valve would never be drawn. Every stand valve is drawn exactly once and listed by a part’s inspector.',
     async (t) => {
-      const shared = STAND_VALVES.map((v) => v.tag).sort();
-      t.equal('Game Master console valves = the shared list', VALVES.map((v) => v.tag).sort().join(', '), shared.join(', '));
+      const shared = Object.keys(standValves(BIPROP.spec)).sort();
+      t.equal('Game Master console valves = the spec’s stand valves', consoleFor(BIPROP.spec)!.valveList.map((v) => v.tag).sort().join(', '), shared.join(', '));
       const def = BIPROP.spec.schematic!;
       const svg = schematicSvg(def, (id) => id);
       for (const tag of shared) {

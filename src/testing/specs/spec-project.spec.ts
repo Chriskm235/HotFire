@@ -10,7 +10,7 @@
  */
 import { suite, test } from '../harness';
 import { canonicalJson, isGenerated, specFromFiles, specToFiles, type ProjectFile } from '../../shared/spec/project';
-import { exampleFiles, BIPROP_JSON, SOLID_JSON } from '../../shared/spec/examples';
+import { exampleFiles, BIPROP_JSON, SOLID_JSON, CRYO_JSON } from '../../shared/spec/examples';
 import { parseBundle, serializeBundle, validateSpec } from '../../shared/spec/validate';
 import { projectFiles } from '../../hotfire/library/script-project';
 import { projectStatus } from '../../hotfire/library/spec-project-panel';
@@ -27,6 +27,7 @@ function changed(a: ProjectFile[], b: ProjectFile[]): string {
 const EXAMPLES: Array<[string, EngineSpec]> = [
   ['biprop-100lbf', BIPROP_JSON],
   ['solid-motor', SOLID_JSON],
+  ['expander-25kn', CRYO_JSON],
 ];
 
 export const specProjectSuite = suite('22 · The engine spec as a project of files', 'src/shared/spec/project.ts, examples.ts, examples/<name>/; src/hotfire/library/spec-project-panel.ts', [

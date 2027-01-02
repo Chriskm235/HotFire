@@ -246,6 +246,9 @@ export function guessSymbol(style: Record<string, string>, w: number, h: number)
   if (has('regulator')) return 'regulator';
   if (has('filter', 'strainer')) return 'filter';
   if (has('flowmeter', 'flow_meter', 'meter')) return 'flowmeter';
+  if (has('turbine')) return 'turbine';
+  if (has('heat_exchanger', 'heatexchanger', 'exchanger', 'jacket')) return 'heat-exchanger';
+  if (has('gearbox', 'gear')) return 'gearbox';
   if (has('pump', 'compressor')) return 'pump';
   if (has('nozzle')) return 'nozzle';
   if (has('injector')) return 'injector';
@@ -598,6 +601,9 @@ const SYMBOL_STYLE: Record<SymbolKind, string> = {
   filter: 'rhombus;',
   flowmeter: 'rounded=0;',
   pump: 'ellipse;',
+  turbine: 'shape=trapezoid;perimeter=trapezoidPerimeter;direction=north;',
+  'heat-exchanger': 'rounded=1;arcSize=10;',
+  gearbox: 'rounded=1;arcSize=10;',
   injector: 'rounded=0;',
   chamber: 'shape=hexagon;perimeter=hexagonPerimeter2;size=0.2;',
   nozzle: 'shape=trapezoid;perimeter=trapezoidPerimeter;direction=south;',

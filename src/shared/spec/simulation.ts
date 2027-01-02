@@ -3,8 +3,8 @@
  * failure mode's symptoms. Structural checks here; the Lua is compiled by the Game Master's
  * simulator (src/gamemaster/sim/spec-sim.ts), which names the same places in its errors.
  */
-import type { FaultTiming, FailureModeDef, PhaseDef, PresetDef, SimulationDef, SymptomParam } from './types';
-import { STAND_CONSOLE_SENSORS } from '../stand';
+import type { ConsoleDef, FaultTiming, FailureModeDef, PhaseDef, PresetDef, SimulationDef, SymptomParam } from './types';
+import { ExprError, parse, references, typeOf } from './expr';
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 const isStr = (x: unknown): x is string => typeof x === 'string';
@@ -43,7 +43,15 @@ export function describeTiming(t: FaultTiming): string {
 /** Length of one pass through the sequence, seconds. */
 export const sequenceSeconds = (sim: SimulationDef) => sim.phases.reduce((a, p) => a + p.seconds, 0);
 
-export function validateSimulation(input: unknown, sensors: Set<string>, err: (where: string, msg: string) => void): void {
+/** What the console's formulas may name: channels (with their redlines), constants, the stand's valve tags, and the firing command. */
+export interface ConsoleNames {
+  channels: ReadonlyMap<string, { lo?: number; hi?: number }>;
+  constants: ReadonlySet<string>;
+  tags: readonly string[];
+  firing?: string;
+}
+
+export function validateSimulation(input: unknown, sensors: Set<string>, err: (where: string, msg: string) => void, names?: ConsoleNames): void {
   if (!isObj(input)) return err('simulation', 'must be an object with sampleRate, phases and model');
   const s = input as Partial<SimulationDef>;
   const modelRate = s.modelRate ?? DEFAULT_MODEL_RATE;
@@ -66,11 +74,104 @@ export function validateSimulation(input: unknown, sensors: Set<string>, err: (w
     if (ph.pulse !== undefined && !(isObj(ph.pulse) && isNum(ph.pulse.on) && isNum(ph.pulse.off) && ph.pulse.on > 0 && ph.pulse.off > 0)) err(at, 'pulse must give on and off times in seconds, both above 0');
     if (ph.hold !== undefined && typeof ph.hold !== 'boolean') err(at, 'hold must be true or false');
   });
-  if (s.console !== undefined) {
-    if (typeof s.console !== 'boolean') err('simulation.console', 'must be true or false');
-    else if (s.console) {
-      const missing = STAND_CONSOLE_SENSORS.filter((id) => !sensors.has(id));
-      if (missing.length) err('simulation.console', `the stand's operator console reads sensors this spec does not have: ${missing.join(', ')}`);
+  if (s.console !== undefined) validateConsole(s.console, names ?? { channels: new Map([...sensors].map((id) => [id, {}])), constants: new Set(), tags: [] }, err);
+}
+
+/** The ids a console formula may use: channels, constants, stand valves (tag with '-' as '_') and setpoints. */
+export const consoleVar = (tag: string) => tag.replace(/-/g, '_');
+
+function validateConsole(input: unknown, n: ConsoleNames, err: (where: string, msg: string) => void): void {
+  const at0 = 'simulation.console';
+  if (!isObj(input)) return err(at0, 'must be an object: the stand console\'s main valve, plumbing, permissives, redlines and readouts');
+  const c = input as Partial<ConsoleDef>;
+  if (!n.firing) err(at0, 'needs roles.firingCommand: the console opens the main valve through it');
+  if (!isObj(c.mainValve) || !isStr(c.mainValve.tag) || !c.mainValve.tag || !isStr(c.mainValve.name) || !c.mainValve.name) err(`${at0}.mainValve`, 'needs a tag and a name');
+  const valves = new Set<string>();
+  if (!Array.isArray(c.valves)) err(`${at0}.valves`, 'must be a list (empty for none)');
+  else
+    c.valves.forEach((v, i) => {
+      const at = `${at0}.valves[${i}]`;
+      if (!isObj(v)) return err(at, 'must be an object');
+      if (!isStr(v.tag) || !n.tags.includes(v.tag)) err(at, `${JSON.stringify(v.tag)} is not one of the stand's valves (stand.valves: ${n.tags.join(', ') || 'none'})`);
+      else if (valves.has(v.tag)) err(at, `${v.tag} is listed twice`);
+      else valves.add(v.tag);
+      if (typeof v.auto !== 'boolean') err(at, 'auto must be true or false: its position under the automatic sequence');
+      for (const k of ['purge', 'closeAtFire'] as const) if (v[k] !== undefined && typeof v[k] !== 'boolean') err(at, `${k} must be true or false`);
+    });
+  const setpoints = new Set<string>();
+  if (c.setpoints !== undefined && !Array.isArray(c.setpoints)) err(`${at0}.setpoints`, 'must be a list');
+  else
+    (c.setpoints ?? []).forEach((p, i) => {
+      const at = `${at0}.setpoints[${i}]${isObj(p) && isStr(p.id) ? ` (${p.id})` : ''}`;
+      if (!isObj(p)) return err(at, 'must be an object');
+      if (!isStr(p.id) || !/^[A-Za-z][A-Za-z0-9_]*$/.test(p.id)) err(at, 'needs an id that is a name in formulas (letters, digits and _)');
+      else if (setpoints.has(p.id) || n.channels.has(p.id) || n.constants.has(p.id)) err(at, `"${p.id}" is already a name`);
+      else setpoints.add(p.id);
+      if (!isStr(p.label) || !p.label) err(at, 'needs a label');
+      if (!isStr(p.unit)) err(at, 'unit must be text');
+      if (!(isNum(p.min) && isNum(p.max) && p.min < p.max)) err(at, 'min and max must be numbers, min below max');
+      else if (!(isNum(p.value) && p.value >= p.min && p.value <= p.max)) err(at, 'value must be a number from min to max');
+      if (p.step !== undefined && !(isNum(p.step) && p.step > 0)) err(at, 'step must be a number above 0');
+    });
+  const known = new Set<string>([...n.channels.keys(), ...n.constants, ...n.tags.map(consoleVar), ...setpoints]);
+  const formula = (at: string, key: string, src: unknown, want: 'number' | 'boolean') => {
+    if (!isStr(src)) return err(at, `${key} must be a formula (text)`);
+    try {
+      const ast = parse(src);
+      if (typeOf(ast) !== want) err(at, `${key} must give ${want === 'number' ? 'a number' : 'true or false (a comparison)'}`);
+      for (const r of references(ast)) if (!known.has(r)) err(at, `${key} uses "${r}", which is not a channel, a constant, a stand valve or a setpoint`);
+    } catch (e) {
+      if (e instanceof ExprError) err(at, `${key} "${src}": ${e.message}`);
+      else throw e;
+    }
+  };
+  const template = (at: string, key: string, src: unknown) => {
+    if (src === undefined) return;
+    if (!isStr(src)) return err(at, `${key} must be text`);
+    for (const m of src.matchAll(/\{([^}]*)\}/g)) if (!n.channels.has(m[1]) && !setpoints.has(m[1])) err(at, `${key}: {${m[1]}} is not a channel or a setpoint`);
+  };
+  const pids = new Set<string>(['key', 'area', 'daq']);
+  if (!Array.isArray(c.permissives)) err(`${at0}.permissives`, 'must be a list (empty for none)');
+  else
+    c.permissives.forEach((p, i) => {
+      const at = `${at0}.permissives[${i}]${isObj(p) && isStr(p.id) ? ` (${p.id})` : ''}`;
+      if (!isObj(p)) return err(at, 'must be an object');
+      if (!isStr(p.id) || !p.id) err(at, 'needs an id');
+      else if (pids.has(p.id)) err(at, `duplicate id "${p.id}" (key, area and daq are the console's own)`);
+      else pids.add(p.id);
+      if (!isStr(p.label) || !p.label) err(at, 'needs a label');
+      formula(at, 'ok', p.ok, 'boolean');
+      template(at, 'detail', p.detail);
+      template(at, 'failing', p.failing);
+    });
+  const rids = new Set<string>();
+  if (!Array.isArray(c.redlines)) err(`${at0}.redlines`, 'must be a list');
+  else
+    c.redlines.forEach((r, i) => {
+      const at = `${at0}.redlines[${i}]`;
+      if (!isObj(r)) return err(at, 'must be an object');
+      const ch = isStr(r.channel) ? n.channels.get(r.channel) : undefined;
+      if (!ch) err(at, `channel ${JSON.stringify(r.channel)} is not a sensor or derived channel`);
+      if (r.kind !== 'hi' && r.kind !== 'lo') err(at, 'kind must be hi or lo');
+      else if (ch && r.limit === undefined && !isNum(ch[r.kind])) err(at, `${r.channel} has no ${r.kind} redline of its own: give a limit`);
+      if (r.limit !== undefined && !isNum(r.limit)) err(at, 'limit must be a number');
+      if (!(isNum(r.persistMs) && r.persistMs >= 0)) err(at, 'persistMs must be a number of milliseconds');
+      if (!isStr(r.label) || !r.label) err(at, 'needs a label');
+      const id = isStr(r.id) ? r.id : `${String(r.channel)}-${String(r.kind)}`.toLowerCase();
+      if (rids.has(id)) err(at, `duplicate redline id "${id}"`);
+      rids.add(id);
+    });
+  if (!Array.isArray(c.readouts)) err(`${at0}.readouts`, 'must be a list of channel ids');
+  else c.readouts.forEach((r, i) => !(isStr(r) && n.channels.has(r)) && err(`${at0}.readouts[${i}]`, `${JSON.stringify(r)} is not a sensor or derived channel`));
+  if (c.rms !== undefined && !(Array.isArray(c.rms) && c.rms.every((r) => isStr(r) && n.channels.has(r)))) err(`${at0}.rms`, 'must be a list of channel ids');
+  for (const k of ['steadyAfter', 'purgeSeconds'] as const) if (c[k] !== undefined && !(isNum(c[k]) && (c[k] as number) >= 0)) err(`${at0}.${k}`, 'must be a number of seconds');
+  const q = c.sequence;
+  if (q !== undefined) {
+    if (!isObj(q)) err(`${at0}.sequence`, 'must be an object');
+    else {
+      if (q.pulse !== undefined && typeof q.pulse !== 'boolean') err(`${at0}.sequence`, 'pulse must be true or false');
+      for (const k of ['burnS', 'maxBurnS', 'countdownS'] as const) if (q[k] !== undefined && !(isNum(q[k]) && (q[k] as number) > 0)) err(`${at0}.sequence`, `${k} must be a number of seconds above 0`);
+      if (isNum(q.burnS) && isNum(q.maxBurnS) && q.burnS > q.maxBurnS) err(`${at0}.sequence`, 'burnS must not be longer than maxBurnS');
     }
   }
 }

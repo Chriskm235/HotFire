@@ -6,7 +6,7 @@
  * can move the timeline there. Entries can arrive late (an anomaly is logged from the
  * sample it started at, once it has persisted), so they are kept sorted on insert.
  */
-import { STAND_STATES, STAND_VALVE_BY_TAG, type StandSnapshot } from '../shared/stand';
+import { STAND_STATES, type StandSnapshot, type StandValve } from '../shared/stand';
 import type { Candidate, DetectorEvent } from './detect/detector';
 
 export type LogKind = 'state' | 'milestone' | 'diagnosis' | 'warning' | 'error';
@@ -50,14 +50,14 @@ export class RunLog {
   }
 }
 
-/** Log lines for a change in the stand's reported discretes (firing-control state, valves). */
-export function standChanges(prev: StandSnapshot | null, next: StandSnapshot): string[] {
+/** Log lines for a change in the stand's reported discretes (firing-control state, valves), named from the spec's stand valves. */
+export function standChanges(prev: StandSnapshot | null, next: StandSnapshot, valves: Record<string, StandValve>): string[] {
   const out: string[] = [];
   if (next.stand && next.stand !== prev?.stand) out.push(`Firing control: ${STAND_STATES[next.stand].label}`);
   for (const [tag, open] of Object.entries(next.valves)) {
     if (prev && prev.valves[tag] === open) continue;
     if (!prev && !open) continue; // the first report: only what is open is news
-    const v = STAND_VALVE_BY_TAG[tag];
+    const v = valves[tag];
     out.push(`${tag} ${v?.name ?? ''}: ${open ? (v?.on ?? 'ON') : (v?.off ?? 'OFF')}`.replace('  ', ' '));
   }
   return out;

@@ -276,7 +276,7 @@ const fromHash = () => {
 };
 // HotFire's links set #console, #mini or #faults on an already-open Game Master
 addEventListener('hashchange', fromHash);
-const operatorConsole = initConsole((command) => send({ type: 'console', command }), setMode);
+const operatorConsole = initConsole(spec, (command) => send({ type: 'console', command }), setMode);
 const mini = initMini({
   engine: spec.name,
   hasConsole,

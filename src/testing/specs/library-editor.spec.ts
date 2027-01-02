@@ -20,16 +20,17 @@ import type { EngineSpec } from '../../shared/spec/types';
 import { validateSpec } from '../../shared/spec/validate';
 import { BIPROP_JSON as bipropJson } from '../../shared/spec/examples';
 import { SOLID_JSON as solidJson } from '../../shared/spec/examples';
+import { CRYO_JSON as cryoJson } from '../../shared/spec/examples';
 
 const fresh = (): EngineSpec => JSON.parse(JSON.stringify(bipropJson)) as EngineSpec;
 const problems = (spec: EngineSpec) => validateSpec(spec).errors.join(' | ') || 'none';
 
 export const libraryEditorSuite = suite('19 · Failure library and simulation editor', 'src/hotfire/library/scripts-panel.ts, library-edit.ts', [
   test(
-    'Every script of both examples compiles, and a syntax error is named on the line Lua reports',
+    'Every script of the three examples compiles, and a syntax error is named on the line Lua reports',
     'The editor lists every Lua script in the spec and checks each as it is typed. All of the examples\' scripts must be listed and compile; a broken one must be reported with its line, as Lua 5.4 itself reports it, so the person can find it.',
     async (t) => {
-      for (const json of [bipropJson, solidJson]) {
+      for (const json of [bipropJson, solidJson, cryoJson]) {
         const spec = validateSpec(json).spec!;
         const scripts = scriptsOf(spec);
         const bad: string[] = [];
@@ -77,7 +78,7 @@ export const libraryEditorSuite = suite('19 · Failure library and simulation ed
   ),
   test(
     "The editor marks an error where Lua names it, and warns of names nothing defines, stray globals, unused locals and unknown channels",
-    "A wavy line in the editor must sit on the fault. Lua reports a line and the token it stopped at but no column, so the token is marked only where the line has it once. luacheck then reads a script that compiles, knowing the API, the spec's constants and what the shared library or the model defines, so a typo'd name or a channel the spec lacks is caught before the script runs. Every script of both examples must give no warning at all: a warning has to mean something.",
+    "A wavy line in the editor must sit on the fault. Lua reports a line and the token it stopped at but no column, so the token is marked only where the line has it once. luacheck then reads a script that compiles, knowing the API, the spec's constants and what the shared library or the model defines, so a typo'd name or a channel the spec lacks is caught before the script runs. Every script of the three examples must give no warning at all: a warning has to mean something.",
     async (t) => {
       const mark = (err: string, text: string) => {
         const d = syntaxDiagnostic(err, text);
@@ -87,7 +88,7 @@ export const libraryEditorSuite = suite('19 · Failure library and simulation ed
       t.equal('a token the line has once', mark("line 2: <eof> expected near 'x'", 'return 1\nx = 2'), "<eof> expected near 'x' @ \"x\"");
       t.equal('a token the line has twice: the whole line', mark("line 1: unexpected symbol near '='", 'x = = 1'), "unexpected symbol near '=' @ \"x = = 1\"");
       let quiet = 0;
-      for (const json of [bipropJson, solidJson]) {
+      for (const json of [bipropJson, solidJson, cryoJson]) {
         const spec = validateSpec(json).spec!;
         const libG = await definedGlobals(spec.failures?.library ?? '', 'library');
         const modelG = await definedGlobals(spec.simulation?.model ?? '', 'model');

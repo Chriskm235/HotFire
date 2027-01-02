@@ -6,7 +6,6 @@
  * to, and the display maths (line speed from a flow formula, a part's heat glow).
  */
 import { ExprError, evaluate, parse, references, typeOf, type Node } from './expr';
-import { STAND_VALVES } from '../stand';
 import { LINE_STYLES, SYMBOLS, type EngineSpec, type LineStyle, type MediumDef, type PartDef, type SchematicDef } from './types';
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
@@ -16,17 +15,18 @@ const HEX = /^#[0-9a-fA-F]{6}$/;
 
 /** A stand valve's name in schematic formulas: its tag with '-' as '_' ("PG-401" → PG_401). 1 when open. */
 export const standVar = (tag: string) => tag.replace(/-/g, '_');
-export const STAND_TAGS = STAND_VALVES.map((v) => v.tag);
+/** The tags of a spec's stand valves. */
+export const standTags = (spec: Pick<EngineSpec, 'stand'>): string[] => (spec.stand?.valves ?? []).map((v) => v.tag);
 
 /**
  * Check a spec's `schematic`. `channels` are the sensor and derived ids, `constants` the constant ids;
- * formulas may use those and the stand valves. Problems go to `err(where, message)`.
+ * `tags` the stand's valve tags; formulas may use all of those. Problems go to `err(where, message)`.
  */
-export function validateSchematic(input: unknown, channels: ReadonlySet<string>, constants: ReadonlySet<string>, err: (where: string, msg: string) => void): void {
+export function validateSchematic(input: unknown, channels: ReadonlySet<string>, constants: ReadonlySet<string>, err: (where: string, msg: string) => void, tags: readonly string[] = []): void {
   if (!isObj(input)) return err('schematic', 'must be an object');
   const s = input;
   for (const k of ['width', 'height'] as const) if (!(isNum(s[k]) && s[k] > 0)) err('schematic', `${k} must be a positive number`);
-  const names = new Set([...channels, ...constants, ...STAND_TAGS.map(standVar)]);
+  const names = new Set([...channels, ...constants, ...tags.map(standVar)]);
   const formula = (at: string, key: string, src: unknown, want: Array<'number' | 'boolean'>) => {
     if (src === undefined) return;
     if (!isStr(src)) return err(at, `${key} must be a formula (text)`);
@@ -107,8 +107,8 @@ export function validateSchematic(input: unknown, channels: ReadonlySet<string>,
     }
     formula(at, 'open', p.open, ['boolean', 'number']);
     formula(at, 'level', p.level, ['number']);
-    if (p.standValve !== undefined && !(isStr(p.standValve) && STAND_TAGS.includes(p.standValve))) err(at, `standValve ${JSON.stringify(p.standValve)} is not a stand valve (${STAND_TAGS.join(', ')})`);
-    if (p.standValves !== undefined && !(Array.isArray(p.standValves) && p.standValves.every((v) => isStr(v) && STAND_TAGS.includes(v)))) err(at, `standValves must list stand valves (${STAND_TAGS.join(', ')})`);
+    if (p.standValve !== undefined && !(isStr(p.standValve) && tags.includes(p.standValve))) err(at, `standValve ${JSON.stringify(p.standValve)} is not a stand valve (${tags.join(', ') || 'this spec has no stand valves'})`);
+    if (p.standValves !== undefined && !(Array.isArray(p.standValves) && p.standValves.every((v) => isStr(v) && tags.includes(v)))) err(at, `standValves must list stand valves (${tags.join(', ') || 'this spec has no stand valves'})`);
   });
 
   // lines
@@ -274,7 +274,7 @@ export class SchematicFormulas {
 /** The ids a schematic formula may use, with their values: channels (latest value), constants, stand valves (1 open). */
 export function formulaEnv(spec: EngineSpec, value: (channel: string) => number, valveOpen: (tag: string) => boolean | null): (id: string) => number {
   const constants = new Map(spec.constants.map((c) => [c.id, c.value]));
-  const valves = new Map(STAND_TAGS.map((t) => [standVar(t), t]));
+  const valves = new Map(standTags(spec).map((t) => [standVar(t), t]));
   return (id) => {
     const c = constants.get(id);
     if (c !== undefined) return c;

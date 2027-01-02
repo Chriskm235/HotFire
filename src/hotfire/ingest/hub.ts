@@ -23,7 +23,7 @@ import {
   type StreamMessage,
   type Units,
 } from '../../shared/ingest-protocol';
-import { STAND_STATE_NAMES, STAND_VALVE_BY_TAG, sameSnapshot, type StandSnapshot } from '../../shared/stand';
+import { STAND_STATE_NAMES, sameSnapshot, standValves, type StandSnapshot } from '../../shared/stand';
 import { defaultColumns, planColumns, type ColumnPlan } from './channel-map';
 import { binaryTable, columnsTable, DecodeError, rateFromTime, recordsTable, rowsTable, type Table } from './decoders';
 import { SampleQueue } from './sample-queue';
@@ -68,6 +68,8 @@ export type HubEvent =
 
 export class SourceHub {
   readonly streams = new Map<string, StreamState>();
+  /** The spec's stand valves: a state message's other tags are ignored. */
+  private readonly valves: Record<string, unknown>;
   active: StreamState | null = null;
   queue: SampleQueue;
   /** Samples received for streams that are not being shown. */
@@ -83,6 +85,7 @@ export class SourceHub {
     readonly set: ChannelSet = BIPROP,
   ) {
     this.queue = new SampleQueue(LIVE_QUEUE_LIMIT, set.numRaw);
+    this.valves = standValves(set.spec);
   }
 
   on(fn: (e: HubEvent) => void): () => void {
@@ -183,7 +186,7 @@ export class SourceHub {
       if (typeof msg.valves !== 'object' || msg.valves === null || Array.isArray(msg.valves)) throw new DecodeError('state.valves must be an object of tag → true/false');
       for (const [tag, open] of Object.entries(msg.valves)) {
         if (typeof open !== 'boolean') throw new DecodeError(`state.valves["${tag}"] must be true or false, got ${JSON.stringify(open)}`);
-        if (tag in STAND_VALVE_BY_TAG) next.valves[tag] = open;
+        if (tag in this.valves) next.valves[tag] = open; // valves the spec's stand does not have are ignored
       }
     }
     if (s.stand && sameSnapshot(s.stand, next)) return;

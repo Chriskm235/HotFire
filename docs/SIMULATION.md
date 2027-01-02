@@ -2,7 +2,7 @@
 
 An engine spec's `simulation` section lets the Game Master simulate that engine: its test sequence, and a Lua **model** of the engine and stand that says what each sensor reads. Each failure mode in the spec's [failure library](FAILURES.md) can carry **symptoms**: Lua that changes what the engine does or what a sensor reports while the Game Master has that failure injected. HotFire's detector runs the same spec's rules, which never see any of this. They see only the data, so the two halves of the spec test each other.
 
-The 98 mm solid motor example ([`examples/solid-motor/`](https://github.com/Chriskm235/HotFire-Examples/tree/main/solid-motor)) is simulated this way, with symptoms for all nine of its failure modes. To run it, open the Game Master with `?engine=solid-98mm` (or make the solid motor the running spec in HotFire's Edit tab): [Game Master](https://chriskm235.github.io/HotFire/gamemaster.html?engine=solid-98mm). The 100 lbf biprop example ([`examples/biprop-100lbf/`](https://github.com/Chriskm235/HotFire-Examples/tree/main/biprop-100lbf)) is the larger example: a 4 kHz model of the thruster, its feed system and the vacuum stand, symptoms for all 21 failure modes, two presets and the operator console. A spec with no `simulation` section gets the biprop's.
+The 98 mm solid motor example ([`examples/solid-motor/`](https://github.com/Chriskm235/HotFire-Examples/tree/main/solid-motor)) is simulated this way, with symptoms for all nine of its failure modes. To run it, open the Game Master with `?engine=solid-98mm` (or make the solid motor the running spec in HotFire's Edit tab): [Game Master](https://chriskm235.github.io/HotFire/gamemaster.html?engine=solid-98mm). The 100 lbf biprop example ([`examples/biprop-100lbf/`](https://github.com/Chriskm235/HotFire-Examples/tree/main/biprop-100lbf)) is the larger example: a 4 kHz model of the thruster, its feed system and the vacuum stand, symptoms for all 21 failure modes, two presets and the operator console. The 25 kN LOX/LH2 expander-cycle engine ([`examples/expander-25kn/`](https://github.com/Chriskm235/HotFire-Examples/tree/main/expander-25kn)) is the most involved: a 2 kHz model of a turbopump driven by the heat its cooling jacket picks up, with a turbine bypass valve under closed-loop control, pump chill-down, cavitation from each pump's suction margin, and 14 failure modes. It has its own console, with chill-down permissives: [Game Master](https://chriskm235.github.io/HotFire/gamemaster.html?engine=expander-25kn). A spec with no `simulation` section gets the biprop's.
 
 The whole section can be edited on HotFire's Edit tab: the test sequence's rates and phases, and the quick anomalies, as forms, and the model and the symptom scripts in a Lua editor that compiles them as they are typed, warns of names nothing defines, and completes this API, the sensors and the knobs.
 
@@ -42,7 +42,7 @@ In a [spec project](../README.md#the-spec-as-a-project) this is `simulation/simu
 | `modelRate` | Model steps per second, 10 to 10,000 (default 1,000). |
 | `phases[]` | The test sequence, in order: `id`, `name` (the status text), `seconds`, and `command`, the firing command's value through the phase. `pulse: { "on": 0.05, "off": 0.1 }` pulses the command. `hold: false` keeps the phase out of the Game Master's **Hold** list (a solid motor's burn cannot be held). `label`: a short name for the Hold list. |
 | `presets[]` | One-click anomalies on the failure tab: `{ "id", "label", "title"?, "mode", "params"?, "timing"? }`. `mode` is a failure mode with symptoms; `params` and `timing` override its defaults. |
-| `console` | `true` offers the Game Master's operator console for this engine. The console reads the biprop stand's sixteen sensors, so the spec must have them all. |
+| `console` | The Game Master's operator console for this engine: its plumbing, setpoints, permissives and redlines (see [the operator console](#the-operator-console)). A spec without one gets only START / STOP. In a project it is `simulation/console.json`. |
 | `model` | Lua that defines `step()`, and optionally `init()` (called once, at the start) and `restart()` (called each time the sequence starts again: a fresh solid motor, say). |
 
 A failure mode's `symptoms`:
@@ -81,7 +81,7 @@ Each step, before the model runs, these globals are set:
 | `SENSORS` | Every sensor id, in the spec's order |
 | `firingCommand` | The firing command's sensor id |
 | `sampleRate` | Samples per second the Game Master makes from each step |
-| `stand` | With the operator console in control, the stand's plumbing by valve tag: `stand['HV-101']`, `stand['PG-401']`, … (1 open, 0 shut), `stand.setOx`, `stand.setFu` (regulator setpoints, psia). `nil` otherwise. |
+| `stand` | With the operator console in control, the stand's plumbing by valve tag: `stand['HV-101']`, `stand['PG-401']`, … (1 open, 0 shut; a purge valve counts as open while the controller purges), and each console setpoint by its id: `stand.setOx`, `stand.setLh2`. `nil` otherwise. |
 
 The model, and the symptom scripts, call:
 
@@ -143,4 +143,45 @@ The spec checks report structural mistakes by place, for example *failures.modes
 
 ## Tests
 
-Suite 18 of the [test report](TEST_REPORT.md) checks the format and its errors (presets, phase labels and the console among them), `bandnoise` and `scale`, the samples (the firing command on its exact sample, every reading in range, a tone at its frequency, the same run from the same seed), each failure's timing, and the cost. It also closes the loop: it runs the solid motor through HotFire's GPU pipeline into its detector, healthy and with each failure injected. The healthy runs must raise nothing. Each failure must open the rule that looks for it, with its true cause likely. The one exception is an open firing circuit, which those sensors cannot tell from a dead igniter, so the cause must stay possible and never be ruled out. The biprop's simulation is tested in suites 8 (each failure's clues in the GPU's numbers), 12 (the operator console) and 14 (its detector diagnoses).
+## The operator console
+
+The stand's valves are the spec's `stand` section (`stand/valves.json` in a project): each has a `tag`, a `name`, and optional `on` / `off` words (default OPEN / CLOSED; a pump is ON / OFF). HotFire shows them in its inspectors and the Log, and the schematic draws them with `standValve`. The console (`simulation.console`, `simulation/console.json`) says how the Game Master's controller runs them. The expander engine's, shortened:
+
+```json
+{
+  "mainValve": { "tag": "FV-101", "name": "Main propellant valves" },
+  "valves": [
+    { "tag": "HV-101", "auto": true },
+    { "tag": "BV-310", "auto": true, "closeAtFire": true },
+    { "tag": "PG-401", "auto": false, "purge": true }
+  ],
+  "setpoints": [{ "id": "setLh2", "label": "LH2 tank", "unit": "bar", "min": 2.2, "max": 3.4, "value": 2.8, "step": 0.05 }],
+  "permissives": [
+    { "id": "tank-lh2", "label": "LH2 tank at setpoint", "ok": "math.abs(PT_LH2 - setLh2) <= 0.2", "detail": "{PT_LH2} / {setLh2} bar" },
+    { "id": "chill-lh2", "label": "LH2 pump chilled", "ok": "T_FPI < 23", "detail": "{T_FPI} K" }
+  ],
+  "redlines": [
+    { "channel": "NPSP_F", "kind": "lo", "persistMs": 100, "label": "Fuel pump cavitating", "steady": true },
+    { "channel": "MR", "kind": "lo", "limit": 4.5, "persistMs": 50, "label": "Mixture ratio low", "steady": true }
+  ],
+  "steadyAfter": 3,
+  "purgeSeconds": 4,
+  "readouts": ["PC", "LC_F", "N_TP", "MR", "TBV_POS"],
+  "rms": ["ACC_TP"],
+  "sequence": { "pulse": false, "burnS": 8, "maxBurnS": 60, "countdownS": 10 }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `mainValve` | The valve the sequencer opens at T−0, shown first in the plumbing table. The spec's firing command (`roles.firingCommand`) is its command. |
+| `valves[]` | The stand valves the operator works, by tag. `auto`: where the automatic sequence keeps it (the model's physics in auto mode assumes exactly this). `purge`: the controller opens it after a firing or an abort, for `purgeSeconds`. `closeAtFire`: the sequencer closes it at T−0 (the expander's chill-down bleeds). |
+| `setpoints[]` | Numbers the operator sets while SAFE, passed to the model as `stand.<id>`. |
+| `permissives[]` | What ARM needs, besides the arm key, the cleared area and a HotFire viewer recording. `ok` is a formula in the [derived-channel language](../README.md#engine-specs) that must be true: it can name channels (100 ms means), constants, stand valves (the tag with `-` as `_`, 1 open) and setpoints. `detail` and `failing` are shown beside it, with `{name}` filled in. Checked until T−0: losing one safes the stand. |
+| `redlines[]` | What aborts a firing: a channel (derived ones included), `hi` or `lo`, the `limit` (default: the channel's own redline), how long it must hold (`persistMs`), and the reason shown. `steady`: only once the valve has been open `steadyAfter` seconds. `peak`: test the window's largest excursion rather than its mean (an accelerometer). Each can be inhibited while SAFE. |
+| `readouts`, `rms` | The tiles in *Stand readings*; `rms` channels show their RMS. |
+| `sequence` | `pulse: false` offers only steady burns; `burnS`, `maxBurnS` and `countdownS` are the defaults and the longest burn. |
+
+Every name is checked: *simulation.console.permissives[5] (chill-lh2): ok uses "T_FPII", which is not a channel, a constant, a stand valve or a setpoint*.
+
+Suite 18 of the [test report](TEST_REPORT.md) checks the format and its errors (presets, phase labels and the console among them), `bandnoise` and `scale`, the samples (the firing command on its exact sample, every reading in range, a tone at its frequency, the same run from the same seed), each failure's timing, and the cost. It also closes the loop: it runs the solid motor through HotFire's GPU pipeline into its detector, healthy and with each failure injected. The healthy runs must raise nothing. Each failure must open the rule that looks for it, with its true cause likely. The one exception is an open firing circuit, which those sensors cannot tell from a dead igniter, so the cause must stay possible and never be ruled out. The biprop's simulation is tested in suites 8 (each failure's clues in the GPU's numbers), 12 (the operator console) and 14 (its detector diagnoses). Suite 23 tests the expander engine: its rated point through the GPU against the design numbers, two healthy firings, a console firing (chill-down permissives, the bleeds closed at T−0, the purge), a redline abort on a derived channel, and each of its failures diagnosed.

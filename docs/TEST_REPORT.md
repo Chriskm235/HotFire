@@ -1,8 +1,8 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2027-01-02T01:16:55.773Z
-- Result: **178 / 178 tests passed** (1297 individual checks)
+- Date: 2027-01-02T02:50:12.334Z
+- Result: **184 / 184 tests passed** (1375 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
 
@@ -1083,10 +1083,10 @@ _HotFire must work with any data source, and the Game Master must be replaceable
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| files found | true | 75 | — | PASS |
+| files found | true | 76 | — | PASS |
 | imports that cross between HotFire and the Game Master (shared may import only shared) | none | none | exact | PASS |
 
-> Read 75 files (46 HotFire, 11 Game Master, 18 shared) and 251 relative imports.
+> Read 76 files (46 HotFire, 11 Game Master, 19 shared) and 256 relative imports.
 
 ## 11 · Timeline: the whole run as block summaries, and scrubbing back through it
 
@@ -1424,11 +1424,11 @@ _The biprop’s simulation runs a console firing with a hard start, its worker�
 
 ### ✅ The drawing, the Game Master and the protocol use the same valve tags
 
-_The Game Master’s console, HotFire’s schematic and the shared valve list must agree, or a reported valve would never be drawn. Every shared valve is drawn exactly once and listed by a part’s inspector._
+_The Game Master’s console, HotFire’s schematic and the spec’s stand valves must agree, or a reported valve would never be drawn. Every stand valve is drawn exactly once and listed by a part’s inspector._
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| Game Master console valves = the shared list | HV-101, PG-401, PV-201, PV-301, VP-501, VV-202, VV-302 | HV-101, PG-401, PV-201, PV-301, VP-501, VV-202, VV-302 | exact | PASS |
+| Game Master console valves = the spec’s stand valves | HV-101, PG-401, PV-201, PV-301, VP-501, VV-202, VV-302 | HV-101, PG-401, PV-201, PV-301, VP-501, VV-202, VV-302 | exact | PASS |
 | HV-101 drawn once | 1 | 1 | exact | PASS |
 | PG-401 drawn once | 1 | 1 | exact | PASS |
 | PV-201 drawn once | 1 | 1 | exact | PASS |
@@ -1690,8 +1690,8 @@ _An imported bundle can come from anywhere. A bad one must be refused whole, wit
 | solid motor example: problems | none | none | exact | PASS |
 | wrong format tag: refused, message mentions "format" | true | not a HotFire engine spec (its "format" must be "hotfire-engine-spec") | — | PASS |
 | newer version: refused, message mentions "version" | true | spec version 99 is not supported (this HotFire reads version 1) | — | PASS |
-| sensor id with a dash: refused, message mentions "sensors[3]" | true | sensors[3] (PT-OX): id "PT-OX" must start with a letter and use only letters, digits and _ (it is a name in formulas and scripts) (and 44 more) | — | PASS |
-| two sensors with one id: refused, message mentions "PC" | true | sensors[1] (PC): id "PC" is already used by sensor sensors[0] (PC) (and 16 more) | — | PASS |
+| sensor id with a dash: refused, message mentions "sensors[3]" | true | sensors[3] (PT-OX): id "PT-OX" must start with a letter and use only letters, digits and _ (it is a name in formulas and scripts) (and 48 more) | — | PASS |
+| two sensors with one id: refused, message mentions "PC" | true | sensors[1] (PC): id "PC" is already used by sensor sensors[0] (PC) (and 17 more) | — | PASS |
 | range with lo above hi: refused, message mentions "range" | true | sensors[0] (PC): range.lo must be below range.hi | — | PASS |
 | group that does not exist: refused, message mentions "nowhere" | true | sensors[0] (PC): group "nowhere" is not one of the spec's groups (derived, pressure, thrust, flow, temperature, vibration, facility) | — | PASS |
 | formula naming an unknown id: refused, message mentions "FUEL" | true | derived[0] (OF): expression uses "FUEL", which is not a sensor, a constant or an earlier derived channel | — | PASS |
@@ -1796,6 +1796,9 @@ _The bundle is how a spec moves between test stands. Exporting and importing it 
 | solid-98mm: problems on import | none | none | exact | PASS |
 | solid-98mm: re-exported text is identical | identical | identical | exact | PASS |
 | solid-98mm: derived shader is identical | identical | identical | exact | PASS |
+| expander-25kn: problems on import | none | none | exact | PASS |
+| expander-25kn: re-exported text is identical | identical | identical | exact | PASS |
+| expander-25kn: derived shader is identical | identical | identical | exact | PASS |
 | a file that is not JSON is refused | true | not valid JSON: Expected property name or '}' in JSON at position 2 (line 1 column 3) | — | PASS |
 
 ### ✅ Solid motor end to end: CSV (columns in any order, by alias) → hub → GPU engine; window means equal a float64 reference
@@ -1850,7 +1853,7 @@ _A schematic typed by hand or imported from draw.io is checked before it is used
 | a line in an undefined medium → “plasma” | true | schematic.lines[0]: medium "plasma" is not a medium id | — | PASS |
 | a line with one point → “schematic.lines[0]” | true | schematic.lines[0]: a drawn line needs at least two points (or none, for a connection that is not drawn) | — | PASS |
 | two parts with one id → “duplicate part id "he"” | true | schematic.parts[35] (he): duplicate part id "he" | — | PASS |
-| a symbol that is not in the library → “teapot” | true | schematic.parts[0] (he): symbol "teapot" is not one of tank, bottle, regulator, valve, filter, flowmeter, pump, injector, chamber, nozzle, plume, motor, igniter, loadcell, mount, box, enclosure, region, junction | — | PASS |
+| a symbol that is not in the library → “teapot” | true | schematic.parts[0] (he): symbol "teapot" is not one of tank, bottle, regulator, valve, filter, flowmeter, pump, turbine, heat-exchanger, gearbox, injector, chamber, nozzle, plume, motor, igniter, loadcell, mount, box, enclosure, region, junction | — | PASS |
 | a part turned 45° → “rotate” | true | schematic.parts[0] (he): rotate must be 0, 90, 180 or 270 | — | PASS |
 | a shape that belongs to a shape → “is itself part of another part” | true | schematic.parts[33] (plume): partOf "valve-ox" is itself part of another part; name that one | — | PASS |
 | a flow formula over an unknown channel → “"FM_XX"” | true | schematic.media[0] (ox): flow uses "FM_XX", which is not a channel, a constant or a stand valve (e.g. PG_401) | — | PASS |
@@ -2070,12 +2073,12 @@ _The detector runs once per 100 ms monitor window on the main thread. All of a w
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| the solid motor: under 2 ms per window | true | 0.070 ms | — | PASS |
-| the biprop: under 2 ms per window | true | 0.355 ms | — | PASS |
+| the solid motor: under 2 ms per window | true | 0.079 ms | — | PASS |
+| the biprop: under 2 ms per window | true | 0.381 ms | — | PASS |
 
-> 0.070 ms per window for 13 rules and 11 channels
+> 0.079 ms per window for 13 rules and 11 channels
 
-> 0.355 ms per window for the biprop's 83 rules and 19 channels
+> 0.381 ms per window for the biprop's 83 rules and 19 channels
 
 ## 18 · Game Master simulation from an engine spec
 
@@ -2091,7 +2094,7 @@ _A model or a symptom that names a sensor the spec does not have, or a knob with
 | failure modes with symptoms | 9 | 9 | exact | PASS |
 | the example biprop: problems | none | none | exact | PASS |
 | the biprop: failure modes with symptoms (all of its library) | 21 of 21 | 21 of 21 | exact | PASS |
-| the biprop: its presets and console | hard-start, fuel-starvation; console true | hard-start, fuel-starvation; console true | exact | PASS |
+| the biprop: its presets and console | hard-start, fuel-starvation; console with 7 valves | hard-start, fuel-starvation; console with 7 valves | exact | PASS |
 | a sample rate that is not a whole multiple of the model rate → “whole multiple of the model rate” | true | simulation.sampleRate: must be a whole multiple of the model rate (1000 steps per second) | — | PASS |
 | no phases → “must list at least one phase” | true | simulation.phases: must list at least one phase | — | PASS |
 | two phases with one id → “duplicate phase id "pad"” | true | simulation.phases[1] (pad): duplicate phase id "pad" | — | PASS |
@@ -2105,7 +2108,9 @@ _A model or a symptom that names a sensor the spec does not have, or a knob with
 | a choice knob whose default is not an option → “default must be one of the options” | true | failures.modes[0] (sensor-open).symptoms.params[1] (rail): default must be one of the options | — | PASS |
 | an unknown start → “start must be now, next-ignition or firing” | true | failures.modes[4] (igniter).symptoms.timing: start must be now, next-ignition or firing | — | PASS |
 | an empty phase label → “label must be text” | true | simulation.phases[0] (pad): label must be text | — | PASS |
-| the operator console on an engine without the stand’s sensors → “the stand's operator console reads sensors this spec does not have: PINJ_OX, PINJ_FU” | true | simulation.console: the stand's operator console reads sensors this spec does not have: PINJ_OX, PINJ_FU, PT_OX, PT_FU, FM_OX, FM_FU, TC_WALL, TC_THR, TC_OXF, TC_FUF, ACC_X, ACC_Y, P_CELL, FV_CMD | — | PASS |
+| an operator console naming a valve the stand does not have → “"HV-101" is not one of the stand's valves (stand.valves: none)” | true | simulation.console.valves[0]: "HV-101" is not one of the stand's valves (stand.valves: none) | — | PASS |
+| a console permissive naming a channel that does not exist → “ok uses "PX", which is not a channel, a constant, a stand valve or a setpoint” | true | simulation.console.permissives[0] (p): ok uses "PX", which is not a channel, a constant, a stand valve or a setpoint | — | PASS |
+| a console redline on a channel with no redline of its own, and no limit → “P_AMB has no hi redline of its own: give a limit” | true | simulation.console.redlines[0]: P_AMB has no hi redline of its own: give a limit | — | PASS |
 | a preset of a mode that does not exist → “mode "meltdown" is not a failure mode with symptoms” | true | simulation.presets[0] (x): mode "meltdown" is not a failure mode with symptoms | — | PASS |
 | a preset setting a knob its mode does not have → “mode loadcell has no knob "colour"” | true | simulation.presets[0] (x): mode loadcell has no knob "colour" | — | PASS |
 
@@ -2222,18 +2227,18 @@ _The Game Master runs in a worker and streams live. A second of the solid motor 
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| under 100 ms per simulated second | true | 9.2 ms | — | PASS |
-| the biprop: under 300 ms per simulated second | true | 69.2 ms | — | PASS |
+| under 100 ms per simulated second | true | 9.6 ms | — | PASS |
+| the biprop: under 300 ms per simulated second | true | 71.2 ms | — | PASS |
 
-> 9.2 ms of work per simulated second
+> 9.6 ms of work per simulated second
 
-> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 69.2 ms of work per simulated second
+> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 71.2 ms of work per simulated second
 
 ## 19 · Failure library and simulation editor
 
 Subject: `src/hotfire/library/scripts-panel.ts, library-edit.ts`
 
-### ✅ Every script of both examples compiles, and a syntax error is named on the line Lua reports
+### ✅ Every script of the three examples compiles, and a syntax error is named on the line Lua reports
 
 _The editor lists every Lua script in the spec and checks each as it is typed. All of the examples' scripts must be listed and compile; a broken one must be reported with its line, as Lua 5.4 itself reports it, so the person can find it._
 
@@ -2241,6 +2246,7 @@ _The editor lists every Lua script in the spec and checks each as it is typed. A
 |---|---|---|---|---|
 | 100 lbf MMH/MON-3 bipropellant thruster: 176 scripts listed, those that do not compile | none | none | exact | PASS |
 | 98 mm solid rocket motor (static fire): 37 scripts listed, those that do not compile | none | none | exact | PASS |
+| 25 kN LOX/LH2 expander-cycle engine: 101 scripts listed, those that do not compile | none | none | exact | PASS |
 | if x then⏎  y = 1⏎ | line 3: 'end' expected (to close 'if' at line 1) near <eof> | line 3: 'end' expected (to close 'if' at line 1) near <eof> | exact | PASS |
 | x = = 1 | line 1: unexpected symbol near '=' | line 1: unexpected symbol near '=' | exact | PASS |
 | return 1⏎x = 2 | line 2: <eof> expected near 'x' | line 2: <eof> expected near 'x' | exact | PASS |
@@ -2265,7 +2271,7 @@ _The editor checks a script as it is typed; the spec checks, the detector and th
 
 ### ✅ The editor marks an error where Lua names it, and warns of names nothing defines, stray globals, unused locals and unknown channels
 
-_A wavy line in the editor must sit on the fault. Lua reports a line and the token it stopped at but no column, so the token is marked only where the line has it once. luacheck then reads a script that compiles, knowing the API, the spec's constants and what the shared library or the model defines, so a typo'd name or a channel the spec lacks is caught before the script runs. Every script of both examples must give no warning at all: a warning has to mean something._
+_A wavy line in the editor must sit on the fault. Lua reports a line and the token it stopped at but no column, so the token is marked only where the line has it once. luacheck then reads a script that compiles, knowing the API, the spec's constants and what the shared library or the model defines, so a typo'd name or a channel the spec lacks is caught before the script runs. Every script of the three examples must give no warning at all: a warning has to mean something._
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
@@ -2274,6 +2280,7 @@ _A wavy line in the editor must sit on the fault. Lua reports a line and the tok
 | a token the line has twice: the whole line | unexpected symbol near '=' @ "x = = 1" | unexpected symbol near '=' @ "x = = 1" | exact | PASS |
 | 100 lbf MMH/MON-3 bipropellant thruster: warnings | none | none | exact | PASS |
 | 98 mm solid rocket motor (static fire): warnings | none | none | exact | PASS |
+| 25 kN LOX/LH2 expander-cycle engine: warnings | none | none | exact | PASS |
 | a typo in an API name | accessing undefined variable 'mm' @ "mm" | accessing undefined variable 'mm' @ "mm" | exact | PASS |
 | a global set by mistake, on line 1 (the hidden function header does not shift it) | setting non-standard global variable 'peakSeen' @ "peakSeen" | setting non-standard global variable 'peakSeen' @ "peakSeen" | exact | PASS |
 | a local never used | unused variable 'spare' @ "spare" | unused variable 'spare' @ "spare" | exact | PASS |
@@ -2282,7 +2289,7 @@ _A wavy line in the editor must sit on the fault. Lua reports a line and the tok
 | the library's helpers, the API, constants and ch: none | none | none | exact | PASS |
 | a check redefining an argument it cannot see: none | none | none | exact | PASS |
 
-> 179 scripts read, none with a warning.
+> 266 scripts read, none with a warning.
 
 ### ✅ Completions offer what the script can use: its arguments, the API of its side, the spec's channels, constants and knobs
 
@@ -2701,6 +2708,12 @@ _Every part has its own file: the engine, the channels, the schematic, one file 
 | solid-motor: every file ends with a newline | all | all | exact | PASS |
 | solid-motor: every .json file parses | all | all | exact | PASS |
 | solid-motor: no tabs, no carriage returns | none | none | exact | PASS |
+| expander-25kn: read back, problems | none | none | exact | PASS |
+| expander-25kn: the same spec | same | same | exact | PASS |
+| expander-25kn: it passes the checks | none | none | exact | PASS |
+| expander-25kn: every file ends with a newline | all | all | exact | PASS |
+| expander-25kn: every .json file parses | all | all | exact | PASS |
+| expander-25kn: no tabs, no carriage returns | none | none | exact | PASS |
 | the biprop: one file per failure mode | 21 | 21 | exact | PASS |
 | … and per rule | 27 | 27 | exact | PASS |
 | … five rules called noisy:{ch} (one per set of channels): five files | failures/rules/noisy_ch-2.json failures/rules/noisy_ch-3.json failures/rules/noisy_ch-4.json failures/rules/noisy_ch-5.json failures/rules/noisy_ch.json | failures/rules/noisy_ch-2.json failures/rules/noisy_ch-3.json failures/rules/noisy_ch-4.json failures/rules/noisy_ch-5.json failures/rules/noisy_ch.json | exact | PASS |
@@ -2708,9 +2721,11 @@ _Every part has its own file: the engine, the channels, the schematic, one file 
 | … its check | true | true | exact | PASS |
 | the single-file bundle still reads, to the same spec | same | same | exact | PASS |
 
-> biprop-100lbf: 212 files: 60 JSON, 151 Lua; the longest is 580 lines
+> biprop-100lbf: 214 files: 62 JSON, 151 Lua; the longest is 580 lines
 
 > solid-motor: 55 files: 26 JSON, 28 Lua; the longest is 174 lines
+
+> expander-25kn: 131 files: 43 JSON, 87 Lua; the longest is 496 lines
 
 ### ✅ The examples HotFire ships are kept as projects, exactly as the writer writes them
 
@@ -2718,10 +2733,12 @@ _src/shared/spec/examples/<name>/ holds each example as its project. HotFire rea
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| biprop-100lbf: the folder has its files | true | 212 files | — | PASS |
+| biprop-100lbf: the folder has its files | true | 214 files | — | PASS |
 | biprop-100lbf: written again, the files that differ | none | none | exact | PASS |
 | solid-motor: the folder has its files | true | 55 files | — | PASS |
 | solid-motor: written again, the files that differ | none | none | exact | PASS |
+| expander-25kn: the folder has its files | true | 131 files | — | PASS |
+| expander-25kn: written again, the files that differ | none | none | exact | PASS |
 
 ### ✅ A change to one part of the spec changes only that part’s file
 
@@ -2767,3 +2784,144 @@ _What the sync compares: the project's files, and nothing else in the repository
 | generated files | README.md lua/README.md lua/.luarc.json lua/.luacheckrc lua/types/hotfire.lua | README.md lua/README.md lua/.luarc.json lua/.luacheckrc lua/types/hotfire.lua | exact | PASS |
 | a pulled rule file: problems | none | none | exact | PASS |
 | … the spec has GitHub’s change and nothing else | same | same | exact | PASS |
+
+## 23 · The cryogenic expander-cycle engine
+
+Subject: `src/shared/spec/examples/expander-25kn/, src/gamemaster/sim/console.ts, src/shared/stand.ts`
+
+### ✅ The spec validates, and its model, symptoms and rules compile
+
+_The engine is a spec like any other: 26 DAQ channels, 7 derived ones, 8 stand valves under a console with 3 setpoints and 9 permissives, and a library of 14 failures and 15 rules. It must pass the same checks, and all its Lua must compile, for the Game Master and for HotFire._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| spec problems | none | none | exact | PASS |
+| measured channels | 26 | 26 | exact | PASS |
+| derived channels | 7 | 7 | exact | PASS |
+| stand valves | HV-101 PV-201 VV-202 BV-210 PV-301 VV-302 BV-310 PG-401 | HV-101 PV-201 VV-202 BV-210 PV-301 VV-302 BV-310 PG-401 | exact | PASS |
+| console: setpoints, permissives, redlines | 2, 9, 13 | 2, 9, 13 | exact | PASS |
+| failure modes, rules | 14, 15 | 14, 15 | exact | PASS |
+| the Game Master: model and symptom scripts compile | none | none | exact | PASS |
+| HotFire: library, checks and tests compile | none | none | exact | PASS |
+| the schematic draws a turbine, a gearbox, pumps and a heat exchanger | true | bottle, tank, region, pump, gearbox, turbine, valve, box, igniter, injector, chamber, nozzle, plume, heat-exchanger, loadcell, mount, filter, flowmeter, junction | — | PASS |
+
+### ✅ Chill-down, start, rated point and shutdown through the GPU
+
+_The auto sequence bleeds propellant through both pumps until they are near the tanks’ temperature, then opens the valves. Tank head spins the turbopump on the still-warm jacket, the spark lights it, and the heat of combustion bootstraps it to full speed. At the rated point the GPU’s derived channels must agree with the design numbers worked out from the spec’s constants: MR = 5.75 / 1.05, Isp = 25 kN ÷ (6.8 kg/s × g0), c* = Pc·At ÷ ṁ, the jacket’s heat = ṁ·cp·ΔT, and each pump’s suction margin from its vapour-pressure fit._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| end of chill-down: LH2 pump inlet below 23 K | true | 21.76 K | — | PASS |
+| … LOX pump inlet below 95 K | true | 91.49 K | — | PASS |
+| … turbopump at rest (rpm) | 0 | 0.85373855 | ± 20 | PASS |
+| 1.3–1.5 s after the command: Pc within 5 % of 40 bar | true | 41.84 bar | — | PASS |
+| rated point: Pc (bar) | 40 | 40.000595 | ± 0.5 % | PASS |
+| thrust (kN) | 25 | 25.002333 | ± 1 % | PASS |
+| turbopump speed (rpm) | 42,000 | 42025.492 | ± 1 % | PASS |
+| turbine bypass (%): the controller’s margin | 30 | 29.831261 | ± 2 | PASS |
+| LH2 flow (kg/s) | 1.05 | 1.0502422 | ± 1 % | PASS |
+| LOX flow (kg/s) | 5.75 | 5.74998 | ± 1 % | PASS |
+| jacket exit temperature (K): the hydrogen leaves as a warm gas | 233 | 233.22305 | ± 1 % | PASS |
+| GPU MR | 5.4761905 | 5.4752474 | ± 1 % | PASS |
+| GPU Isp (s) | 374.89567 | 374.92743 | ± 1 % | PASS |
+| GPU c* (m/s) | 2294.1176 | 2294.1328 | ± 1 % | PASS |
+| GPU heat into the jacket (MW) | 3.1786755 | 3.1827583 | ± 2 % | PASS |
+| GPU fuel pump NPSP (bar) | 1.1099891 | 1.1097538 | ± 0.03 | PASS |
+| GPU LOX pump NPSP (bar) | 2.3189264 | 2.3189096 | ± 0.03 | PASS |
+| 1.3–1.5 s after shutdown: Pc (bar), the purge on | 1.31 | 1.3154235 | ± 0.05 | PASS |
+| … the fuel injector manifold at the purge pressure (bar) | 6 | 6.002367 | ± 0.2 | PASS |
+| … TBV wide open | true | 99.9 % | — | PASS |
+| … the turbopump running down | true | 18944 rpm | — | PASS |
+| Lua errors | none | none | exact | PASS |
+
+### ✅ Two healthy firings raise no anomaly in the detector
+
+_The model alone, through the GPU into the spec’s failure library, must look healthy: two passes of the sequence, the second starting with the jacket still warm from the first._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| anomalies | none | none | exact | PASS |
+| Lua errors | none | none | exact | PASS |
+| firings logged | 2 | 2 | exact | PASS |
+
+> Milestones: Main valves opened: firing · Steady firing: PC 41.31 bar, LC-F 25.89 kN, N-TP 43123 rpm · Main valves closed: firing lasted 8.00 s, peak PC 42.84 bar · Main valves opened: firing · Steady firing: PC 41.18 bar, LC-F 25.82 kN, N-TP 43042 rpm · Main valves closed: firing lasted 8.00 s, peak PC 43.17 bar
+
+### ✅ The console: chill-down permissives, bleeds closed at T−0, a firing at the rated point, the purge
+
+_Under the generic operator console the stand’s valves and setpoints come from the spec. ARM must be refused while a pump is warm (here after closing the LH2 bleed), and allowed once it is chilled again. At T−0 the sequencer closes both bleeds (closeAtFire), the engine reaches its rated point, and after the burn the helium purge sweeps the manifolds._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| ARM with the LH2 bleed shut for 1 s | safe | safe | exact | PASS |
+| … refused, naming the warm pump | true | Refused: ARM. Permissives not met: LH2 pump chilled; Fuel NPSP. | — | PASS |
+| ARM after 6 s with the bleed open again | armed | armed | exact | PASS |
+| first open sample − FIRE sample (3 s countdown) | 30000 | 30000 | exact | PASS |
+| bleeds after T−0 | BV-210 false, BV-310 false | BV-210 false, BV-310 false | exact | PASS |
+| … logged by the sequencer | true | Sequencer closed BV-210 LOX pump chill-down bleed, BV-310 LH2 pump chill-down bleed. | — | PASS |
+| PC, 2.5–4 s into the burn (bar) | 40 | 40.190895 | ± 1 % | PASS |
+| open samples = 4 s × 10 kHz | 40000 | 40000 | exact | PASS |
+| purge commanded after the burn | true | true | exact | PASS |
+| P-INJ-F 1–2 s after shutdown (bar): the purge | 6 | 6.0010012 | ± 0.3 | PASS |
+| … the LH2 pump warming with its bleed shut | true | 35.3 K | — | PASS |
+
+### ✅ A redline aborts the firing: the fuel pump runs out of suction margin
+
+_A warm fuel-pump inlet, 3 s into a console firing, drives NPSP-F below its 0.5 bar redline. The console scans the derived channel like any other and must abort within its 100 ms persistence, naming it._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| state | abort | abort | exact | PASS |
+| the abort names NPSP-F and its redline | true | ABORT at T+5.197 s. REDLINE NPSP-F < 0.5 bar: Fuel pump cavitating (0.392 bar for 100 ms). FV-101 closed, purge on. | — | PASS |
+| the valves were open for less than the loaded 8 s | true | 5.20 s | — | PASS |
+
+### ✅ Every failure the Game Master injects is found, and its cause judged, by the spec’s own rules
+
+_Each failure is injected 2 s into a firing (3 s for those that need the controller settled); the rule must open, and the true cause must come out likely, or, where the sensors cannot tell it from another, possible and never ruled out._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| jacket exit thermocouple open circuit: rail:T_JKT_OUT opens, sensor-open@T-JKT-OUT is | likely | likely | exact | PASS |
+| PC frozen: frozen:PC opens, sensor-frozen@PC is | likely | likely | exact | PASS |
+| LH2 flowmeter reading 15 % high: mr-off opens, sensor-bias@FM-LH2 is | likely | likely | exact | PASS |
+| a warm fuel pump inlet: npsp-low:NPSP_F opens, warm-inlet is | likely | likely | exact | PASS |
+| LH2 tank pressurisation lost: tank-low:PT_LH2 opens, lh2-press-loss is | likely | likely | exact | PASS |
+| a blocked LOX filter: npsp-low:NPSP_O opens, lox-clog is | likely | likely | exact | PASS |
+| the main LOX valve at 75 % travel: mr-off opens, ox-valve is | likely | likely | exact | PASS |
+| the TBV stuck at 60 %: pc-low opens, tbv-stuck is | likely | likely | exact | PASS |
+| the TBV stuck shut: pc-high opens, tbv-stuck is | likely | likely | exact | PASS |
+| blocked jacket passages: jacket-dp opens, jacket-blockage is | likely | likely | exact | PASS |
+| a jacket leak into the chamber: tbv-low opens, jacket-leak is | likely | likely | exact | PASS |
+| turbine blade damage: tbv-low opens, turbine-damage is | likely | likely | exact | PASS |
+| a worn turbopump bearing: bearing-hot opens, bearing-wear is | likely | likely | exact | PASS |
+| no ignition: no-ignition opens, no-light is | likely | likely | exact | PASS |
+| combustion instability: chamber-rough opens, instability is | likely | likely | exact | PASS |
+
+> jacket exit thermocouple open circuit: +sensor-open@T-JKT-OUT −sensor-frozen@T-JKT-OUT (jumped from 228.5 K straight to the rail and stays flat) · open: rail:T_JKT_OUT
+
+> PC frozen: +sensor-frozen@PC (LC-F is still reading live (σ 0.129 kN): only PC stopped) · open: frozen:PC
+
+> LH2 flowmeter reading 15 % high: −ox-valve −lox-clog −warm-inlet −lh2-press-loss −jacket-blockage +sensor-bias@FM-LH2 +sensor-bias@FM-LOX (Pc 40.0 bar, 42040 rpm and the bypass 29.7 % open: the engine is at its rated point, so the flow reading is off) · open: mr-off
+
+> a warm fuel pump inlet: +warm-inlet −lh2-press-loss −lox-clog ?sensor-bias@T-FPI (T-FPI reads 23.3 K, 2.0 K warmer than usual) · open: npsp-low:NPSP_F, mr-off
+
+> LH2 tank pressurisation lost: +lh2-press-loss −sensor-bias@PT-LH2 (PT-LH2 reads 1.62 bar and is falling 0.103 bar/s: the tank is not being kept pressurised) · open: tank-low:PT_LH2, npsp-low:NPSP_F, mr-off, tbv-low, wall-hot, pc-low, overspeed, tp-vibration
+
+> a blocked LOX filter: −warm-inlet −lh2-press-loss +lox-clog ?sensor-bias@T-OPI (the LOX pump inlet is 1.70 bar below the tank, far more than the line loses: the inlet is restricted) · open: npsp-low:NPSP_O
+
+> the main LOX valve at 75 % travel: +ox-valve −lox-clog −warm-inlet −lh2-press-loss −jacket-blockage −sensor-bias@FM-LH2 −sensor-bias@FM-LOX (the LOX pump discharges 77.8 bar but only 49.6 bar reaches the injector at 5.66 kg/s: the flow is held back between them) · open: mr-off, tbv-low
+
+> the TBV stuck at 60 %: +tbv-stuck −warm-inlet −lh2-press-loss −lox-clog −ox-valve −jacket-leak −turbine-damage −sensor-bias@PC (the bypass reads 60.0 % open with Pc low: the controller would have shut it) · open: pc-low
+
+> the TBV stuck shut: +tbv-stuck −sensor-bias@PC (the bypass reads shut (0.1 %) with Pc high: the controller would have opened it) · open: pc-high, tbv-low
+
+> blocked jacket passages: +jacket-blockage −sensor-bias@P-FPD −sensor-bias@P-JKT-OUT (the chamber wall reads 540.0 K, 168.0 K hotter than usual: the wall is losing its cooling) · open: jacket-dp, wall-hot
+
+> a jacket leak into the chamber: +jacket-leak −turbine-damage −bearing-wear −jacket-blockage −ox-valve −tbv-stuck (the turbopump runs smooth and cool and the jacket passes its flow: the turbine is getting less gas, not making less of it) · open: tbv-low
+
+> turbine blade damage: −jacket-leak +turbine-damage −bearing-wear −jacket-blockage −ox-valve −tbv-stuck (ACC-TP σ 2.73 g, strongest at shaft speed: the rotor is out of balance) · open: tp-vibration, tbv-low
+
+> a worn turbopump bearing: +bearing-wear −warm-inlet −sensor-bias@T-BRG (ACC-TP’s strongest tone is at 295 Hz, 0.42 × shaft speed: a bearing cage) · open: bearing-hot
+
+> no ignition: +no-light −sensor-bias@PC (thrust reads 0.0 kN as well: nothing is burning) · open: overspeed, no-ignition, pc-low, mr-off
+
+> combustion instability: +instability −turbine-damage (PC is rough too (σ 1.35 bar): the pressure in the chamber is oscillating) · open: chamber-rough

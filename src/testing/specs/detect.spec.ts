@@ -6,6 +6,7 @@ import type { Anomaly } from '../../hotfire/detect/detector';
 import { SpecDetector } from '../../hotfire/detect/spec-detector';
 import { RunLog, detectorEntry, standChanges } from '../../hotfire/run-log';
 import { timingOf } from '../../shared/spec/simulation';
+import { standValves } from '../../shared/stand';
 import { BIPROP_RATE, bipropSim } from '../biprop-sim';
 
 /**
@@ -273,12 +274,12 @@ export const detectSuite = suite('14 · Failure detection: anomalies and their l
       t.equal('over the limit (4): the oldest goes', log.entries.map((e) => e.text[0]).join(','), 'b,c,d,e');
       t.equal(
         'first report: only what is on',
-        standChanges(null, { stand: 'safe', valves: { 'HV-101': true, 'VV-202': false } }).join(' | '),
+        standChanges(null, { stand: 'safe', valves: { 'HV-101': true, 'VV-202': false } }, standValves(BIPROP.spec)).join(' | '),
         'Firing control: SAFE | HV-101 Helium isolation: OPEN',
       );
       t.equal(
         'a change: only what changed',
-        standChanges({ stand: 'safe', valves: { 'HV-101': true, 'VV-202': false } }, { stand: 'armed', valves: { 'HV-101': true, 'VV-202': true } }).join(' | '),
+        standChanges({ stand: 'safe', valves: { 'HV-101': true, 'VV-202': false } }, { stand: 'armed', valves: { 'HV-101': true, 'VV-202': true } }, standValves(BIPROP.spec)).join(' | '),
         'Firing control: ARMED | VV-202 Ox tank vent: OPEN',
       );
     },

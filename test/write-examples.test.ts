@@ -7,11 +7,11 @@
 import { test } from 'vitest';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { BIPROP_JSON, SOLID_JSON } from '../src/shared/spec/examples';
+import { BIPROP_JSON, CRYO_JSON, SOLID_JSON } from '../src/shared/spec/examples';
 import { specToFiles } from '../src/shared/spec/project';
 
 test.skipIf(!process.env.HOTFIRE_WRITE_EXAMPLES)('write the example projects', () => {
-  for (const [name, spec] of [['biprop-100lbf', BIPROP_JSON], ['solid-motor', SOLID_JSON]] as const) {
+  for (const [name, spec] of [['biprop-100lbf', BIPROP_JSON], ['solid-motor', SOLID_JSON], ['expander-25kn', CRYO_JSON]] as const) {
     const dir = join('src/shared/spec/examples', name);
     const files = specToFiles(spec);
     rmSync(dir, { recursive: true, force: true });

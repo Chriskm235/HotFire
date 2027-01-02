@@ -8,6 +8,7 @@
  */
 import { BIPROP_JSON as bipropJson } from './examples';
 import { SOLID_JSON as solidJson } from './examples';
+import { CRYO_JSON as cryoJson } from './examples';
 import { ChannelSet } from './channel-set';
 import type { EngineSpec } from './types';
 import { serializeBundle, validateSpec } from './validate';
@@ -27,6 +28,7 @@ const example = (json: unknown, blurb: string): ExampleSpec => {
 export const EXAMPLES: ExampleSpec[] = [
   example(bipropJson, 'The Game Master simulates this stand, faults included. It has the full engine schematic and failure detector.'),
   example(solidJson, 'No propellant flow: the GPU derives the thrust coefficient instead. Its schematic shows the motor on its thrust stand. The Game Master simulates it from this spec, its nine failures included.'),
+  example(cryoJson, 'A cryogenic turbopump engine: the cooling jacket warms the hydrogen that drives the turbine, and a bypass valve holds Pc. Chill-down, helium and purge on the stand; fourteen failures, from a warm pump inlet to a cracked jacket.'),
 ];
 
 const KEY = 'hotfire.engine-spec';

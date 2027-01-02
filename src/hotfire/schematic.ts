@@ -7,7 +7,7 @@
  * flow animation, and evaluates the schematic's display formulas (line speeds, valve and plume
  * state) on the readout's latest values.
  */
-import { STAND_STATES, STAND_VALVE_BY_TAG, type StandSnapshot } from '../shared/stand';
+import { STAND_STATES, standValves, type StandSnapshot, type StandValve } from '../shared/stand';
 import type { ChannelSet } from '../shared/spec/channel-set';
 import type { PartDef, SchematicDef, SensorMarkDef } from '../shared/spec/types';
 import { SchematicFormulas, formulaEnv, heatGlow, homeOf, inspectOf, linksOf, type Link } from '../shared/spec/schematic';
@@ -82,6 +82,8 @@ export class Schematic {
   private readonly opens: Array<{ part: string; el: SVGElement }> = [];
   private readonly levels: Array<{ part: string; el: SVGElement }> = [];
   private readonly glows: Array<{ ch: number; cold: number; hot: number; el: SVGElement }> = [];
+  /** The spec's stand valves by tag. */
+  private readonly valveNames: Record<string, StandValve>;
   /** Which part each channel's redline shows on. */
   private readonly alarmHome: Array<{ ch: number; part: string }> = [];
 
@@ -94,6 +96,7 @@ export class Schematic {
     private readonly opts: SchematicOptions,
   ) {
     this.def = set.spec.schematic ?? null;
+    this.valveNames = standValves(set.spec);
     const def = this.def;
     if (!def) {
       host.innerHTML = '';
@@ -260,7 +263,7 @@ export class Schematic {
         <h3>Stand state</h3>
         <table class="stats insp-table insp-valves"><tbody>${
           c.standState ? '<tr data-stand><td><b>Firing control</b></td><td class="v"></td></tr>' : ''
-        }${valves.map((tag) => `<tr data-valve="${esc(tag)}"><td><b>${esc(tag)}</b> <span class="muted">${esc(STAND_VALVE_BY_TAG[tag]?.name)}</span></td><td class="v"></td></tr>`).join('')}</tbody></table>
+        }${valves.map((tag) => `<tr data-valve="${esc(tag)}"><td><b>${esc(tag)}</b> <span class="muted">${esc(this.valveNames[tag]?.name)}</span></td><td class="v"></td></tr>`).join('')}</tbody></table>
       </section>`
         : '';
     const notes = c.notes ?? [];
@@ -429,7 +432,7 @@ export class Schematic {
   }
 
   private valveText(tag: string, open: boolean | null): string {
-    const v = STAND_VALVE_BY_TAG[tag];
+    const v = this.valveNames[tag];
     return open === null || !v ? 'not reported' : open ? v.on : v.off;
   }
 
@@ -442,7 +445,7 @@ export class Schematic {
       const open = stand.state && tag in stand.state.valves ? stand.state.valves[tag] : null;
       g.classList.toggle('open', open === true);
       g.classList.toggle('unknown', open === null);
-      g.querySelector('title')!.textContent = `${tag} ${STAND_VALVE_BY_TAG[tag]?.name ?? ''}: ${this.valveText(tag, open)}`;
+      g.querySelector('title')!.textContent = `${tag} ${this.valveNames[tag]?.name ?? ''}: ${this.valveText(tag, open)}`;
       const st = g.querySelector('.v-state');
       if (st) st.textContent = this.valveText(tag, open);
     });
