@@ -11,7 +11,7 @@
  * the state the worker reports back.
  *
  * The engine starts off: nothing streams until Start (or ?start). gamemaster.html#mini shows the
- * compact operator console instead (mini-console.ts), the small window HotFire opens to start a test.
+ * compact operator console instead (mini-console.ts), the tab HotFire opens to start a test.
  */
 import { BIPROP } from '../shared/channels';
 import { loadActiveSpec } from '../shared/spec/active-spec';
@@ -131,7 +131,7 @@ addEventListener('pagehide', () => {
   if (sim?.streamId) new BroadcastChannel(INGEST_CHANNEL).postMessage({ hotfire: 1, type: 'end', stream: sim.streamId, reason: 'Game Master closed' });
 });
 
-// a separate window, not a tab: browsers pause animation in hidden tabs, which would freeze HotFire's display
+// an ordinary tab, so it can share a window with this one; HotFire keeps taking data while its tab is hidden
 // a spec chosen by ?engine= is passed on, so the viewer runs the same engine
 const viewerUrl = activeSpec.origin === 'url' ? `./index.html?engine=${encodeURIComponent(spec.id)}` : './index.html';
 /** The HotFire window that opened this one (its "Start a test"), if it is still open. */
@@ -146,7 +146,7 @@ const openerViewer = (): Window | null => {
 const openViewer = () => {
   const w = openerViewer();
   if (w) w.focus();
-  else window.open(viewerUrl, 'hotfire-viewer', 'popup,width=1440,height=900');
+  else window.open(viewerUrl, 'hotfire-viewer');
 };
 installHelp();
 $('gm-sub').textContent = `Simulating ${spec.name}`;
@@ -200,15 +200,10 @@ $('gm-tab-faults').previousElementSibling!.addEventListener('keydown', (e) => {
   showTab(tabs[(cur + (k === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length], true);
 });
 // ── views: the full Game Master, or the compact operator console (#mini) ────
-const FULL_SIZE: [number, number] = [1600, 1000];
-const MINI_SIZE: [number, number] = [400, 600];
 function showView(mini: boolean) {
-  const was = document.body.classList.contains('mini');
   document.body.classList.toggle('mini', mini);
   $('gm-mini').hidden = !mini;
   document.title = mini ? `Operator console · ${spec.name}` : 'Game Master · simulated hot-fire data for HotFire';
-  // a window this page did not open as a popup ignores this
-  if (was !== mini) resizeTo(...(mini ? MINI_SIZE : FULL_SIZE));
   // the compact console starts the stand under the operator, unless a test is already running
   if (mini && hasConsole && (!sim || (!sim.on && sim.mode === 'auto')) && !startMode) setMode('console');
 }

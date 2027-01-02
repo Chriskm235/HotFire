@@ -1,9 +1,9 @@
 /**
- * The compact operator console: the Game Master in a small window (gamemaster.html#mini), which
+ * The compact operator console: the Game Master's compact view (gamemaster.html#mini), which
  * HotFire opens to start a test. It shows whether the engine is on and what it is doing, and has
  * START / STOP and, for a stand the console drives, a simplified firing control: ARM turns the arm
  * key and confirms the test cell clear for the operator, then FIRE runs the countdown and a steady
- * burn. Everything else (plumbing, redlines, failures) stays in the full Game Master, in the same window.
+ * burn. Everything else (plumbing, redlines, failures) stays in the full Game Master, in the same tab.
  */
 import { STATE_LABEL, type ConsoleCommand, type StandState } from './sim/console';
 import type { SimState } from './worker-link';

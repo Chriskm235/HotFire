@@ -569,15 +569,16 @@ async function start() {
     }
   };
   /**
-   * Open the Game Master in its own window, or bring it forward if it is already open. 'console' is the
-   * compact operator console (gamemaster.html#mini, a small window) unless a full Game Master is already
+   * Open the Game Master in a new tab, or bring it forward if it is already open. 'console' is the
+   * compact operator console (gamemaster.html#mini) unless a full Game Master is already
    * open, which switches to its console tab. Only the page's #hash changes, so an open Game Master
    * switches views without reloading and the test in progress keeps running.
    */
   const openGm = (view: 'faults' | 'console' = 'faults') => {
     // the Game Master that opened this viewer (its "Open HotFire" button), else our own named window
     const known = isGm(window.opener) ? (window.opener as Window) : null;
-    const w = known ?? window.open('', 'hotfire-gm', view === 'console' ? 'popup,width=400,height=600' : 'popup,width=1600,height=1000');
+    // an ordinary tab, not a popup, so it can be docked with HotFire's or dragged out to sit beside it
+    const w = known ?? window.open('', 'hotfire-gm');
     if (!w) return;
     if (isGm(w)) {
       const compact = w.location.hash === '#mini';
@@ -715,7 +716,8 @@ async function start() {
   let fps = 0;
   let lastDom = 0;
 
-  const frame = (now: number) => {
+  /** One frame's work: ingest what has arrived, reduce it on the GPU, draw, read back. */
+  const step = (now: number) => {
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     fpsFrames++;
@@ -779,8 +781,27 @@ async function start() {
       else if (!hub.active) clearReadouts();
     }
     if (hover && engine.latest?.probe) updateTooltip(engine.latest);
+  };
+  const frame = (now: number) => {
+    if (!document.hidden) step(now);
     requestAnimationFrame(frame);
   };
+  // A hidden tab gets no animation frames, and its own timers are throttled (to once a minute after
+  // a while), so a live stream would back up and drop samples. A worker's timer is not throttled:
+  // while the tab is hidden it drives the same work 20 times a second, so the run keeps recording,
+  // the detector keeps watching, and the view is current the moment the tab is shown again.
+  let hiddenTicker: Worker | null = null;
+  const onVisibility = () => {
+    if (document.hidden && !hiddenTicker) {
+      hiddenTicker = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 50)'], { type: 'text/javascript' })));
+      hiddenTicker.onmessage = () => document.hidden && step(performance.now());
+    } else if (!document.hidden && hiddenTicker) {
+      hiddenTicker.terminate();
+      hiddenTicker = null;
+    }
+  };
+  document.addEventListener('visibilitychange', onVisibility);
+  onVisibility();
 
   // ── DOM readouts (≈10 Hz) ─────────────────────────────────────────────────
   const tbody = $('stats-table').querySelector('tbody')!;
