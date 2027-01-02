@@ -17,13 +17,18 @@ import { SchematicEditor } from './schematic/editor';
 import { ScriptsPanel } from './library/scripts-panel';
 import { help } from '../shared/help';
 
-/** The Edit tab's sub-tabs, by the id the page address uses (`#spec/schematic`). */
+/** The Edit tab's sub-tabs, by the id the page address uses (`#spec/schematic`): an icon, named on hover. */
 const SUBS = [
-  ['engine', 'Engine'],
-  ['channels', 'Channels'],
-  ['schematic', 'Schematic'],
-  ['failures', 'Failures & simulation'],
+  // a thrust chamber and its nozzle
+  ['engine', 'Engine', '<path d="M9 3h6v6l4 9H5l4-9z"/><path d="M9 9h6M10 21h4"/>'],
+  // signal traces
+  ['channels', 'Channels', '<path d="M3 8h3l2-4 3 8 2-4h8"/><path d="M3 17h5l2 3 3-6 2 3h6"/>'],
+  // two parts joined by a line
+  ['schematic', 'Schematic', '<rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="15" width="6" height="6" rx="1"/><path d="M9 6h5a2 2 0 0 1 2 2v7"/>'],
+  // a warning sign
+  ['failures', 'Failures & simulation', '<path d="M10.3 4.2L2.6 18a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0z"/><path d="M12 9.5v4.5M12 17.5h.01"/>'],
 ] as const;
+const subIcon = (d: string) => `<svg class="tab-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 type Sub = (typeof SUBS)[number][0];
 
 export interface SpecViewOptions {
@@ -136,7 +141,7 @@ export class SpecView {
           </div>
         </div>
         ${a.problem ? `<p class="spec-problem">⚠ ${esc(a.problem)}</p>` : ''}
-        <div class="tabs spec-subs" role="tablist" aria-label="Edit">${SUBS.map(([id, label]) => `<button type="button" role="tab" data-sub="${id}" aria-selected="${id === this.sub}"${id === this.sub ? '' : ' tabindex="-1"'}>${label}</button>`).join('')}</div>
+        <div class="tabs spec-subs" role="tablist" aria-label="Edit">${SUBS.map(([id, label, icon]) => `<button type="button" role="tab" data-sub="${id}" aria-label="${label}" data-tip="${label}" aria-selected="${id === this.sub}"${id === this.sub ? '' : ' tabindex="-1"'}>${subIcon(icon)}</button>`).join('')}</div>
       </section>
       <section class="panel spec-engine-pane" data-pane="engine"${this.sub === 'engine' ? '' : ' hidden'}>
         <div class="spec-title">

@@ -280,13 +280,16 @@ svg.schem { width: 100%; height: auto; display: block; user-select: none; }
 }
 .go-live:hover { background: #12c22e; border-color: #12c22e; }
 
-/* ── timeline: one row with the view tabs; the track is a thin notched bar ── */
-.timeline { padding: 0 20px 3px; }
+/* ── view tabs: their own row, a tab strip on a rule ── */
+.view-tabs { padding: 0 20px; border-bottom: 1px solid var(--border); }
+.view-tabs .tabs [role='tab'] { padding: 6px 12px 7px; display: inline-flex; align-items: center; margin-bottom: -1px; }
+
+/* ── timeline: its own band under the tabs, on a darker ground; the track is a thin notched bar ── */
+.timeline { padding: 6px 20px 5px; background: var(--bg); }
 .tl-bar { margin-bottom: 4px; }
 .tl-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
-.tl-bar .tabs { margin-right: 4px; }
-.tl-bar .tabs [role='tab'] { padding: 6px 12px; }
-.tl-bar button:not([role='tab']) { padding: 2px 9px; font-size: 12px; }
+.tl-icon { color: var(--text-tertiary); flex: none; }
+.tl-bar button { padding: 2px 9px; font-size: 12px; }
 .tl-state { font-size: 12px; font-weight: 600; color: var(--good); white-space: nowrap; }
 body.reviewing .tl-state { color: var(--warning); }
 .tl-time { font: 600 12px var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -719,7 +722,6 @@ svg.schem.se-icon { width: 30px; height: 24px; pointer-events: none; }
 .git-diff .dd { background: rgba(220, 60, 61, 0.16); }
 
 /* ── icon tabs, named on hover ── */
-.tl-bar .tabs [role='tab'] { padding: 5px 10px; display: inline-flex; align-items: center; }
 .tabs [role='tab'] .tab-badge { position: absolute; top: 0; right: -2px; margin: 0; }
 
 /* ── Edit tab: one header, three sub-tabs ── */
@@ -733,4 +735,4 @@ svg.schem.se-icon { width: 30px; height: 24px; pointer-events: none; }
 .spec-status.ok b { color: var(--warning); font-weight: 600; }
 .spec-head .spec-status { margin: 0; padding: 6px 10px; }
 .spec-subs { margin: 10px -14px -12px; padding: 0 10px; border-top: 1px solid var(--border); }
-.spec-subs [role='tab'] { padding: 8px 14px; }
+.spec-subs [role='tab'] { padding: 8px 14px; display: inline-flex; align-items: center; }
