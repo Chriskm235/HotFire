@@ -13,6 +13,11 @@
  * is a new stream from t = 0; turning it off ends the stream and readies a fresh simulation for the next.
  *
  * The page sends the spec first ({ type: 'init' }); commands that arrive before the simulation is ready wait.
+ *
+ * It runs as a SharedWorker where the browser has them: every Game Master page of the same spec (the
+ * compact console's popup, a full Game Master tab) then drives the one simulation, and a test keeps
+ * running while the popup expands into a tab. Each page says 'bye' as it goes; when the last one has,
+ * the stream ends. Where there are no SharedWorkers it is an ordinary worker of its one page.
  */
 import { INGEST_CHANNEL, SOURCE_TIMEOUT_MS, isProtocolMessage, type SourceMessage, type StreamMessage, type ViewerMessage } from '../shared/ingest-protocol';
 import { sequenceSeconds } from '../shared/spec/simulation';
@@ -27,7 +32,15 @@ import { STATE_MS, type PageToWorker, type SimState, type WorkerToPage } from '.
 const TICK_MS = 20;
 /** Never generate more than this in one go, e.g. after the machine slept. */
 const MAX_CATCH_UP_S = 1;
-const toPage = (m: WorkerToPage, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(m, transfer);
+/** The pages connected to a SharedWorker; empty for an ordinary worker, which has just its own page. */
+const ports = new Set<MessagePort>();
+const shared = 'SharedWorkerGlobalScope' in self;
+/** To one page (a recording, for the page that asked), or to every page. */
+const toPage = (m: WorkerToPage, transfer: Transferable[] = [], to?: MessagePort) => {
+  if (!shared) (self as unknown as Worker).postMessage(m, transfer);
+  else if (to) to.postMessage(m, transfer);
+  else for (const port of ports) port.postMessage(m, transfer);
+};
 
 let sim: SpecSimulator | null = null;
 let stand: StandConsole | null = null;
@@ -37,7 +50,7 @@ let running = true;
 let streamId: string | null = null;
 /** The test mode, kept across a stop so the next start runs the same way. */
 let mode = 'auto';
-const pending: PageToWorker[] = [];
+const pending: { m: PageToWorker; from?: MessagePort }[] = [];
 
 /** A fresh simulation from t = 0, in the current test mode. */
 async function makeSim(): Promise<boolean> {
@@ -53,20 +66,40 @@ async function makeSim(): Promise<boolean> {
   return true;
 }
 
-self.onmessage = async (e: MessageEvent<PageToWorker | { type: 'init'; spec: EngineSpec }>) => {
-  const m = e.data;
+type FromPage = PageToWorker | { type: 'init'; spec: EngineSpec } | { type: 'bye' };
+async function onPage(m: FromPage, from?: MessagePort) {
+  if (m.type === 'bye') {
+    if (from) ports.delete(from);
+    // the last page has gone: end the stream now rather than let the viewers time it out
+    if (!ports.size && streamId) {
+      post({ hotfire: 1, type: 'end', stream: streamId, reason: 'Game Master closed' });
+      streamId = null;
+    }
+    return;
+  }
   if (m.type === 'init') {
+    if (spec) return; // another page of a running SharedWorker: it hears the state like the others
     spec = m.spec;
     if (!(await makeSim())) return;
     loop();
     drain();
     return;
   }
-  if (!sim) pending.push(m);
-  else handle(m);
-};
+  if (!sim) pending.push({ m, from });
+  else handle(m, from);
+}
+if (shared) {
+  (self as unknown as { onconnect: (e: MessageEvent) => void }).onconnect = (e) => {
+    const port = e.ports[0];
+    ports.add(port);
+    port.onmessage = (ev: MessageEvent<FromPage>) => void onPage(ev.data, port);
+  };
+} else self.onmessage = (e: MessageEvent<FromPage>) => void onPage(e.data);
 const drain = () => {
-  while (sim && pending.length) handle(pending.shift()!);
+  while (sim && pending.length) {
+    const { m, from } = pending.shift()!;
+    handle(m, from);
+  }
 };
 
 const bc = new BroadcastChannel(INGEST_CHANNEL);
@@ -189,6 +222,7 @@ function loop() {
       viewers: viewers.size,
       showing,
       console: con,
+      pages: shared ? ports.size : 1,
     };
     toPage(state);
   }, STATE_MS);
@@ -208,7 +242,7 @@ function applyMode(next: string) {
 }
 
 // ── commands from the page ──────────────────────────────────────────────────
-function handle(m: PageToWorker) {
+function handle(m: PageToWorker, from?: MessagePort) {
   const s = sim!;
   switch (m.type) {
     case 'power':
@@ -233,7 +267,7 @@ function handle(m: PageToWorker) {
       running = m.running;
       break;
     case 'record':
-      void record(m);
+      void record(m, from);
       break;
     case 'console':
       stand?.command(m.command, s.t);
@@ -245,7 +279,7 @@ function handle(m: PageToWorker) {
  * A recording is a separate simulation from t = 0, in the current test mode and with the failures
  * that are live now, so the download does not disturb the run in progress.
  */
-async function record(m: Extract<PageToWorker, { type: 'record' }>) {
+async function record(m: Extract<PageToWorker, { type: 'record' }>, from?: MessagePort) {
   try {
     const s = sim!;
     const k = s.sampleRate / m.sampleRate;
@@ -266,8 +300,8 @@ async function record(m: Extract<PageToWorker, { type: 'record' }>) {
     const bytes = writeRecording(values, kept, m.sampleRate, m.format, m.units, s.sensors);
     const f = RECORDING_FORMATS.find((x) => x.id === m.format)!;
     const name = `${s.spec.id}-${mode}-${m.sampleRate / 1000}khz-${m.seconds}s-${m.units}.${f.ext}`;
-    toPage({ type: 'recording', name, mime: f.mime, bytes }, [bytes]);
+    toPage({ type: 'recording', name, mime: f.mime, bytes }, [bytes], from);
   } catch (e) {
-    toPage({ type: 'recording-error', message: e instanceof Error ? e.message : String(e) });
+    toPage({ type: 'recording-error', message: e instanceof Error ? e.message : String(e) }, [], from);
   }
 }

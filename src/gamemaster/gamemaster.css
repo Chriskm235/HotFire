@@ -228,9 +228,10 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 .op-log li.crit { color: #ffb4b4; }
 .op-perms.idle { opacity: 0.5; }
 
-/* ── compact operator console (#mini): the small window HotFire opens ── */
+/* ── compact operator console (#mini): the small popup HotFire opens ── */
 body.mini > :not(#gm-mini):not(script) { display: none !important; }
-.mini { padding: 14px; display: flex; flex-direction: column; gap: 12px; max-width: 420px; margin: 0 auto; }
+.mini { box-sizing: border-box; width: 100%; padding: 14px; display: flex; flex-direction: column; gap: 12px; max-width: 420px; margin: 0 auto; }
+body.mini { overflow-x: hidden; }
 .mini-head { display: flex; align-items: center; gap: 10px; }
 .mini-head > div { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; flex: 1; }
 .mini-head .muted { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

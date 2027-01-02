@@ -386,14 +386,14 @@ The faults change the model's physics or what one sensor reports: each is a fail
 
 ### Starting a test: the compact console
 
-HotFire's **Start a test** (on its empty screen, and in **Data source**) and **Operator console ↗** open the Game Master's compact view in a new tab ([`gamemaster.html#mini`](https://chriskm235.github.io/HotFire/gamemaster.html#mini), [`mini-console.ts`](src/gamemaster/mini-console.ts)) with the engine off. It has only what starting a test needs:
+HotFire's **Start a test** (on its empty screen, and in **Data source**) and **Operator console ↗** open the Game Master's compact view in a small popup window ([`gamemaster.html#mini`](https://chriskm235.github.io/HotFire/gamemaster.html#mini), [`mini-console.ts`](src/gamemaster/mini-console.ts)) with the engine off. It has only what starting a test needs:
 
 - the stand's state and clock;
 - **Manual** (you fire it) or **Auto** (the full sequence on a loop);
 - **START** / **STOP**;
 - in Manual, the burn length, **ARM** (it turns the arm key and confirms the test cell clear for you), **FIRE** and **ABORT** (or Esc).
 
-Below the buttons, one line names what ARM is waiting for, such as a tank still pressurising, or why the stand aborted. **Game Master ↗** turns the same tab into the full Game Master, so the test keeps running. If a full Game Master is already open, **Operator console ↗** switches it to its console tab instead. A spec the console cannot drive (the solid motor) gets only START / STOP.
+Below the buttons, one line names what ARM is waiting for, such as a tank still pressurising, or why the stand aborted. **Game Master ↗** expands it into the full Game Master in an ordinary tab, and the popup closes. The test keeps running through the handover: every Game Master page of the same spec drives one simulation in a `SharedWorker`, so the tab takes over the stream, armed or mid-burn, and HotFire sees no break. The stream ends when the last Game Master page closes. (In a browser without SharedWorkers the tab starts a fresh simulation.) If a full Game Master is already open, **Operator console ↗** switches it to its console tab instead. A spec the console cannot drive (the solid motor) gets only START / STOP.
 
 ![The compact operator console 1.1 s into a manual 3 s burn](docs/mini-console.png)
 
@@ -505,7 +505,7 @@ Then open `http://localhost:5173/?source=ws://localhost:8080` to watch the WebSo
 ### Browser notes
 
 - **WebGPU is required** for HotFire. Current Chrome or Edge on desktop is the safest choice. Safari 26+ and Firefox 141+ (on Windows) also have WebGPU. Without it the page says so instead of drawing. The Game Master does not need WebGPU.
-- **The Game Master and HotFire must be in the same browser**, because they talk over a `BroadcastChannel`. They open as ordinary tabs, so they can share a window or be dragged apart to sit side by side. HotFire keeps taking data and detecting while its tab is hidden: a worker's timer, which browsers do not throttle, runs its GPU work 20 times a second until the tab is shown again.
+- **The Game Master and HotFire must be in the same browser**, because they talk over a `BroadcastChannel`. HotFire and the full Game Master open as ordinary tabs, so they can share a window or be dragged apart to sit side by side; the compact console is a popup that expands into a tab. HotFire keeps taking data and detecting while its tab is hidden: a worker's timer, which browsers do not throttle, runs its GPU work 20 times a second until the tab is shown again.
 - **One viewer at a time** is best. Several viewers all run the full pipeline on the same GPU, which lowers the frame rate of each.
 - **WebSockets from the live site** must be `wss://`, except to `localhost`, because the site is served over `https`.
 
@@ -545,6 +545,7 @@ src/shared/                  the contract: the only code both tools import
   ingest-protocol.ts         ingest protocol v1: stream / samples / status / state / end, heartbeat
   theme.css                  shared look
   help.ts                    the "?" explainer buttons and their popups, on both pages
+  windows.ts                 the names of the windows the two tools open for each other, and the console popup's size
 
 src/vendor/luacheck/         luacheck 1.2.0's checker, unchanged (MIT, its LICENSE beside it)
 
@@ -590,8 +591,8 @@ src/hotfire/                 the viewer: reads data, never makes it
 src/gamemaster/              the simulator: makes data, never displays it
   main.ts                    Game Master page: tabs, fault console, test mode, recordings
   console-ui.ts              Operator console tab: firing control, plumbing, sequence, readings, redlines, log
-  mini-console.ts            Compact operator console (#mini): START / STOP, ARM, FIRE, ABORT
-  worker.ts                  Web Worker: runs the spec's simulation and streams it over the ingest protocol
+  mini-console.ts            Compact operator console (#mini), in a popup: START / STOP, ARM, FIRE, ABORT
+  worker.ts                  SharedWorker (or Web Worker): runs the spec's simulation for every Game Master page and streams it over the ingest protocol
   worker-link.ts             messages between the page and its worker
   stream-chunks.ts           splits each block of samples at the stand's state changes
   recording.ts               recording writer (CSV, TSV, NDJSON, JSON, WAV)
@@ -601,6 +602,7 @@ src/gamemaster/              the simulator: makes data, never displays it
   sim/band-pass.ts           resonator for coloured noise
 
 examples/                    a WebSocket source (Node) and a postMessage source (page)
+public/icon-*.svg            the tab icons: the Schematic tab's drawing on flame orange (HotFire) and console blue (Game Master)
 public/examples/             the solid motor's example recordings (healthy, and with the Pc line broken) and
                              its drawing as a draw.io file
 scripts/solid-recording.mjs  writes those recordings

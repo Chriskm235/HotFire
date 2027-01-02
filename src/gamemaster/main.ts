@@ -18,6 +18,7 @@ import { loadActiveSpec } from '../shared/spec/active-spec';
 import { channelOptions, describeTiming, sequenceSeconds, timingOf } from '../shared/spec/simulation';
 import { FAILURE_CATEGORIES, type FaultTiming } from '../shared/spec/types';
 import { INGEST_CHANNEL } from '../shared/ingest-protocol';
+import { CONSOLE_WINDOW, GM_WINDOW, VIEWER_WINDOW } from '../shared/windows';
 import { RECORDING_FORMATS, type RecordingFormat, type RecordingUnits } from './recording';
 import { STATE_MS, type PageToWorker, type ParamValue, type SimState, type WorkerToPage } from './worker-link';
 import { initConsole } from './console-ui';
@@ -92,7 +93,20 @@ function describeParams(f: Snapshot): string {
     .join(' · ');
 }
 
-const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'game-master-simulator' });
+/** A short hash of the spec, so the pages of one spec share a simulation and a changed spec gets its own. */
+const specHash = (text: string) => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return (h >>> 0).toString(36);
+};
+// Every Game Master page of this spec (the console's popup, a full tab) drives one SharedWorker, so the
+// popup can expand into a tab without stopping the test; where there are none, each page has its own.
+const sharedWorker =
+  typeof SharedWorker !== 'undefined'
+    ? new SharedWorker(new URL('./worker.ts', import.meta.url), { type: 'module', name: `game-master · ${spec.id} · ${specHash(JSON.stringify(spec))}` })
+    : null;
+const ownWorker = sharedWorker ? null : new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'game-master-simulator' });
+const worker: MessagePort | Worker = sharedWorker ? sharedWorker.port : ownWorker!;
 worker.postMessage({ type: 'init', spec });
 const send = (m: PageToWorker) => worker.postMessage(m);
 const newUid = () => `gm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
@@ -103,6 +117,8 @@ worker.onmessage = (e: MessageEvent<WorkerToPage>) => {
   const m = e.data;
   if (m.type === 'state') {
     sim = m;
+    consoleOnFirstState();
+    closeWhenTakenOver();
     renderStatus();
     renderFaults();
     operatorConsole.render(m);
@@ -123,12 +139,14 @@ worker.onmessage = (e: MessageEvent<WorkerToPage>) => {
     note.textContent = `${spec.name}: the simulation's Lua failed. ${m.message}`;
   }
 };
-worker.onerror = (e) => {
-  $('gm-link-text').textContent = `Simulator stopped: ${e.message}`;
+(sharedWorker ?? ownWorker!).onerror = (e) => {
+  $('gm-link-text').textContent = `Simulator stopped: ${e instanceof ErrorEvent ? e.message : 'it could not start'}`;
 };
 // If this page goes away, tell the viewers the stream has ended rather than letting it time out.
+// A shared simulation ends its stream when its last page has gone.
 addEventListener('pagehide', () => {
-  if (sim?.streamId) new BroadcastChannel(INGEST_CHANNEL).postMessage({ hotfire: 1, type: 'end', stream: sim.streamId, reason: 'Game Master closed' });
+  if (sharedWorker) sharedWorker.port.postMessage({ type: 'bye' });
+  else if (sim?.streamId) new BroadcastChannel(INGEST_CHANNEL).postMessage({ hotfire: 1, type: 'end', stream: sim.streamId, reason: 'Game Master closed' });
 });
 
 // an ordinary tab, so it can share a window with this one; HotFire keeps taking data while its tab is hidden
@@ -143,10 +161,45 @@ const openerViewer = (): Window | null => {
     return null; // another origin
   }
 };
+/** A window just opened by name, not yet anywhere. */
+const blank = (w: Window) => {
+  try {
+    return w.location.href === 'about:blank';
+  } catch {
+    return false; // another origin
+  }
+};
 const openViewer = () => {
-  const w = openerViewer();
-  if (w) w.focus();
-  else window.open(viewerUrl, 'hotfire-viewer');
+  // HotFire names its tab, so this finds it even when another window opened this one
+  const w = openerViewer() ?? window.open('', VIEWER_WINDOW);
+  if (!w) return;
+  if (blank(w)) w.location.href = viewerUrl;
+  w.focus();
+};
+/** This page is the compact console's popup. */
+const inPopup = () => window.name === CONSOLE_WINDOW;
+/** A popup that has opened the full Game Master closes once that tab shares its simulation. */
+let expandedAt = 0;
+const closeWhenTakenOver = () => {
+  if (!expandedAt) return;
+  if (!sharedWorker || (sim && sim.pages > 1) || performance.now() - expandedAt > 5000) {
+    expandedAt = 0;
+    window.close();
+  }
+};
+/** From the popup: the full Game Master in an ordinary tab, on the view the test needs. */
+const expand = () => {
+  const q = new URLSearchParams(location.search);
+  q.delete('start');
+  q.delete('mode'); // the test in progress keeps its mode
+  const hash = sim?.mode === 'console' ? '#console' : '#faults';
+  const w = window.open('', GM_WINDOW);
+  if (!w) return;
+  if (blank(w)) w.location.href = `./gamemaster.html${q.size ? `?${q}` : ''}${hash}`;
+  else w.location.hash = hash.slice(1);
+  w.focus();
+  expandedAt = performance.now();
+  closeWhenTakenOver();
 };
 installHelp();
 $('gm-sub').textContent = `Simulating ${spec.name}`;
@@ -205,7 +258,15 @@ function showView(mini: boolean) {
   $('gm-mini').hidden = !mini;
   document.title = mini ? `Operator console · ${spec.name}` : 'Game Master · simulated hot-fire data for HotFire';
   // the compact console starts the stand under the operator, unless a test is already running
-  if (mini && hasConsole && (!sim || (!sim.on && sim.mode === 'auto')) && !startMode) setMode('console');
+  wantConsole = mini && hasConsole && !startMode;
+  consoleOnFirstState();
+}
+/** Set by the compact view: hand the stand to the operator, once the (perhaps shared) simulation has said what it is doing. */
+let wantConsole = false;
+function consoleOnFirstState() {
+  if (!wantConsole || !sim) return;
+  wantConsole = false;
+  if (!sim.on && sim.mode === 'auto') setMode('console');
 }
 const fromHash = () => {
   if (location.hash === '#mini') return showView(true);
@@ -224,6 +285,7 @@ const mini = initMini({
   command: (command) => send({ type: 'console', command }),
   openViewer: () => openViewer(),
   full: () => {
+    if (inPopup()) return expand();
     showView(false);
     showTab(sim?.mode === 'console' ? 'console' : 'faults');
   },

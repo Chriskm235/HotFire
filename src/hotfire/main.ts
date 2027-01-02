@@ -24,6 +24,10 @@ import { LogView } from './log-view';
 import { AnomalyInspector, causeSummary, sevIcon, shownSeverity, worstOf } from './anomaly-view';
 import type { StandSnapshot } from '../shared/stand';
 import { installHelp } from '../shared/help';
+import { CONSOLE_FEATURES, CONSOLE_WINDOW, GM_WINDOW, VIEWER_WINDOW } from '../shared/windows';
+
+// named, so the Game Master's Open HotFire finds this tab rather than opening another
+if (!window.name) window.name = VIEWER_WINDOW;
 
 const DEFAULT_RATE = 20_000; // per channel, until a source says otherwise
 const CAPACITY = 1 << 19; // ring: 524,288 samples per channel ≈ 26 s at 20 kHz
@@ -568,23 +572,32 @@ async function start() {
       return false; // another origin
     }
   };
+  /** A full Game Master we know of: the one that opened this viewer, or one this viewer opened. */
+  let gmTab: Window | null = null;
+  const fullGm = (): Window | null => {
+    for (const w of [window.opener as Window | null, gmTab]) if (isGm(w) && w!.name !== CONSOLE_WINDOW && w!.location.hash !== '#mini') return w;
+    return null;
+  };
   /**
-   * Open the Game Master in a new tab, or bring it forward if it is already open. 'console' is the
-   * compact operator console (gamemaster.html#mini) unless a full Game Master is already
-   * open, which switches to its console tab. Only the page's #hash changes, so an open Game Master
-   * switches views without reloading and the test in progress keeps running.
+   * 'console': the compact operator console, in a small popup (gamemaster.html#mini), unless a full
+   * Game Master is open, which switches to its console tab. 'faults': the full Game Master, in an
+   * ordinary tab that can be docked with HotFire's or dragged out beside it. An open one only has its
+   * #hash changed, so it switches views without reloading and the test in progress keeps running.
    */
   const openGm = (view: 'faults' | 'console' = 'faults') => {
-    // the Game Master that opened this viewer (its "Open HotFire" button), else our own named window
-    const known = isGm(window.opener) ? (window.opener as Window) : null;
-    // an ordinary tab, not a popup, so it can be docked with HotFire's or dragged out to sit beside it
-    const w = known ?? window.open('', 'hotfire-gm');
+    const full = fullGm();
+    if (view === 'console' && !full) {
+      const w = window.open('', CONSOLE_WINDOW, CONSOLE_FEATURES);
+      if (!w) return;
+      if (!isGm(w)) w.location.href = './gamemaster.html#mini';
+      w.focus();
+      return;
+    }
+    const w = full ?? window.open('', GM_WINDOW);
     if (!w) return;
-    if (isGm(w)) {
-      const compact = w.location.hash === '#mini';
-      if (view === 'faults') w.location.hash = 'faults';
-      else if (!compact) w.location.hash = 'console';
-    } else w.location.href = `./gamemaster.html${view === 'console' ? '#mini' : ''}`;
+    if (isGm(w)) w.location.hash = view;
+    else w.location.href = `./gamemaster.html#${view}`;
+    gmTab = w;
     w.focus();
   };
   const openDialog = () => {

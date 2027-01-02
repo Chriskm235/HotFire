@@ -53,6 +53,8 @@ export interface SimState {
   showing: number;
   /** The stand controller, for the operator console tab (a spec with simulation.console). */
   console?: ConsoleSnapshot;
+  /** The Game Master pages driving this simulation (a popup console and a full tab share one). */
+  pages: number;
 }
 
 export type WorkerToPage =

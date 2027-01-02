@@ -3,7 +3,8 @@
  * HotFire opens to start a test. It shows whether the engine is on and what it is doing, and has
  * START / STOP and, for a stand the console drives, a simplified firing control: ARM turns the arm
  * key and confirms the test cell clear for the operator, then FIRE runs the countdown and a steady
- * burn. Everything else (plumbing, redlines, failures) stays in the full Game Master, in the same tab.
+ * burn. Everything else (plumbing, redlines, failures) stays in the full Game Master: HotFire opens this
+ * in a small popup, and "Game Master ↗" expands it into an ordinary tab that takes over the same test.
  */
 import { STATE_LABEL, type ConsoleCommand, type StandState } from './sim/console';
 import type { SimState } from './worker-link';
@@ -21,7 +22,7 @@ export interface MiniOptions {
   setMode: (mode: string) => void;
   command: (c: ConsoleCommand) => void;
   openViewer: () => void;
-  /** Switch this window to the full Game Master. */
+  /** The full Game Master: from the popup, a tab that takes over the test; in a tab, this one. */
   full: () => void;
 }
 
