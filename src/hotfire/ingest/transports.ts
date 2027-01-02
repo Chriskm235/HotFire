@@ -63,22 +63,35 @@ export function listenLocal(hub: SourceHub, viewer: ViewerInfo): () => void {
   };
 }
 
-/** A WebSocket client that reconnects with back-off until closed. */
+/**
+ * A WebSocket client that reconnects with back-off until closed. Given `viewer`, it also sends the viewer
+ * heartbeat up the socket every VIEWER_HEARTBEAT_MS, as a JSON text frame, so the far end (a relay server, and
+ * through it the source) knows this viewer is there and which stream it shows. A source that does not want it
+ * can ignore text frames it receives.
+ */
 export class WebSocketSource {
   private ws: WebSocket | null = null;
   private adapter: Adapter | null = null;
   private retryMs = 500;
   private stopped = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private beat: ReturnType<typeof setInterval> | null = null;
   state: 'connecting' | 'open' | 'closed' = 'connecting';
 
   constructor(
     private readonly hub: SourceHub,
     readonly url: string,
     private readonly defaults: StreamDefaults = {},
+    private readonly viewer?: ViewerInfo,
   ) {
     if (!/^wss?:\/\//i.test(url)) throw new DecodeError(`a WebSocket URL starts with ws:// or wss://, got "${url}"`);
     this.connect();
+  }
+
+  private heartbeat(ws: WebSocket) {
+    if (!this.viewer || ws.readyState !== WebSocket.OPEN) return;
+    const m: ViewerMessage = { hotfire: 1, type: 'viewer', viewerId: this.viewer.viewerId, showing: this.hub.active?.meta.id ?? null, paused: this.viewer.paused() };
+    ws.send(JSON.stringify(m));
   }
 
   private connect() {
@@ -91,9 +104,13 @@ export class WebSocketSource {
     ws.onopen = () => {
       this.state = 'open';
       this.retryMs = 500;
+      this.heartbeat(ws);
+      if (this.viewer) this.beat = setInterval(() => this.heartbeat(ws), VIEWER_HEARTBEAT_MS);
     };
     ws.onmessage = (e) => adapter.receive(e.data);
     ws.onclose = () => {
+      if (this.beat) clearInterval(this.beat);
+      this.beat = null;
       adapter.finish('connection closed');
       this.state = 'closed';
       if (!this.stopped) {
@@ -107,6 +124,7 @@ export class WebSocketSource {
   close(): void {
     this.stopped = true;
     if (this.timer) clearTimeout(this.timer);
+    if (this.beat) clearInterval(this.beat);
     this.ws?.close();
     this.adapter?.finish('disconnected');
   }

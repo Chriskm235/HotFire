@@ -264,3 +264,8 @@ body.mini { overflow-x: hidden; }
 .mini-note { margin: 0; font-size: 12px; color: var(--warning); }
 .gm-power.on { background: transparent; color: var(--text-primary); border-color: var(--border); }
 .gm-power, #gm-run { min-width: 72px; }
+.gm-server-row { margin: 10px 0 0; }
+.gm-server-row .field { flex: 1; min-width: 0; font-family: var(--mono); font-size: 12px; }
+.gm-server #gm-server-msg { margin-top: 8px; font-size: 12px; overflow-wrap: anywhere; }
+.gm-server #gm-server-msg.err { color: var(--warning); }
+#gm-server-go.on { border-color: #9887ef; color: #c9c0f7; }

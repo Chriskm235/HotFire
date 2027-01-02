@@ -31,6 +31,27 @@ export const VIEWER_HEARTBEAT_MS = 500;
 export const SOURCE_TIMEOUT_MS = 2000;
 
 /**
+ * The relay server (server/, docs/SERVER.md): sources connect to RELAY_PUBLISH_PATH, viewers to
+ * RELAY_LIVE_PATH, both WebSockets carrying these same messages. The relay passes every source's
+ * messages on to every viewer, and the viewers' heartbeats back to every source.
+ */
+export const RELAY_PORT = 8090;
+export const RELAY_PUBLISH_PATH = '/v1/publish';
+export const RELAY_LIVE_PATH = '/v1/live';
+
+/** What the relay sends a source when it refuses one of its messages. The message is not passed on. */
+export interface RelayErrorMessage {
+  hotfire: 1;
+  type: 'relay-error';
+  message: string;
+  /** The stream the refused message was for, if it named one. */
+  stream?: string;
+}
+
+/** Bytes per value of each binary dtype. */
+export const DTYPE_BYTES: Record<DType, number> = { float32: 4, float64: 8, int16: 2, uint16: 2, int32: 4, uint32: 4 };
+
+/**
  * What the numbers mean.
  *  - 'eu':     engineering units (psia, g/s, N, °C, g, torr), used as they are.
  *  - 'counts': raw 16-bit ADC counts, converted on the GPU with the stand's calibrations.

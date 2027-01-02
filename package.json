@@ -9,8 +9,9 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit",
-    "soak": "vitest run --config vitest.soak.config.ts"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p server",
+    "soak": "vitest run --config vitest.soak.config.ts",
+    "relay": "npm start -w server"
   },
   "license": "MIT",
   "devDependencies": {
@@ -32,5 +33,8 @@
     "@codemirror/view": "^6.44.5",
     "@lezer/highlight": "^1.2.5",
     "wasmoon": "^1.16.0"
-  }
+  },
+  "workspaces": [
+    "server"
+  ]
 }

@@ -537,14 +537,15 @@ async function start() {
   /** The stand's discretes (arm state, valves) over the run, by sample, for the schematic and its timeline. */
   const standLog = new StandLog();
   const viewerId = Math.random().toString(36).slice(2);
-  listenLocal(hub, { viewerId, paused: () => false });
+  const viewer = { viewerId, paused: () => false };
+  listenLocal(hub, viewer);
   let socket: WebSocketSource | null = null;
   const useSocket = (ws: WebSocketSource | null) => {
     if (socket && socket !== ws) socket.close();
     socket = ws;
     renderSourcePanel();
   };
-  window.HotFire = createApi(hub, { onConnect: (ws) => useSocket(ws) });
+  window.HotFire = createApi(hub, { onConnect: (ws) => useSocket(ws), viewer });
 
   // A new stream may have a different sample rate; the ring's time axis assumes one rate, so start fresh.
   hub.on((e) => {
@@ -628,7 +629,7 @@ async function start() {
   wsBtn.addEventListener('click', () => {
     if (socket) return useSocket(null);
     try {
-      useSocket(new WebSocketSource(hub, wsInput.value.trim(), defaults));
+      useSocket(new WebSocketSource(hub, wsInput.value.trim(), defaults, viewer));
     } catch (e) {
       hub.error(String((e as Error).message), 'WebSocket');
     }
@@ -663,6 +664,7 @@ async function start() {
     if (s.plan.ignored.length) rows.push(['Ignored', s.plan.ignored.join(', ')]);
     rows.push(['Received', `${s.received.toLocaleString('en-US')} samples per channel`]);
     if (hub.queue.dropped) rows.push(['Dropped', `${hub.queue.dropped.toLocaleString('en-US')} (the viewer fell behind)`]);
+    if (s.duplicates) rows.push(['Copies ignored', `${s.duplicates.toLocaleString('en-US')} messages that also came by another route`]);
     if (s.replaced) rows.push(['Gaps filled', `${s.replaced.toLocaleString('en-US')} empty or non-numeric values held at the previous value`]);
     $('src-now').innerHTML = `<b>Showing</b><dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>${err}`;
   }
@@ -694,7 +696,7 @@ async function start() {
   const wsParam = params.get('source');
   if (wsParam) {
     try {
-      useSocket(new WebSocketSource(hub, wsParam, defaults));
+      useSocket(new WebSocketSource(hub, wsParam, defaults, viewer));
     } catch (e) {
       hub.error(String((e as Error).message), 'URL');
     }

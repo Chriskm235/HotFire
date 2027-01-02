@@ -16,7 +16,7 @@
 import { PROTOCOL_VERSION, type SamplesPayload, type SourceMessage, type StateMessage } from '../../shared/ingest-protocol';
 import { Adapter, type StreamDefaults } from './adapter';
 import type { SourceHub } from './hub';
-import { loadRecording, WebSocketSource } from './transports';
+import { loadRecording, WebSocketSource, type ViewerInfo } from './transports';
 
 export interface StreamHandle {
   readonly id: string;
@@ -48,7 +48,7 @@ export interface HotFireApi {
 
 let apiStreams = 0;
 
-export function createApi(hub: SourceHub, hooks: { onConnect?: (ws: WebSocketSource) => void } = {}): HotFireApi {
+export function createApi(hub: SourceHub, hooks: { onConnect?: (ws: WebSocketSource) => void; viewer?: ViewerInfo } = {}): HotFireApi {
   return {
     version: PROTOCOL_VERSION,
     channels: hub.set.sensors.map((c) => ({ index: c.index, id: c.id, tag: c.tag, name: c.name, unit: c.unit })),
@@ -86,7 +86,7 @@ export function createApi(hub: SourceHub, hooks: { onConnect?: (ws: WebSocketSou
       return loadRecording(hub, recording, defaults);
     },
     connect(url, defaults) {
-      const ws = new WebSocketSource(hub, url, defaults);
+      const ws = new WebSocketSource(hub, url, defaults, hooks.viewer);
       hooks.onConnect?.(ws);
       return () => ws.close();
     },

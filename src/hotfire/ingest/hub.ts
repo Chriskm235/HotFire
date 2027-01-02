@@ -46,8 +46,14 @@ export interface ResolvedStream {
 
 export interface StreamState {
   meta: ResolvedStream;
-  /** How it reached us, e.g. "BroadcastChannel", "WebSocket ws://…", "file run.csv". */
+  /**
+   * How it reached us, e.g. "BroadcastChannel", "WebSocket ws://…", "file run.csv". The stream belongs to this
+   * transport: the same stream arriving by another route too (the Game Master on its BroadcastChannel and
+   * through a relay server) is ignored, unless this one has gone quiet, when the other takes over.
+   */
   transport: string;
+  /** Messages for this stream that arrived by another transport as well, and were ignored. */
+  duplicates: number;
   plan: ColumnPlan;
   received: number;
   /** Non-numeric values replaced by the channel's previous value. */
@@ -112,21 +118,23 @@ export class SourceHub {
         case 'samples': {
           const s = this.streams.get(msg.stream);
           if (!s) throw new DecodeError(`samples for unknown stream "${msg.stream}"; send a "stream" message first`);
+          if (!this.owns(s, transport)) return;
           return this.push(s, this.tableOf(msg, s.meta));
         }
         case 'status': {
           const s = this.streams.get(msg.stream);
-          if (s) s.status = { text: String(msg.text ?? ''), detail: String(msg.detail ?? '') };
+          if (s && this.owns(s, transport)) s.status = { text: String(msg.text ?? ''), detail: String(msg.detail ?? '') };
           return;
         }
         case 'state': {
           const s = this.streams.get(msg.stream);
           if (!s) throw new DecodeError(`state for unknown stream "${msg.stream}"; send a "stream" message first`);
+          if (!this.owns(s, transport)) return;
           return this.state(s, msg);
         }
         case 'end': {
           const s = this.streams.get(msg.stream);
-          if (s) s.ended = msg.reason ?? 'ended';
+          if (s && this.owns(s, transport)) s.ended = msg.reason ?? 'ended';
           return;
         }
         default:
@@ -140,13 +148,14 @@ export class SourceHub {
   private open(msg: StreamMessage, transport: string): void {
     const known = this.streams.get(msg.id);
     if (known && !known.ended) {
-      known.transport = transport;
+      this.owns(known, transport);
       return; // re-announcement
     }
     const meta = resolveStream(msg, this.set);
     const state: StreamState = {
       meta,
       transport,
+      duplicates: 0,
       plan: this.planFor(meta.channels),
       received: 0,
       replaced: 0,
@@ -161,6 +170,22 @@ export class SourceHub {
     // forget streams that ended long ago, so a long session does not grow without bound
     if (this.streams.size > 32) for (const [id, s] of this.streams) if (s !== state && s !== this.active && s.ended) this.streams.delete(id);
     this.activate(state);
+  }
+
+  /**
+   * Whether a message for `s` that came by `transport` counts. A stream belongs to the transport it was
+   * announced on; a copy by another route is counted and ignored, so no sample is taken twice. If the owner has
+   * been quiet for SOURCE_TIMEOUT_MS (a relay went down), the other route takes the stream over and it goes on.
+   */
+  private owns(s: StreamState, transport: string): boolean {
+    if (s.transport === transport) return true;
+    if (this.now() - Math.max(s.startedAt, s.lastDataAt) > SOURCE_TIMEOUT_MS) {
+      s.transport = transport;
+      s.ended = null;
+      return true;
+    }
+    s.duplicates++;
+    return false;
   }
 
   /** Show `state` (or nothing). Clears the queue; the viewer resets its GPU ring when it sees the event. */
@@ -217,7 +242,7 @@ export class SourceHub {
   pushTable(id: string, table: Table, transport: string): void {
     const s = this.streams.get(id);
     if (!s) return this.error(`samples for unknown stream "${id}"`, transport);
-    this.push(s, table);
+    if (this.owns(s, transport)) this.push(s, table);
   }
 
   /** Map a table onto the stand's channels and queue it. Columns the stream does not send hold their last value. */

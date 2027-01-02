@@ -9,6 +9,9 @@
  * discretes change (the console's arm state and valves), placed at the exact sample they change on.
  * Nothing here reaches into HotFire, and HotFire has no simulator code.
  *
+ * Asked to (`publish`), it also sends every message to a relay server over a WebSocket (server-link.ts), for
+ * HotFire viewers in other browsers or on other machines; their heartbeats come back the same way.
+ *
  * The engine starts off: nothing is streamed until the page sends { type: 'power', on: true }. Each start
  * is a new stream from t = 0; turning it off ends the stream and readies a fresh simulation for the next.
  *
@@ -28,6 +31,7 @@ import { STATE_LABEL, consoleFor, type StandConsole } from './sim/console';
 import { writeRecording, RECORDING_FORMATS } from './recording';
 import { blockMessages } from './stream-chunks';
 import { STATE_MS, type PageToWorker, type SimState, type WorkerToPage } from './worker-link';
+import { ServerLink, type LinkStatus } from './server-link';
 
 const TICK_MS = 20;
 /** Never generate more than this in one go, e.g. after the machine slept. */
@@ -75,6 +79,10 @@ async function onPage(m: FromPage, from?: MessagePort) {
       post({ hotfire: 1, type: 'end', stream: streamId, reason: 'Game Master closed' });
       streamId = null;
     }
+    if (!ports.size) {
+      link?.close();
+      link = null;
+    }
     return;
   }
   if (m.type === 'init') {
@@ -103,7 +111,17 @@ const drain = () => {
 };
 
 const bc = new BroadcastChannel(INGEST_CHANNEL);
-const post = (m: SourceMessage) => bc.postMessage(m);
+/** Publishing to a relay server as well, if the page asked for it (server-link.ts). */
+let link: ServerLink | null = null;
+/** Why the last relay URL could not be used, if it could not. */
+let linkError: LinkStatus | null = null;
+const post = (m: SourceMessage) => {
+  bc.postMessage(m);
+  link?.send(m);
+};
+/** Set by loop(): hear a viewer's heartbeat (from this browser or through the relay), and announce the stream again. */
+let hearViewer: (v: ViewerMessage) => void = () => {};
+let reannounce: () => void = () => {};
 
 function loop() {
   const streamMessage = (s: SpecSimulator, id: string): StreamMessage => ({
@@ -129,13 +147,16 @@ function loop() {
     post(streamMessage(sim, streamId));
     if (stand) postState(stand.discretes()); // a viewer joining now learns the stand's state from the next sample
   };
-  bc.onmessage = (e: MessageEvent) => {
-    const m = e.data;
-    if (!isProtocolMessage(m) || m.type !== 'viewer') return;
-    const v = m as ViewerMessage;
+  // A viewer in this browser and the same viewer through the relay send the same id, so it counts once.
+  hearViewer = (v: ViewerMessage) => {
     viewers.set(v.viewerId, { seen: performance.now(), showing: v.showing });
     // A viewer that is not showing us has not heard our stream message (or switched away): announce again, at most once a second.
     if (streamId && v.showing !== streamId && performance.now() - lastAnnounce > 1000) announce();
+  };
+  reannounce = announce;
+  bc.onmessage = (e: MessageEvent) => {
+    const m = e.data;
+    if (isProtocolMessage(m) && m.type === 'viewer') hearViewer(m as ViewerMessage);
   };
   onPower = (on) => {
     if (on && !streamId) {
@@ -223,6 +244,7 @@ function loop() {
       showing,
       console: con,
       pages: shared ? ports.size : 1,
+      server: link ? link.status() : linkError,
     };
     toPage(state);
   }, STATE_MS);
@@ -268,6 +290,18 @@ function handle(m: PageToWorker, from?: MessagePort) {
       break;
     case 'record':
       void record(m, from);
+      break;
+    case 'publish':
+      link?.close();
+      link = null;
+      linkError = null;
+      if (m.url) {
+        try {
+          link = new ServerLink(m.url, { onOpen: () => reannounce(), onViewer: (v) => hearViewer(v) });
+        } catch (e) {
+          linkError = { url: m.url, state: 'closed', error: e instanceof Error ? e.message : String(e), sent: 0 };
+        }
+      }
       break;
     case 'console':
       stand?.command(m.command, s.t);

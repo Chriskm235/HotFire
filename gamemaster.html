@@ -71,6 +71,11 @@
           <button type="button" class="primary" id="gm-rec-go">Simulate and download</button>
           <p class="muted" id="gm-rec-msg" role="status"></p>
         </section>
+        <section class="panel gm-server" aria-labelledby="gm-server-h">
+          <h2 id="gm-server-h">Relay server <span class="help"><button type="button" class="help-btn" aria-label="What is this?" aria-expanded="false">?</button><span class="help-pop" role="note" hidden>Also send this stream to a HotFire relay server, which passes it to HotFire viewers in other browsers and on other machines. Start one with <code>npm run relay</code> or <code>docker compose up</code>, then open HotFire with <code>?source=ws://host:8090/v1/live</code>. If the server needs a publish token, add <code>?token=…</code> to the URL here; this browser remembers the URL. Viewers in this browser still get the stream directly, and one that hears it both ways uses it once.</span></span></h2>
+          <div class="inline-row gm-server-row"><input class="field" id="gm-server-url" type="url" spellcheck="false" aria-label="Relay publish URL" /><button type="button" id="gm-server-go">Publish</button></div>
+          <p class="muted" id="gm-server-msg" role="status">Off</p>
+        </section>
       </aside>
     </main>
 

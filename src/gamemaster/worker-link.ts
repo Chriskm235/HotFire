@@ -11,6 +11,7 @@ import type { FaultTiming } from '../shared/spec/types';
 import type { SpecFaultSnapshot } from './sim/spec-sim';
 import type { ConsoleCommand, ConsoleSnapshot } from './sim/console';
 import type { RecordingFormat, RecordingUnits } from './recording';
+import type { LinkStatus } from './server-link';
 
 export type ParamValue = number | string;
 
@@ -28,6 +29,8 @@ export type PageToWorker =
   /** Pause or resume a running engine. */
   | { type: 'run'; running: boolean }
   | { type: 'console'; command: ConsoleCommand }
+  /** Publish to a relay server as well (ws://…/v1/publish, with ?token=… if it needs one), or stop (null). */
+  | { type: 'publish'; url: string | null }
   /** sampleRate: the simulation's, or a whole division of it (every k-th sample is kept). */
   | { type: 'record'; format: RecordingFormat; units: RecordingUnits; seconds: number; sampleRate: number };
 
@@ -55,6 +58,8 @@ export interface SimState {
   console?: ConsoleSnapshot;
   /** The Game Master pages driving this simulation (a popup console and a full tab share one). */
   pages: number;
+  /** The link to a relay server, if the page asked for one. */
+  server: LinkStatus | null;
 }
 
 export type WorkerToPage =

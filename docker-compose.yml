@@ -1,0 +1,15 @@
+# HotFire's backend, on your own machine: docker compose up
+# Then publish from the Game Master (Relay server panel) and open HotFire with ?source=ws://localhost:8090/v1/live
+# Set HOTFIRE_PUBLISH_TOKEN (in the shell or a .env file) to make sources present a token.
+services:
+  relay:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    image: hotfire-relay
+    ports:
+      - "8090:8090"
+    environment:
+      HOTFIRE_PUBLISH_TOKEN: ${HOTFIRE_PUBLISH_TOKEN:-}
+      HOTFIRE_MAX_VIEWER_BUFFER_MB: ${HOTFIRE_MAX_VIEWER_BUFFER_MB:-16}
+    restart: unless-stopped

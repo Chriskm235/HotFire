@@ -325,17 +325,62 @@ export const ingestSuite = suite('10 · Data ingest API: formats, streams and th
     },
   ),
   test(
-    'HotFire and the Game Master never import each other: they meet only in src/shared/',
-    'HotFire must work with any data source, and the Game Master must be replaceable by a real DAQ. This reads every import line of both apps, so the separation cannot erode unnoticed.',
+    'The same stream by two routes is taken once: it belongs to the transport that announced it, until that one goes quiet',
+    'With a relay server, a HotFire tab can hear the Game Master twice: directly on the BroadcastChannel and through the relay. Taking both copies would double every sample. If the owning route goes quiet (the relay stops), the other must take over so the run goes on.',
     async (t) => {
-      const files = import.meta.glob(['../../hotfire/**/*.ts', '../../gamemaster/**/*.ts', '../../shared/**/*.ts'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+      const { hub, clock, errors } = rig();
+      const s: StreamMessage = { hotfire: 1, type: 'stream', id: 'gm-twice', source: 'Game Master', sampleRate: 1000, channels: ['PC'], dtype: 'float32', layout: 'planar' };
+      const block = (v: number) => ({ hotfire: 1 as const, type: 'samples' as const, stream: 'gm-twice', data: new Float32Array([v, v]) });
+      hub.handle(s, 'BroadcastChannel');
+      hub.handle(s, 'WebSocket ws://relay/v1/live');
+      for (let i = 1; i <= 3; i++) {
+        clock.t += 20;
+        hub.handle(block(i), 'BroadcastChannel');
+        hub.handle(block(i), 'WebSocket ws://relay/v1/live');
+      }
+      hub.handle({ hotfire: 1, type: 'status', stream: 'gm-twice', text: 'from the relay' }, 'WebSocket ws://relay/v1/live');
+      const st = hub.active!;
+      t.equal('errors', errorsOf(errors), 'none');
+      t.equal('owner', st.transport, 'BroadcastChannel');
+      t.equal('samples taken (3 blocks of 2, not 6 blocks)', st.received, 6);
+      t.equal('PC', show(drain(hub).ch(CH.PC)), '[1, 1, 2, 2, 3, 3]');
+      t.equal('copies ignored (the re-announcement, 3 blocks, the status)', st.duplicates, 5);
+      t.equal('status from the other route ignored', st.status?.text ?? 'none', 'none');
+      // the owner goes quiet for longer than SOURCE_TIMEOUT_MS: the relay's copy takes over, in the same stream
+      clock.t += 2500;
+      hub.handle(block(4), 'WebSocket ws://relay/v1/live');
+      hub.handle({ hotfire: 1, type: 'end', stream: 'gm-twice', reason: 'closed' }, 'BroadcastChannel');
+      t.equal('owner after 2.5 s of quiet', st.transport, 'WebSocket ws://relay/v1/live');
+      t.isTrue('same stream, not a new one', hub.active === st, st.meta.id);
+      t.equal('samples after the takeover', show(drain(hub).ch(CH.PC)), '[4, 4]');
+      t.equal('an end from the old route does not end it', st.ended, null);
+    },
+  ),
+  test(
+    'HotFire, the Game Master and the relay server never import each other: they meet only in src/shared/',
+    'HotFire must work with any data source, the Game Master must be replaceable by a real DAQ, and the relay must pass on any source. This reads every import line of the three, so the separation cannot erode unnoticed.',
+    async (t) => {
+      const files = import.meta.glob(['../../hotfire/**/*.ts', '../../gamemaster/**/*.ts', '../../shared/**/*.ts', '../../../server/src/**/*.ts'], {
+        query: '?raw',
+        import: 'default',
+        eager: true,
+      }) as Record<string, string>;
       const importsOf = (src: string) => [...src.matchAll(/^\s*import[^'"]*['"]([^'"]+)['"]/gm), ...src.matchAll(/new URL\(['"]([^'"]+)['"]/g)].map((m) => m[1]);
       const resolve = (from: string, spec: string) => {
         const parts = from.split('/').slice(0, -1);
         for (const p of spec.split('/')) p === '..' ? parts.pop() : p !== '.' && parts.push(p);
         return parts.join('/');
       };
-      const app = (path: string) => (path.includes('/hotfire/') ? 'hotfire' : path.includes('/gamemaster/') ? 'gamemaster' : path.includes('/shared/') ? 'shared' : 'other');
+      const app = (path: string) =>
+        path.includes('/server/')
+          ? 'server'
+          : path.includes('/hotfire/')
+            ? 'hotfire'
+            : path.includes('/gamemaster/')
+              ? 'gamemaster'
+              : path.includes('/shared/')
+                ? 'shared'
+                : 'other';
       const bad: string[] = [];
       let count = 0;
       for (const [path, src] of Object.entries(files)) {
@@ -349,9 +394,9 @@ export const ingestSuite = suite('10 · Data ingest API: formats, streams and th
         }
       }
       const n = (a: string) => Object.keys(files).filter((p) => app(p) === a).length;
-      t.note(`Read ${Object.keys(files).length} files (${n('hotfire')} HotFire, ${n('gamemaster')} Game Master, ${n('shared')} shared) and ${count} relative imports.`);
-      t.isTrue('files found', n('hotfire') > 10 && n('gamemaster') > 3 && n('shared') >= 3, `${Object.keys(files).length}`);
-      t.equal('imports that cross between HotFire and the Game Master (shared may import only shared)', bad.join('; ') || 'none', 'none');
+      t.note(`Read ${Object.keys(files).length} files (${n('hotfire')} HotFire, ${n('gamemaster')} Game Master, ${n('server')} relay server, ${n('shared')} shared) and ${count} relative imports.`);
+      t.isTrue('files found', n('hotfire') > 10 && n('gamemaster') > 3 && n('server') >= 2 && n('shared') >= 3, `${Object.keys(files).length}`);
+      t.equal('imports that cross between HotFire, the Game Master and the relay (shared may import only shared)', bad.join('; ') || 'none', 'none');
     },
   ),
 ]);

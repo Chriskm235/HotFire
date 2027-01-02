@@ -17,7 +17,7 @@ import { BIPROP } from '../shared/channels';
 import { loadActiveSpec } from '../shared/spec/active-spec';
 import { channelOptions, describeTiming, sequenceSeconds, timingOf } from '../shared/spec/simulation';
 import { FAILURE_CATEGORIES, type FaultTiming } from '../shared/spec/types';
-import { INGEST_CHANNEL } from '../shared/ingest-protocol';
+import { INGEST_CHANNEL, RELAY_PORT, RELAY_PUBLISH_PATH } from '../shared/ingest-protocol';
 import { CONSOLE_WINDOW, GM_WINDOW, VIEWER_WINDOW } from '../shared/windows';
 import { RECORDING_FORMATS, type RecordingFormat, type RecordingUnits } from './recording';
 import { STATE_MS, type PageToWorker, type ParamValue, type SimState, type WorkerToPage } from './worker-link';
@@ -118,8 +118,10 @@ worker.onmessage = (e: MessageEvent<WorkerToPage>) => {
   if (m.type === 'state') {
     sim = m;
     consoleOnFirstState();
+    publishOnFirstState();
     closeWhenTakenOver();
     renderStatus();
+    renderServer();
     renderFaults();
     operatorConsole.render(m);
     mini.render(m);
@@ -300,6 +302,44 @@ if (startMode && ((hasConsole && startMode === 'console') || HOLDS.some((p) => p
 if (new URLSearchParams(location.search).has('start')) send({ type: 'power', on: true });
 fromHash();
 $('gm-power').addEventListener('click', () => send({ type: 'power', on: !sim?.on }));
+
+// ── relay server: publish the stream to it as well (server-link.ts) ─────────
+const RELAY_URL_KEY = 'hotfire.gm.relay.url';
+const RELAY_ON_KEY = 'hotfire.gm.relay.on';
+const serverUrl = $<HTMLInputElement>('gm-server-url');
+const serverBtn = $<HTMLButtonElement>('gm-server-go');
+serverUrl.placeholder = `ws://localhost:${RELAY_PORT}${RELAY_PUBLISH_PATH}`;
+serverUrl.value = localStorage.getItem(RELAY_URL_KEY) ?? serverUrl.placeholder;
+// ?publish=ws://… publishes from the start (links and scripted checks)
+const publishParam = new URLSearchParams(location.search).get('publish');
+if (publishParam) serverUrl.value = publishParam;
+let wantPublish = !!publishParam || localStorage.getItem(RELAY_ON_KEY) === '1';
+/** Once the (perhaps shared) simulation has said whether it is publishing already: start, if this page wants it. */
+function publishOnFirstState() {
+  if (!wantPublish || !sim) return;
+  wantPublish = false;
+  if (!sim.server) send({ type: 'publish', url: serverUrl.value.trim() });
+}
+serverBtn.addEventListener('click', () => {
+  if (sim?.server) {
+    send({ type: 'publish', url: null });
+    localStorage.setItem(RELAY_ON_KEY, '0');
+    return;
+  }
+  const url = serverUrl.value.trim() || serverUrl.placeholder;
+  localStorage.setItem(RELAY_URL_KEY, url);
+  localStorage.setItem(RELAY_ON_KEY, '1');
+  send({ type: 'publish', url });
+});
+function renderServer() {
+  const s = sim?.server ?? null;
+  serverBtn.textContent = s ? 'Stop' : 'Publish';
+  serverBtn.classList.toggle('on', s?.state === 'open');
+  serverUrl.disabled = !!s;
+  const msg = $('gm-server-msg');
+  msg.textContent = !s ? 'Off' : s.state === 'open' ? `Publishing to ${s.url}` : s.error ? `⚠ ${s.error}` : 'Connecting…';
+  msg.classList.toggle('err', !!s?.error && s.state !== 'open');
+}
 
 const runBtn = $<HTMLButtonElement>('gm-run');
 runBtn.addEventListener('click', () => send({ type: 'run', running: !(sim?.running ?? true) }));

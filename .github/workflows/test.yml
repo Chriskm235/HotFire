@@ -1,6 +1,7 @@
 # Runs every compute-shader unit test on a real WebGPU implementation (Dawn).
 # GitHub's runners have no GPU, so Dawn runs on Mesa's software Vulkan driver (lavapipe):
 # the same WGSL, compiled and executed on the CPU. The audit report is uploaded as an artifact.
+# `npm test` also runs the relay server's tests (test/relay.test.ts); the second job builds its container image.
 name: GPU unit tests
 
 on:
@@ -29,3 +30,26 @@ jobs:
         with:
           name: gpu-test-report
           path: TEST_REPORT.md
+
+  relay-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the relay image
+        run: docker build -f server/Dockerfile -t hotfire-relay .
+      - name: Run it, with a publish token
+        run: docker run -d --name relay -p 8090:8090 -e HOTFIRE_PUBLISH_TOKEN=ci-token hotfire-relay
+      - name: It answers, refuses a source without the token, and accepts one with it
+        run: |
+          for i in $(seq 1 30); do curl -fs http://localhost:8090/healthz && break; sleep 1; done
+          echo
+          curl -fs http://localhost:8090/metrics | grep -q '^hotfire_relay_publishers 0$'
+          ws() { curl -s -o /dev/null -w '%{http_code}' --max-time 2 -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
+            -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' "$1" || true; }
+          test "$(ws http://localhost:8090/v1/publish)" = 401
+          test "$(ws 'http://localhost:8090/v1/publish?token=ci-token')" = 101
+          test "$(ws http://localhost:8090/v1/live)" = 101
+          test "$(docker inspect -f '{{.State.Health.Status}}' relay)" != unhealthy
+      - name: Relay log
+        if: always()
+        run: docker logs relay

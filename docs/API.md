@@ -40,7 +40,7 @@ The exact numbers are in its spec, [`examples/biprop-100lbf/`](https://github.co
 
 | Transport | Use it from | Accepts |
 |---|---|---|
-| **WebSocket** (HotFire is the client) | A DAQ gateway or relay on your network | Text frames: protocol messages as JSON, CSV / TSV, NDJSON. Binary frames: samples for the current stream. |
+| **WebSocket** (HotFire is the client) | A DAQ gateway on your network, or [HotFire's relay server](SERVER.md) at `ws://host:8090/v1/live` | Text frames: protocol messages as JSON, CSV / TSV, NDJSON. Binary frames: samples for the current stream. |
 | **`window.postMessage`** | A page that opened HotFire (`window.open`) or embeds it in an `<iframe>`, from any origin | Protocol messages, JSON documents, CSV / NDJSON text, typed arrays |
 | **`BroadcastChannel('hotfire-ingest-v1')`** | Another page or worker of the same origin (this is how the Game Master works) | Protocol messages |
 | **`window.HotFire`** | A script in HotFire's own page: the console, an extension, a test harness | Everything above, via `openStream()`, `send()`, `ingestText()`, `load()`, `connect()` |
@@ -53,6 +53,8 @@ https://chriskm235.github.io/HotFire/?source=ws://192.168.1.20:8080
 ```
 
 A page served over `https` can only open `wss://` sockets, except to `localhost`. HotFire reconnects automatically, backing off to one try every 10 s.
+
+To reach HotFire on other machines without writing a server, publish to the [relay server](SERVER.md) instead: it takes the same protocol at `/v1/publish` and passes it to every viewer at `/v1/live`.
 
 ### URL options
 
@@ -67,13 +69,17 @@ A page served over `https` can only open `wss://` sockets, except to `localhost`
 
 ### Heartbeat
 
-Once ready, every viewer sends this every 500 ms on the `BroadcastChannel`, to `window.opener`, and to `window.parent`:
+Once ready, every viewer sends this every 500 ms on the `BroadcastChannel`, to `window.opener`, to `window.parent`, and up any WebSocket it has open, as a text frame:
 
 ```json
 { "hotfire": 1, "type": "viewer", "viewerId": "k3j2…", "showing": "gm-…", "paused": false }
 ```
 
-Wait for it before sending through `postMessage`. A source that sees `showing` is not its stream id can send its `stream` message again. The Game Master does exactly this, so a viewer opened later picks it up.
+Wait for it before sending through `postMessage`. A source that sees `showing` is not its stream id can send its `stream` message again. The Game Master does exactly this, so a viewer opened later picks it up. A WebSocket source that does not want the heartbeat can ignore the text frames it receives; the relay server passes them on to every source.
+
+### The same stream by two routes
+
+A stream belongs to the transport it was announced on. If the same stream id also arrives by another route (the Game Master on its `BroadcastChannel` and through a relay, say), HotFire ignores the copy and counts it under **Copies ignored** in the Data source panel. If the owning route sends nothing for 2 s, the other route takes the stream over, in the same stream, and an `end` from the old route no longer ends it.
 
 ## The protocol
 

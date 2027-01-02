@@ -1,8 +1,8 @@
 # GPU compute-shader test report
 
 - Environment: Node v26.13.1, Dawn: nvidia blackwell nvidia-geforce-rtx-5070-ti D3D12 driver version 32.0.16.1088
-- Date: 2027-01-02T02:50:12.334Z
-- Result: **184 / 184 tests passed** (1375 individual checks)
+- Date: 2027-01-02T03:55:50.360Z
+- Result: **185 / 185 tests passed** (1385 individual checks)
 
 ## 1 · Calibration: ADC counts → engineering units
 
@@ -1077,16 +1077,33 @@ _This is the path the drill uses: the simulation in the Game Master’s worker �
 | samples per channel | 1,000 | 1,000 | exact | PASS |
 | values that differ from the simulator’s (of 16,000) | 0 | 0 | exact | PASS |
 
-### ✅ HotFire and the Game Master never import each other: they meet only in src/shared/
+### ✅ The same stream by two routes is taken once: it belongs to the transport that announced it, until that one goes quiet
 
-_HotFire must work with any data source, and the Game Master must be replaceable by a real DAQ. This reads every import line of both apps, so the separation cannot erode unnoticed._
+_With a relay server, a HotFire tab can hear the Game Master twice: directly on the BroadcastChannel and through the relay. Taking both copies would double every sample. If the owning route goes quiet (the relay stops), the other must take over so the run goes on._
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| files found | true | 76 | — | PASS |
-| imports that cross between HotFire and the Game Master (shared may import only shared) | none | none | exact | PASS |
+| errors | none | none | exact | PASS |
+| owner | BroadcastChannel | BroadcastChannel | exact | PASS |
+| samples taken (3 blocks of 2, not 6 blocks) | 6 | 6 | exact | PASS |
+| PC | [1, 1, 2, 2, 3, 3] | [1, 1, 2, 2, 3, 3] | exact | PASS |
+| copies ignored (the re-announcement, 3 blocks, the status) | 5 | 5 | exact | PASS |
+| status from the other route ignored | none | none | exact | PASS |
+| owner after 2.5 s of quiet | WebSocket ws://relay/v1/live | WebSocket ws://relay/v1/live | exact | PASS |
+| same stream, not a new one | true | gm-twice | — | PASS |
+| samples after the takeover | [4, 4] | [4, 4] | exact | PASS |
+| an end from the old route does not end it | none | none | exact | PASS |
 
-> Read 76 files (46 HotFire, 11 Game Master, 19 shared) and 256 relative imports.
+### ✅ HotFire, the Game Master and the relay server never import each other: they meet only in src/shared/
+
+_HotFire must work with any data source, the Game Master must be replaceable by a real DAQ, and the relay must pass on any source. This reads every import line of the three, so the separation cannot erode unnoticed._
+
+| Check | Expected | Actual (GPU) | Tolerance | Result |
+|---|---|---|---|---|
+| files found | true | 80 | — | PASS |
+| imports that cross between HotFire, the Game Master and the relay (shared may import only shared) | none | none | exact | PASS |
+
+> Read 80 files (46 HotFire, 12 Game Master, 3 relay server, 19 shared) and 263 relative imports.
 
 ## 11 · Timeline: the whole run as block summaries, and scrubbing back through it
 
@@ -2073,12 +2090,12 @@ _The detector runs once per 100 ms monitor window on the main thread. All of a w
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| the solid motor: under 2 ms per window | true | 0.079 ms | — | PASS |
-| the biprop: under 2 ms per window | true | 0.381 ms | — | PASS |
+| the solid motor: under 2 ms per window | true | 0.083 ms | — | PASS |
+| the biprop: under 2 ms per window | true | 0.472 ms | — | PASS |
 
-> 0.079 ms per window for 13 rules and 11 channels
+> 0.083 ms per window for 13 rules and 11 channels
 
-> 0.381 ms per window for the biprop's 83 rules and 19 channels
+> 0.472 ms per window for the biprop's 83 rules and 19 channels
 
 ## 18 · Game Master simulation from an engine spec
 
@@ -2227,12 +2244,12 @@ _The Game Master runs in a worker and streams live. A second of the solid motor 
 
 | Check | Expected | Actual (GPU) | Tolerance | Result |
 |---|---|---|---|---|
-| under 100 ms per simulated second | true | 9.6 ms | — | PASS |
-| the biprop: under 300 ms per simulated second | true | 71.2 ms | — | PASS |
+| under 100 ms per simulated second | true | 11.2 ms | — | PASS |
+| the biprop: under 300 ms per simulated second | true | 93.4 ms | — | PASS |
 
-> 9.6 ms of work per simulated second
+> 11.2 ms of work per simulated second
 
-> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 71.2 ms of work per simulated second
+> The biprop (16 channels at 20 kHz, 4,000 Lua model steps a second): 93.4 ms of work per simulated second
 
 ## 19 · Failure library and simulation editor
 

@@ -1,0 +1,21 @@
+{
+  "name": "hotfire-server",
+  "version": "0.1.0",
+  "description": "HotFire's telemetry backend: a WebSocket relay between data sources and HotFire viewers.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.2"
+  }
+}

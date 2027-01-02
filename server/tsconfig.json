@@ -1,0 +1,21 @@
+{
+  // The server runs its .ts files directly on Node (type stripping), so only erasable syntax is allowed,
+  // and imports name their .ts files. It shares src/shared/ingest-protocol.ts with HotFire and the Game Master.
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2023"],
+    "types": ["node"],
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
+    "allowImportingTsExtensions": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true
+  },
+  "include": ["src"]
+}
